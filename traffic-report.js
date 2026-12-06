@@ -1,4 +1,5 @@
 const { clean, classify, csv } = require("./traffic-model");
+const { dashboard, historicalRows } = require("./traffic-dashboard");
 const DAY = 86400000;
 const CLASSES = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
 const MAX_EVENTS = 100000;
@@ -52,14 +53,32 @@ function toPairs(map) {
   return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-async function report(db, params, thresholds, exportMode, aggregateEnabled = false) {
+async function report(db, params, thresholds, exportMode, aggregateEnabled = false, workspace = null) {
   const today = new Date().toISOString().slice(0, 10);
   const start = dateString(params.get("start") || new Date(Date.now() - 6 * DAY).toISOString().slice(0, 10));
   const end = dateString(params.get("end") || today);
   const endExclusive = new Date(+end + DAY);
   if (+end < +start || +endExclusive - +start > 93 * DAY) invalid("Choose a range of up to 93 UTC days");
+  if (workspace?.historical) {
+    const rows = historicalRows(workspace.events);
+    return dashboard(rows.filter((row) => Date.parse(row.at) >= +start && Date.parse(row.at) < +endExclusive), params, exportMode, rows);
+  }
   const filter = Object.fromEntries(["source", "campaign", "country", "classification", "artistId", "releaseId", "platform"]
     .map((key) => [key, clean(params.get(key), 160)]).filter(([, value]) => value));
+  const coverageQuery = () => db.coverage.aggregate([
+    { $match: {
+      date: { $gte: start.toISOString().slice(0, 10), $lte: end.toISOString().slice(0, 10) },
+      ...(filter.source ? { source: filter.source } : {}),
+    } },
+    { $group: { _id: { day: "$date", source: "$source", country: { $ifNull: ["$country", "Unknown"] } },
+      requests: { $sum: "$requests" }, optedIn: { $sum: "$optedInAtRequest" }, automationUa: { $sum: "$automationUa" } } },
+    { $sort: { "_id.day": -1, requests: -1, "_id.source": 1, "_id.country": 1 } },
+  ], { maxTimeMS: 15000 }).toArray();
+  if (workspace && exportMode && params.get("coverage") === "true") {
+    const records = aggregateEnabled ? await coverageQuery() : [];
+    return csv([["day", "source", "country", "requests", "optedIn", "automationUa"],
+      ...records.map((row) => [row._id.day, row._id.source, row._id.country, row.requests, row.optedIn, row.automationUa])]);
+  }
   const summary = {
     visits: 0, uniqueVisitors: 0, sessions: 0, outboundClicks: 0, redirects: 0, verifiedRedirects: 0,
     suspiciousRedirects: 0, botPercentage: null, averageActiveSeconds: null,
@@ -71,7 +90,8 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
   const rows = [];
   const comparisons = new Map();
   const options = { artistId: new Map(), releaseId: new Map(), platform: new Map(), campaign: new Map(), source: new Map(), country: new Map() };
-  const dateFilter = { at: { $gte: start, $lt: endExclusive } };
+  const historyVisitor = workspace && params.get("history") === "true" ? clean(params.get("visitorId"), 240) : "";
+  const dateFilter = historyVisitor ? { visitorId: historyVisitor } : { at: { $gte: start, $lt: endExclusive } };
   const fields = [
     "at", "kind", "pathname", "visitorId", "sessionId", "source", "campaign", "country", "region", "city", "network", "provider", "asn",
     "artist", "song", "platform", "activeSeconds", "firstLinkSeconds", "secondsBeforeClick", "verification", "verificationReason", "score",
@@ -107,9 +127,15 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
         activeSeconds: event.behavior?.activeSeconds, firstLinkSeconds: event.behavior?.firstLinkSeconds,
         secondsBeforeClick: event.secondsBeforeClick,
         verification: verification?.status || "unavailable", verificationReason: verification?.reason,
-        score: risk.score, classification: risk.classification, reasons: (risk.reasons || []).join("; "),
+        score: workspace && !event.classification && !event.session ? null : risk.score, classification: risk.classification, reasons: (risk.reasons || []).join("; "),
         repeat: event.repeat, browserClick: event.browserClick, redirectIssued: event.redirectIssued,
       };
+      if (workspace && params.get("campaignReport") !== "true") rows.push({
+        ...row, type: isClick ? "external" : "visit", activity: isClick ? `Clicked ${event.platform || "external link"}` : row.kind, artistId: event.artistId, releaseId: event.releaseId,
+        landing: event.landing === true, device: session.device?.device, browser: session.device?.browser,
+        sessionSeconds: session.lastSeenAt && session.startedAt
+          ? Math.max(0, Math.floor((Math.max(+session.lastSeenAt, +event.at) - +session.startedAt) / 1000)) : null,
+      });
       for (const [key, value, label] of [
         ["artistId", event.artistId, event.artist], ["releaseId", event.releaseId, event.song], ["platform", event.platform],
         ["campaign", campaign], ["source", source], ["country", country],
@@ -122,10 +148,11 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
         if (isClick) stats.verified += Number(row.redirectIssued === true && row.verification === "passed");
         else if (event.landing === true) {
           stats.visits++;
-          if (!stats.visitors.has(row.visitorId)) stats.visitors.set(row.visitorId, { classification: row.classification, country });
+          if (row.visitorId && !stats.visitors.has(row.visitorId)) stats.visitors.set(row.visitorId, { classification: row.classification, country });
         }
       }
       if (Object.entries(filter).some(([key, value]) => (["artistId", "releaseId"].includes(key) ? event[key] : row[key]) !== value)) continue;
+      if (workspace) continue;
       if (exportMode) {
         rows.push(fields.map((key) => row[key]));
         continue;
@@ -152,7 +179,11 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
   } finally {
     await combined.close();
   }
-  if (exportMode) return csv([fields, ...rows]);
+  const campaignMode = Boolean(workspace && params.get("campaignReport") === "true");
+  const view = workspace && !campaignMode ? dashboard(rows, params, exportMode) : null;
+  const campaignExport = campaignMode && exportMode;
+  if (workspace && !campaignMode && (exportMode || params.get("records") === "true")) return view;
+  if (exportMode && !campaignExport) return csv([fields, ...rows]);
 
   summary.uniqueVisitors = visitors.size;
   summary.sessions = active.size;
@@ -179,7 +210,30 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       unknownCountry: matched.filter((item) => item.country === "Unknown").length,
     };
   });
-  const coverage = aggregateEnabled ? await db.coverage.aggregate([
+  if (campaignMode) {
+    const sort = clean(params.get("sort"), 24);
+    const search = clean(params.get("campaignSearch"), 120).toLowerCase();
+    const order = params.get("direction") === "asc" ? 1 : -1;
+    const filtered = campaigns.filter((row) => [row.campaign, row.source, row.currency].some((value) => value.toLowerCase().includes(search)));
+    if (["date", "source", "campaign", "spend", "reportedClicks", "visits", "difference", "humans", "costPerHuman"].includes(sort)) {
+      filtered.sort((a, b) => {
+        if (a[sort] == null || b[sort] == null) return Number(a[sort] == null) - Number(b[sort] == null);
+        return order * (typeof a[sort] === "number" ? a[sort] - b[sort] : a[sort].localeCompare(b[sort]));
+      });
+    }
+    if (!campaignExport) {
+      const pages = Math.max(1, Math.ceil(filtered.length / 50));
+      const page = Math.min(pages, Math.max(1, Number.parseInt(params.get("page"), 10) || 1));
+      return { campaigns: filtered.slice((page - 1) * 50, page * 50), campaignsTruncated: saved.length > 500,
+        total: filtered.length, pages, page };
+    }
+    const headers = ["date", "source", "campaign", "currency", "spend", "impressions", "reportedClicks", "reportedVisits",
+      "visits", "difference", "visitors", "humans", "costPerHuman", "verified", "costPerVerified"];
+    return csv([headers, ...filtered.map((row) => headers.map((key) => row[key]))]);
+  }
+  const coverage = workspace ? (aggregateEnabled ? (await coverageQuery()).map((row) => ({
+    ...row._id, requests: row.requests, optedIn: row.optedIn, automationUa: row.automationUa,
+  })) : null) : aggregateEnabled ? await db.coverage.aggregate([
     { $match: {
       date: { $gte: start.toISOString().slice(0, 10), $lte: end.toISOString().slice(0, 10) },
       ...(filter.source ? { source: filter.source } : {}),
@@ -189,7 +243,8 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
     { $sort: { requests: -1 } },
   ]).toArray() : null;
   return {
-    summary, rows, campaigns, coverage, campaignsTruncated: saved.length > 500,
+    ...view,
+    summary: workspace ? view.summary : summary, rows: workspace ? view.rows : rows, campaigns, coverage, campaignsTruncated: saved.length > 500,
     breakdowns: Object.fromEntries(Object.entries(maps).map(([name, map]) => [name, toPairs(map)])),
     options: Object.fromEntries(Object.entries(options).map(([key, map]) => [key, [...map].sort((a, b) => a[1].localeCompare(b[1])).slice(0, 1000)])),
   };

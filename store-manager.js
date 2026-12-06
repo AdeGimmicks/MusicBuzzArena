@@ -2500,7 +2500,7 @@ async function initStoreManager() {
   if (!hasSession) return;
   currentStore = await loadAdminStore();
   renderAll();
-  showManagerSection("managerDashboard");
+  showManagerSection(window.location.hash === "#managerAnalytics" ? "managerAnalytics" : "managerDashboard");
 }
 
 initStoreManager();

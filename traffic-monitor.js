@@ -136,6 +136,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
           ...[sessions, visits, clicks, network, tokens, coverage].map((collection) =>
             collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })),
           visits.createIndex({ at: -1 }), clicks.createIndex({ at: -1 }),
+          visits.createIndex({ visitorId: 1, at: -1 }), clicks.createIndex({ visitorId: 1, at: -1 }),
           visits.createIndex({ sessionId: 1, at: -1 }), clicks.createIndex({ sessionId: 1, at: -1 }),
           clicks.createIndex({ sessionId: 1, releaseId: 1, platform: 1, at: -1 }),
           sessions.createIndex({ source: 1, campaign: 1, startedAt: 1 }),
@@ -401,7 +402,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
   async function handle(request, response, url) {
     const route = url.pathname;
     const api = route.startsWith("/api/traffic/");
-    const admin = route === "/traffic-verification" || route === "/traffic-verification.html";
+    const admin = ["/traffic-verification", "/traffic-verification.html", "/store-manager/analytics"].includes(route);
     const outbound = route.startsWith("/traffic-out/");
     if (!api && !admin && !outbound) return false;
     if (!canVerifyLinks || url.host !== origin.host || (!enabled && !outbound)) {
@@ -454,6 +455,17 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         }
         if (route.endsWith("/logout") && request.method === "POST") {
           reply(response, 200, { ok: true }, { "Set-Cookie": cookie(COOKIE.admin, "", 0, "/api/traffic/") });
+          return true;
+        }
+        const workspace = ["/api/traffic/admin/dashboard", "/api/traffic/admin/dashboard-export"].includes(route) && request.method === "GET";
+        if (workspace) {
+          const historical = url.searchParams.get("dataset") === "historical";
+          const exportMode = route.endsWith("-export");
+          const result = await report(historical ? null : await collections(), url.searchParams, thresholds, exportMode, aggregateEnabled,
+            historical ? { historical, events: (await readStore()).visitorEvents || [] } : {});
+          reply(response, 200, result, exportMode ? {
+            "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="analytics-records.csv"',
+          } : {});
           return true;
         }
         const db = await collections();

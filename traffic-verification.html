@@ -3,21 +3,45 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Traffic Verification | MusicBusiness Arena</title>
-  <link rel="stylesheet" href="/traffic.css">
-  <script src="/traffic-admin.js?v=automatic-arrivals" defer></script>
+  <title>Traffic &amp; Audience Analytics | MusicBusiness Arena</title>
+  <link rel="stylesheet" href="/traffic.css?v=dashboard">
+  <script src="/traffic-workspace.js?v=dashboard" defer></script>
+  <script src="/traffic-admin.js?v=dashboard" defer></script>
 </head>
 <body class="traffic-admin">
+  <aside class="analytics-sidebar">
+    <a class="analytics-brand" href="/store-manager"><img src="/Mba%20Logos/MusicBusiness%20Logo.png" alt="">MusicBusinessArena</a>
+    <div class="analytics-admin-label"><small>Platform Admin</small><strong>Store Manager</strong></div>
+    <details open>
+      <summary>▥ Analytics</summary>
+      <nav aria-label="Analytics views">
+        <button type="button" data-view="overview" aria-current="page">Traffic Overview</button>
+        <button type="button" data-view="visitors">Visitor Details</button>
+        <button type="button" data-view="streaming">Streaming Tracking</button>
+        <button type="button" data-view="campaigns">Ad Campaigns</button>
+        <button type="button" data-view="bots">Bot Detection</button>
+        <button type="button" data-view="reports">Analytics Reports</button>
+      </nav>
+    </details>
+    <a class="analytics-back" href="/store-manager#managerAnalytics">Earlier Store Manager reports</a>
+    <a class="analytics-back" href="/store-manager">← Store Manager</a>
+    <a class="analytics-back" href="/">↗ View website</a>
+  </aside>
   <main>
-    <header><a href="/store-manager">Store Manager</a><h1>Traffic Verification</h1></header>
+    <header class="analytics-header"><div><h1>Traffic &amp; Audience Analytics</h1><p>Visits, streaming activity, and campaign performance</p></div></header>
     <form id="traffic-login" method="post" action="/api/traffic/login">
       <label>Traffic administrator password <input name="password" type="password" required autocomplete="current-password"></label>
       <button>Sign in</button>
     </form>
     <p id="traffic-status" role="status" aria-live="polite"></p>
     <section id="traffic-content" hidden>
-      <p>Page requests are counted automatically. Detailed activity covers visitors who opted in. Classifications are estimates, and verified outbound clicks are redirects associated with a successful Turnstile check.</p>
-      <button id="traffic-logout" type="button">Sign out</button>
+      <div class="analytics-toolbar">
+        <label>Dataset <select form="traffic-filters" name="dataset" id="traffic-dataset"><option value="historical">Store Manager activity</option><option value="verification">Traffic Verification</option></select></label>
+        <label>Date range <select id="traffic-period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom</option></select></label>
+        <a id="traffic-export" href="/api/traffic/admin/dashboard-export">↓ Export CSV</a>
+        <button id="traffic-logout" type="button">Sign out</button>
+      </div>
+      <details class="analytics-filters"><summary>Report filters</summary>
       <form id="traffic-filters">
         <label>Start date (UTC) <input type="date" name="start" required></label>
         <label>End date (UTC) <input type="date" name="end" required></label>
@@ -28,23 +52,16 @@
         <label>Artist <select name="artistId"></select></label>
         <label>Song <select name="releaseId"></select></label>
         <label>Streaming platform <select name="platform"></select></label>
-        <div class="traffic-actions"><button>Apply filters</button><a id="traffic-export" href="/api/traffic/admin/export">Download CSV</a></div>
+        <label>Search records <input type="search" name="q" placeholder="Visitor, song, or activity"></label>
+        <div class="traffic-actions"><button>Apply filters</button></div>
       </form>
-      <section id="traffic-coverage" hidden>
-        <h2>Automatic page requests</h2>
-        <p>These totals use the date and source filters and include repeat requests. Country is shown when supplied by the trusted edge. An automation-like user agent is a single signal.</p>
-        <p id="traffic-coverage-total"></p>
-        <div id="traffic-coverage-table" class="traffic-table"></div>
-      </section>
-      <h2>Detailed traffic summary</h2>
-      <dl id="traffic-summary"></dl>
-      <div id="traffic-charts"></div>
-      <h2>Visitor activity</h2>
-      <p>Showing the latest 300 matching events. The CSV includes all matching events within the selected date range.</p>
-      <div id="traffic-events" class="traffic-table"></div>
-      <h2>Daily advertising campaign comparison</h2>
-      <p>Comparisons match UTC date, ad source and campaign ID or name. Date, source and campaign filters apply to this table. Make sure the ad figures cover the same dates and timezone.</p>
-      <div id="traffic-campaigns" class="traffic-table"></div>
+      </details>
+      <p id="analytics-scope" class="analytics-muted"></p>
+      <div id="analytics-workspace"></div>
+      <section class="analytics-panel" id="analytics-campaigns" hidden>
+      <h2>Ad Campaign Performance</h2>
+      <p class="analytics-muted">Daily comparisons use the selected date, source and campaign filters. Imported ad figures and independent landing records use UTC.</p>
+      <div id="traffic-campaigns-table"></div>
       <details>
         <summary>Enter or import daily ad statistics</summary>
         <form id="traffic-campaign-form">
@@ -65,7 +82,15 @@
           <button>Import campaign rows</button>
         </form>
       </details>
+      </section>
     </section>
   </main>
+  <dialog id="analytics-detail" aria-labelledby="detail-title">
+    <div class="detail-heading"><div><h2 id="detail-title"></h2><p id="detail-context"></p></div><form method="dialog"><button type="submit" aria-label="Close records">×</button></form></div>
+    <button type="button" id="detail-back" hidden>← Previous records</button>
+    <form id="detail-filters"><label>Search these records <input name="q" type="search"></label><button>Search</button><a id="detail-export" href="/api/traffic/admin/dashboard-export">↓ Export CSV</a></form>
+    <p id="detail-status" role="status"></p><div class="traffic-table" id="detail-table"></div>
+    <nav class="detail-pages" aria-label="Record pagination"><button type="button" id="detail-prev">Previous</button><span id="detail-page"></span><button type="button" id="detail-next">Next</button></nav>
+  </dialog>
 </body>
 </html>

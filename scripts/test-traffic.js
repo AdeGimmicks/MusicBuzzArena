@@ -5,6 +5,7 @@ const { test } = require("node:test");
 const { attribution, destination, classify, proxyList, visitorIp, csv } = require("../traffic-model");
 const { createTrafficMonitor } = require("../traffic-monitor");
 const { campaignRows, report } = require("../traffic-report");
+const { dashboard, historicalRows } = require("../traffic-dashboard");
 
 const thresholds = { suspicious: 30, bot: 75 };
 
@@ -188,6 +189,8 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
   ));
   assert.equal(db.tables.get("trafficSessions").size, 0);
   assert.equal((await request("/api/traffic/admin/report")).status, 401);
+  assert.equal((await request("/api/traffic/admin/dashboard?dataset=historical")).status, 401);
+  assert.equal((await request("/api/traffic/admin/dashboard-export?dataset=historical")).status, 401);
   assert.equal((await request("/api/traffic/start", { page, consent: true }, { origin: "https://elsewhere.example" })).status, 403);
   assert.equal((await request("/api/traffic/start", { page, consent: true }, { "sec-gpc": "1" })).status, 403);
   const start = await (await request("/api/traffic/start", { page, consent: true })).json();
@@ -232,6 +235,37 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
   assert.equal(db.tables.get("trafficOutbound").size, 1);
 });
 
+test("analytics drill-down and CSV include all 1,000 external clicks without treating them as streams", () => {
+  const events = Array.from({ length: 1000 }, (_, index) => ({
+    createdAt: new Date(Date.UTC(2026, 11, 4) + index * 1000).toISOString(),
+    visitorId: `v${index % 12}`, sessionId: `s${index % 12}`, eventType: "platform_external_click",
+    platformKey: "spotify", ipAddress: "198.51.100.32", source: "Facebook",
+  }));
+  events.push({ ...events[0], eventType: "page_view", pagePath: "/listen/artist/song?utm_source=facebook" });
+  events.push({ ...events[0], eventType: "platform_playback_start", playbackMeasurement: "supported", listeningSeconds: 4 });
+  events.push({ ...events[0], eventType: "streaming_click" });
+  const rows = historicalRows(events);
+  const view = dashboard(rows, new URLSearchParams());
+  const spotify = view.platforms.find((row) => row.platform === "spotify");
+  assert.equal(spotify.external, 1000);
+  assert.equal(spotify.unique, 12);
+  assert.equal(spotify.play, 1);
+  assert.equal(view.summary.levels.Unverified, 1);
+  assert.equal(view.funnel.external, 1);
+  const params = new URLSearchParams({ records: "true", platform: "spotify", type: "external", page: "20", sort: "at", direction: "asc" });
+  const page = dashboard(rows, params);
+  assert.equal(page.total, spotify.external);
+  assert.equal(page.pages, 20);
+  assert.equal(page.rows.length, 50);
+  assert.equal(page.rows[0].maskedIp, "198.51.×.×");
+  const exported = dashboard(rows, params, true);
+  assert.equal(exported.split("\r\n").length, 1001);
+  assert.ok(!exported.includes("198.51.100.32"));
+  const history = dashboard([], new URLSearchParams({ records: "true", history: "true", visitorId: "v0", direction: "asc" }), false, rows);
+  assert.ok(history.rows.some((row) => row.type === "visit" && row.pathname === "/listen/artist/song"));
+  assert.ok(history.rows.some((row) => row.type === "play" && row.listeningSeconds === 4));
+});
+
 test("campaign report counts only landings, uses unique visitors, and separates clicks from redirects", async () => {
   const day = "2026-12-04";
   const date = new Date(day);
@@ -260,6 +294,16 @@ test("campaign report counts only landings, uses unique visitors, and separates 
   assert.equal(result.campaigns[0].costPerVerified, 20);
   const exported = await report(db, new URLSearchParams({ start: day, end: day, platform: "spotify" }), thresholds, true);
   assert.equal(exported.split("\r\n").length, 2);
+
+  const params = new URLSearchParams({ start: day, end: day, campaignReport: "true", campaignSearch: "TEST" });
+  const campaignPage = await report(db, params, thresholds, false, false, {});
+  assert.equal(campaignPage.total, 1);
+  assert.equal(campaignPage.campaigns[0].costPerHuman, 20);
+  const campaignCsv = await report(db, params, thresholds, true, false, {});
+  assert.match(campaignCsv, /"costPerHuman"/);
+  assert.equal(campaignCsv.split("\r\n").length, 2);
+  params.set("campaignSearch", "no match");
+  assert.equal((await report(db, params, thresholds, false, false, {})).total, 0);
 });
 
 test("public page preparation does not connect to MongoDB synchronously", () => {

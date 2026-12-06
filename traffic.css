@@ -64,3 +64,114 @@
 #mba-traffic-consent::backdrop { background: rgb(0 0 0 / .5); }
 #mba-traffic-consent form > div { display: flex; flex-wrap: wrap; gap: .5rem; }
 .mba-traffic-turnstile { width: fit-content; margin: .5rem auto; }
+
+.traffic-admin {
+  --ink: #edf3fe;
+  --muted: #a9b8ce;
+  --border: #334359;
+  --panel: #151f2e;
+  --blue: #3fa0ff;
+  --gold: #ffcb5b;
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  min-height: 100vh;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 24% 0%, #182335 0%, #0d1420 65%);
+  font: 400 .9rem/1.45 system-ui, sans-serif;
+  color-scheme: dark;
+}
+.traffic-admin main { width: 100%; max-width: 110rem; padding: 1.15rem clamp(1rem, 2vw, 2rem) 2rem; box-sizing: border-box; min-width: 0; }
+.traffic-admin [hidden] { display: none !important; }
+.traffic-admin h1 { margin: 0; font-size: clamp(1.4rem, 2.5vw, 2rem); font-weight: 770; letter-spacing: -.035em; }
+.traffic-admin h2 { margin: 0 0 .55rem; font-size: 1.06rem; letter-spacing: -.02em; }
+.analytics-header p { margin: .12rem 0 .9rem; color: var(--muted); }
+.analytics-sidebar { background: linear-gradient(175deg, #070c14, #0c1422); border-right: 1px solid #212e41; padding: .85rem .7rem; }
+.analytics-brand { display: flex; gap: .55rem; align-items: center; color: var(--ink) !important; font-weight: 760; font-size: .76rem; text-decoration: none; }
+.analytics-brand img { width: 4.5rem; height: 3rem; object-fit: contain; }
+.analytics-admin-label { margin: .8rem 0 1.25rem; padding: .7rem .8rem; border: 1px solid #202d3e; border-radius: .6rem; background: #111a28; display: grid; }
+.analytics-admin-label small { color: var(--gold); }
+.analytics-admin-label strong { font-size: 1.18rem; }
+.traffic-admin .analytics-sidebar details { padding: .55rem; border: 1px solid #27364a; background: linear-gradient(160deg, #202c3d, #101a28 48%); }
+.analytics-sidebar summary { cursor: pointer; font-weight: 700; padding: .15rem .42rem .45rem; color: var(--gold); }
+.analytics-sidebar nav { display: grid; gap: .24rem; }
+.traffic-admin .analytics-sidebar button {
+  background: transparent; color: var(--ink); border: 1px solid transparent; text-align: left; padding: .45rem .48rem;
+}
+.traffic-admin .analytics-sidebar button[aria-current] { background: #393229; border-color: #665027; box-shadow: inset 3px 0 var(--gold); }
+.analytics-back { display: block; margin: .85rem .35rem; text-decoration: none; }
+.analytics-toolbar { display: flex; gap: .65rem; flex-wrap: wrap; align-items: end; margin: .45rem 0 .7rem; }
+.analytics-toolbar label { font-size: .76rem; color: var(--muted); }
+.traffic-admin .analytics-toolbar input, .traffic-admin .analytics-toolbar select,
+.traffic-admin .analytics-toolbar button, .analytics-toolbar a, .traffic-admin .analytics-button,
+.detail-heading button, .detail-pages button, .traffic-admin #detail-back {
+  padding: .44rem .65rem; background: #192435; border: 1px solid var(--border); border-radius: .38rem; color: var(--ink); text-decoration: none;
+}
+.traffic-admin .analytics-filters { background: #141e2c; margin-bottom: .7rem; border: 1px solid var(--border); padding: .5rem .75rem; }
+.analytics-filters summary { cursor: pointer; }
+.analytics-muted { color: var(--muted); font-size: .82rem; margin: .3rem 0 .6rem; }
+.analytics-panel { background: linear-gradient(162deg, #1a2637, var(--panel) 68%); border: 1px solid var(--border); border-radius: .55rem; padding: .78rem .85rem; min-width: 0; }
+#analytics-workspace { display: grid; gap: .85rem; margin-bottom: .85rem; }
+.analytics-layout { display: grid; gap: .85rem; }
+.analytics-layout.charts { grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); }
+.analytics-layout.triples { grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) minmax(0, 1.12fr); }
+.analytics-layout.lower { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.analytics-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .65rem; }
+.traffic-admin .analytics-kpi {
+  align-self: stretch; display: flex; gap: .54rem; align-items: center; text-align: left; min-height: 5rem; padding: .6rem;
+  color: var(--ink); border: 1px solid var(--border); border-radius: .55rem; background: linear-gradient(145deg, #202d42, #182335);
+}
+.analytics-kpi > span { border-radius: 50%; background: #263d5d; color: var(--blue); min-width: 2rem; min-height: 2rem; display: grid; place-items: center; font-size: 1.2rem; }
+.traffic-admin .kpi-2 { background: #142e2d; border-color: #235143; }
+.traffic-admin .kpi-3 { background: #2e2a23; border-color: #614822; }
+.traffic-admin .kpi-4 { background: #342333; border-color: #603745; }
+.traffic-admin .kpi-5 { background: #253042; }
+.kpi-2 > span { color: #13df71; background: #174837; }
+.kpi-3 > span { color: #ffc563; background: #49391f; }
+.kpi-4 > span { color: #ff7887; background: #512839; }
+.kpi-5 > span { color: #c2d2e8; background: #374760; }
+.analytics-kpi small { display: block; color: #e1e9f5; }
+.analytics-kpi strong { font-size: clamp(1.15rem, 2vw, 1.65rem); font-variant-numeric: tabular-nums; }
+.quality-chart { display: grid; grid-template-columns: minmax(6rem, .95fr) minmax(7rem, 1fr); align-items: center; gap: .45rem; min-height: 10rem; }
+.quality-chart svg { width: 100%; max-height: 13rem; }
+.quality-chart svg [role=button], .trend-svg [role=button] { cursor: pointer; }
+.quality-chart button { display: block; width: 100%; text-align: left; }
+.traffic-admin .quality-0 { color: #36e586; }
+.traffic-admin .quality-1 { color: #ffcc69; }
+.traffic-admin .quality-2 { color: #ff8290; }
+.traffic-admin .quality-3 { color: #c9dcf7; }
+.trend-svg { width: 100%; height: auto; max-height: 14rem; }
+.chart-notes { display: flex; justify-content: space-between; gap: .6rem; color: var(--muted); font-size: .75rem; flex-wrap: wrap; }
+.traffic-admin .analytics-link { border: 0; background: transparent; color: #d1e7ff; padding: .1rem .16rem; text-decoration: underline; text-underline-offset: .16em; }
+.traffic-admin button:hover, .traffic-admin a:hover { filter: brightness(1.16); }
+.traffic-admin :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.traffic-admin .traffic-table { margin: .4rem 0 0; }
+.traffic-admin .traffic-table th, .traffic-admin .traffic-table td { padding: .29rem .38rem; min-width: 0; }
+.traffic-admin .traffic-table th { color: #c9daee; background: #1e2b3e; text-align: left; font-size: .75rem; }
+.traffic-admin .traffic-table td { border-color: #2e3a4d; }
+.traffic-admin .analytics-toggle { display: flex; align-items: center; gap: .35rem; font-size: .75rem; color: var(--muted); }
+.traffic-admin meter { width: 100%; display: block; accent-color: var(--blue); }
+#analytics-detail { width: min(95vw, 92rem); max-height: 90dvh; border: 1px solid var(--border); border-radius: .65rem; background: #131d2c; color: var(--ink); padding: 1rem; }
+#analytics-detail::backdrop { background: #040911cf; }
+#analytics-detail .traffic-table { max-height: 55dvh; }
+#analytics-detail td, #analytics-detail th { min-width: 7rem; }
+.detail-heading, .detail-pages { display: flex; align-items: center; justify-content: space-between; gap: .7rem; }
+.detail-heading p { color: var(--muted); margin: 0; }
+.detail-pages { margin-top: .8rem; }
+.traffic-admin button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 1180px) {
+  .analytics-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .analytics-layout.triples { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .analytics-layout.triples > :last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 800px) {
+  .traffic-admin { grid-template-columns: minmax(0, 1fr); }
+  .analytics-sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
+  .analytics-sidebar nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .analytics-admin-label { display: none; }
+  .analytics-back { display: inline-block; margin-bottom: .1rem; }
+}
+@media (max-width: 580px) {
+  .analytics-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .analytics-layout.charts, .analytics-layout.triples, .analytics-layout.lower { grid-template-columns: minmax(0, 1fr); }
+  .analytics-sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

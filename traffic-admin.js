@@ -12,10 +12,13 @@
     audiomack: "Audiomack", tidal: "TIDAL", soundcloud: "SoundCloud", deezer: "Deezer", itunes: "iTunes", pandora: "Pandora", iHeartRadio: "iHeartRadio",
   };
   const day = (time) => new Date(time).toISOString().slice(0, 10);
-  filters.elements.start.value = day(Date.now() - 6 * 86400000);
+  filters.elements.start.value = day(Date.now() - 29 * 86400000);
   filters.elements.end.value = day(Date.now());
   campaignForm.elements.date.value = day(Date.now());
   let loadSequence = 0;
+  let currentView = "overview";
+  let currentReport;
+  let currentParams;
 
   function options(input, pairs, all = true) {
     const selected = input.value;
@@ -37,116 +40,36 @@
     return result;
   }
 
-  function element(tag, text, parent) {
-    const node = document.createElement(tag);
-    if (text !== undefined) node.textContent = text;
-    if (parent) parent.append(node);
-    return node;
-  }
-
-  function table(container, columns, rows) {
-    container.replaceChildren();
-    if (!rows.length) return element("p", "No matching records.", container);
-    const table = element("table", undefined, container);
-    const header = table.createTHead().insertRow();
-    columns.forEach(([label]) => { element("th", label, header).scope = "col"; });
-    const body = table.createTBody();
-    for (const record of rows) {
-      const row = body.insertRow();
-      for (const [, value] of columns) row.insertCell().textContent = (typeof value === "function" ? value(record) : record[value]) ?? "—";
-    }
-  }
-
-  function chart(container, name, values) {
-    const section = element("section", undefined, container);
-    element("h3", name, section);
-    if (!values.length) return element("p", "No matching activity.", section);
-    const max = Math.max(...values.map(([, count]) => count), 1);
-    for (const [label, count] of values.slice(0, name === "Activity by UTC day" ? 93 : 12)) {
-      const row = element("div", undefined, section);
-      const title = element("span", `${label} · ${count.toLocaleString()}`, row);
-      const bar = element("meter", undefined, row);
-      bar.min = 0;
-      bar.max = max;
-      bar.value = count;
-      bar.setAttribute("aria-label", title.textContent);
-    }
-  }
-
-  const number = (value) => value == null ? "—" : Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
-  const pct = (value) => value == null ? "—" : `${number(value)}%`;
-  const money = (row, key) => row[key] == null ? "—" : `${row.currency} ${row[key].toFixed(2)}`;
-
   function render(data) {
-    for (const [key, values] of Object.entries(data.options)) {
+    for (const [key, values] of Object.entries(data.options || {})) {
       options(filters.elements[key], values.map(([value, label]) => [value, key === "platform" ? platformLabels[value] || label : label]));
     }
-    const s = data.summary;
-    const summary = get("traffic-summary");
-    summary.replaceChildren();
-    const metrics = [
-      ["Page visits", number(s.visits)], ["Unique visitors", number(s.uniqueVisitors)], ["Sessions", number(s.sessions)],
-      ...classifications.map((name) => [name, number(s.classifications[name])]),
-      ["Estimated likely-bot share", pct(s.botPercentage)], ["Outbound clicks observed", number(s.outboundClicks)],
-      ["Server-issued redirects", number(s.redirects)], ["Verified outbound clicks", number(s.verifiedRedirects)],
-      ["Suspicious or likely-bot outbound clicks", number(s.suspiciousRedirects)],
-      ["Average measured active session time", s.averageActiveSeconds === null ? "—" : `${number(s.averageActiveSeconds)} s`],
-    ];
-    for (const [label, value] of metrics) {
-      const card = element("div", undefined, summary);
-      element("dt", label, card);
-      element("dd", value, card);
+    get("analytics-scope").textContent = currentParams.get("dataset") === "historical"
+      ? "Store Manager records include embedded playback. Historical visitors are Unverified. Totals reflect the retained event log."
+      : "Traffic Verification includes opt-in event records and separate automatic request totals. Visitor quality uses each visitor’s latest matching page visit.";
+    window.MBAAnalyticsWorkspace.render(data, currentView, currentParams, api);
+    get("analytics-campaigns").hidden = currentView !== "campaigns";
+    if (currentView === "campaigns") {
+      void window.MBAAnalyticsWorkspace.campaigns(currentParams, api);
     }
-    const charts = get("traffic-charts");
-    charts.replaceChildren();
-    chart(charts, "Activity by UTC day", [...data.breakdowns.daily].sort((a, b) => a[0].localeCompare(b[0])));
-    chart(charts, "Activity by country", data.breakdowns.countries);
-    chart(charts, "Activity by traffic source", data.breakdowns.sources);
-    chart(charts, "Activity by network", data.breakdowns.networks);
-    chart(charts, "Outbound activity by streaming platform", data.breakdowns.platforms.map(([value, count]) => [platformLabels[value] || value, count]));
-    chart(charts, "Classification reasons", data.breakdowns.reasons);
-    get("traffic-coverage").hidden = !data.coverage;
-    if (data.coverage) {
-      const total = data.coverage.reduce((sum, row) => sum + row.requests, 0);
-      get("traffic-coverage-total").textContent = `${number(total)} page requests`;
-      table(get("traffic-coverage-table"), [
-        ["Source", (row) => row._id.source], ["Country", (row) => row._id.country],
-        ["Page requests", "requests"], ["Opted in at request", "optedIn"], ["Automation-like user agent", "automationUa"],
-      ], data.coverage);
-    }
-
-    table(get("traffic-events"), [
-      ["Date/time (UTC)", "at"], ["Activity", "kind"], ["Page", "pathname"], ["Source", "source"], ["Campaign", "campaign"],
-      ["Country", "country"], ["Region", "region"], ["City", "city"], ["Network", "network"], ["Provider", "provider"],
-      ["ASN", "asn"], ["Artist", "artist"], ["Song", "song"],
-      ["Platform", (row) => platformLabels[row.platform] || row.platform], ["Time before click (s)", "secondsBeforeClick"],
-      ["Turnstile", (row) => [row.verification, row.verificationReason].filter(Boolean).join(" · ")],
-      ["Classification", "classification"], ["Risk", "score"], ["Reasons", "reasons"],
-      ["Browser click", (row) => row.browserClick ? "Yes" : "—"], ["Server redirect", (row) => row.redirectIssued ? "Yes" : "—"],
-      ["Repeat", (row) => row.repeat === undefined ? "—" : row.repeat ? "Yes" : "No"],
-      ["Visitor", "visitorId"], ["Session", "sessionId"],
-    ], data.rows);
-    table(get("traffic-campaigns"), [
-      ["Date", "date"], ["Source", "source"], ["Campaign", "campaign"], ["Spend", (row) => money(row, "spend")],
-      ["Impressions", "impressions"], ["Reported clicks", "reportedClicks"], ["Reported landing visits", "reportedVisits"],
-      ["Recorded landing visits", "visits"], ["Unique landing visitors", "visitors"], ["Likely human", "humans"], ["Verified outbound", "verified"],
-      ["Cost / visitor", (row) => money(row, "costPerVisitor")], ["Cost / likely human", (row) => money(row, "costPerHuman")],
-      ["Cost / verified outbound", (row) => money(row, "costPerVerified")], ["Suspicious share", (row) => pct(row.suspiciousPercentage)],
-      ["Reported clicks minus recorded visits", "difference"], ["Outside target countries", "outside"], ["Unknown country", "unknownCountry"],
-    ], data.campaigns);
-    if (data.campaignsTruncated) status.textContent = "Campaign table shows 500 rows. Filter by campaign or choose a shorter range.";
   }
 
   async function load(quiet = false) {
     const id = ++loadSequence;
     if (!quiet) status.textContent = "Loading report…";
     const params = new URLSearchParams(new FormData(filters));
+    if (currentView === "campaigns") params.set("dataset", "verification");
     try {
-      const data = await api(`admin/report?${params}`);
+      const data = await api(`admin/dashboard?${params}`);
       if (id !== loadSequence) return;
       login.hidden = true;
       content.hidden = false;
-      get("traffic-export").href = `/api/traffic/admin/export?${params}`;
+      currentReport = data;
+      currentParams = params;
+      const exportParams = new URLSearchParams(params);
+      if (currentView === "streaming") exportParams.set("stream", "true");
+      if (currentView === "campaigns") exportParams.set("campaignReport", "true");
+      get("traffic-export").href = `/api/traffic/admin/dashboard-export?${exportParams}`;
       status.textContent = "";
       render(data);
     } catch (error) {
@@ -177,6 +100,29 @@
     } catch (error) { status.textContent = error.message; }
   });
   filters.addEventListener("submit", (event) => { event.preventDefault(); void load(); });
+  get("traffic-dataset").addEventListener("change", () => {
+    for (const key of ["country", "source", "campaign", "artistId", "releaseId", "platform", "classification"]) filters.elements[key].value = "";
+    void load();
+  });
+  get("traffic-period").addEventListener("change", (event) => {
+    if (event.target.value === "custom") {
+      document.querySelector(".analytics-filters").open = true;
+      filters.elements.start.focus();
+      return;
+    }
+    filters.elements.start.value = day(Date.now() - (Number(event.target.value) - 1) * 86400000);
+    filters.elements.end.value = day(Date.now());
+    void load();
+  });
+  for (const key of ["start", "end"]) filters.elements[key].addEventListener("change", () => { get("traffic-period").value = "custom"; });
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      currentView = button.dataset.view;
+      document.querySelectorAll("[data-view]").forEach((item) => item.removeAttribute("aria-current"));
+      button.setAttribute("aria-current", "page");
+      if (!content.hidden && currentReport) void load();
+    });
+  });
 
   async function save(rows) {
     const result = await api("admin/campaigns", { rows });

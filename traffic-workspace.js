@@ -1,0 +1,449 @@
+(() => {
+  const get = (id) => document.getElementById(id);
+  const fmt = (number) => number == null ? "N/A" : Number(number).toLocaleString();
+  const quality = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
+  const colors = ["#12d96f", "#ffb522", "#ff5666", "#9db1ca"];
+  const marks = ["⊞", "◎", "♙", "⚠", "⊡", "◌"];
+  let scope;
+  let fetchReport;
+  let detail;
+  let detailStack = [];
+  let requestNumber = 0;
+  let showInactive = false;
+  let platformSort = { key: "external", descending: true };
+
+  function node(tag, value, parent) {
+    const el = document.createElement(tag);
+    if (value != null) el.textContent = value;
+    if (parent) parent.append(el);
+    return el;
+  }
+
+  function action(label, callback, parent, className = "analytics-link") {
+    const button = node("button", label, parent);
+    button.type = "button";
+    button.className = className;
+    button.addEventListener("click", callback);
+    return button;
+  }
+
+  function table(parent, columns, records) {
+    const frame = node("div", null, parent);
+    frame.className = "traffic-table";
+    if (!records.length) {
+      node("p", "No matching records.", frame).className = "analytics-muted";
+      return;
+    }
+    const grid = node("table", null, frame);
+    const header = grid.createTHead().insertRow();
+    for (const column of columns) {
+      const th = node("th", null, header);
+      th.scope = "col";
+      if (column.sort) action(column.label, column.sort, th);
+      else th.textContent = column.label;
+    }
+    const body = grid.createTBody();
+    for (const row of records) {
+      const tr = body.insertRow();
+      for (const column of columns) {
+        const cell = tr.insertCell();
+        const value = column.format ? column.format(row) : row[column.key];
+        if (value != null && value !== "" && column.click) action(value, () => column.click(row), cell);
+        else cell.textContent = value == null || value === "" ? "N/A" : String(value);
+      }
+    }
+  }
+
+  function panel(parent, title, note) {
+    const box = node("section", null, parent);
+    box.className = "analytics-panel";
+    node("h2", title, box);
+    if (note) node("p", note, box).className = "analytics-muted";
+    return box;
+  }
+
+  function open(title, criteria = {}, options = {}) {
+    const dialog = get("analytics-detail");
+    if (!dialog.open) detailStack = [];
+    else if (detail) detailStack.push(detail);
+    const params = new URLSearchParams(scope);
+    if (options.history) {
+      const dataset = (dialog.open && detail?.params.get("dataset")) || params.get("dataset");
+      for (const key of [...params.keys()]) params.delete(key);
+      params.set("dataset", dataset);
+      params.set("history", "true");
+    }
+    for (const [key, value] of Object.entries(criteria)) params.set(key, value);
+    params.set("records", "true");
+    detail = { title, params };
+    if (!dialog.open) dialog.showModal();
+    void refreshDetail();
+  }
+
+  const visibleFields = [
+    ["Time (UTC)", "at"], ["Activity", "activity"], ["Visitor ID", "visitorId"], ["Session ID", "sessionId"],
+    ["IP (masked)", "maskedIp"], ["Country", "country"], ["Region", "region"], ["City", "city"], ["ISP", "provider"],
+    ["ASN", "asn"], ["Network", "network"], ["Device", "device"], ["Browser", "browser"], ["Source", "source"],
+    ["Campaign", "campaign"], ["Artist", "artist"], ["Song", "song"], ["Platform", "platform"], ["Page", "pathname"],
+    ["Session span (s)", "sessionSeconds"], ["Measured page activity (s)", "activeSeconds"], ["Listened (s)", "listeningSeconds"],
+    ["Verification", "verification"], ["Verification detail", "verificationReason"], ["Risk", "score"],
+    ["Classification", "classification"], ["Reasons", "reasons"],
+  ];
+
+  function columns(detailed) {
+    const fields = detailed ? visibleFields : visibleFields.filter(([, key]) =>
+      ["at", "activity", "visitorId", "song", "maskedIp", "country", "source", "classification", "device"].includes(key));
+    return fields.map(([label, key]) => ({
+      label, key,
+      format: key === "at" ? (row) => row.at.replace("T", " ").slice(0, 19) : undefined,
+      click: key === "visitorId" && (!detailed || detail.params.get("history") !== "true") ? (row) => open(`Visitor ${row.visitorId}`, { visitorId: row.visitorId }, { history: true }) : undefined,
+      sort: detailed ? () => {
+        const ascending = detail.params.get("sort") === key && detail.params.get("direction") !== "asc";
+        detail.params.set("sort", key);
+        detail.params.set("direction", ascending ? "asc" : "desc");
+        detail.params.set("page", "1");
+        void refreshDetail();
+      } : undefined,
+    }));
+  }
+
+  async function refreshDetail() {
+    const version = ++requestNumber;
+    const { title, params } = detail;
+    get("detail-title").textContent = title;
+    get("detail-context").textContent = params.get("history") === "true" ? "All retained activity for this visitor in the selected dataset." :
+      [params.get("start"), params.get("end")].filter(Boolean).join(" through ") + " · UTC";
+    get("detail-back").hidden = detailStack.length === 0;
+    get("detail-filters").elements.q.value = params.get("q") || "";
+    get("detail-export").href = `/api/traffic/admin/dashboard-export?${params}`;
+    get("detail-status").textContent = "Loading records…";
+    get("detail-page").textContent = "";
+    get("detail-prev").disabled = get("detail-next").disabled = true;
+    get("detail-table").replaceChildren();
+    try {
+      const data = await fetchReport(`admin/dashboard?${params}`);
+      if (version !== requestNumber) return;
+      get("detail-status").textContent = `${fmt(data.total)} matching records`;
+      get("detail-page").textContent = `Page ${data.page} of ${data.pages}`;
+      get("detail-prev").disabled = data.page <= 1;
+      get("detail-next").disabled = data.page >= data.pages;
+      detail.params.set("page", data.page);
+      table(get("detail-table"), columns(true), data.rows);
+    } catch (error) {
+      if (version === requestNumber) get("detail-status").textContent = error.message;
+    }
+  }
+
+  get("detail-filters").addEventListener("submit", (event) => {
+    event.preventDefault();
+    detail.params.set("q", event.currentTarget.elements.q.value);
+    detail.params.set("page", "1");
+    void refreshDetail();
+  });
+  get("detail-back").addEventListener("click", () => { detail = detailStack.pop(); void refreshDetail(); });
+  for (const [id, offset] of [["detail-prev", -1], ["detail-next", 1]]) get(id).addEventListener("click", () => {
+    detail.params.set("page", Number(detail.params.get("page")) + offset);
+    void refreshDetail();
+  });
+  get("analytics-detail").addEventListener("close", () => { requestNumber++; detailStack = []; });
+
+  function svg(tag, props, parent) {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(props)) element.setAttribute(key, value);
+    parent.append(element);
+    return element;
+  }
+
+  function svgAction(element, label, fn) {
+    element.setAttribute("role", "button");
+    element.setAttribute("tabindex", "0");
+    element.setAttribute("aria-label", label);
+    element.addEventListener("click", fn);
+    element.addEventListener("keydown", (event) => {
+      if (["Enter", " "].includes(event.key)) { event.preventDefault(); fn(); }
+    });
+  }
+
+  function donut(parent, data) {
+    const box = panel(parent, "Visitor Quality");
+    const qualityChart = node("div", null, box);
+    qualityChart.className = "quality-chart";
+    const art = svg("svg", { viewBox: "0 0 160 160", role: "group", "aria-label": "Visitor quality breakdown" }, qualityChart);
+    const radius = 57;
+    const circumference = 2 * Math.PI * radius;
+    svg("circle", { cx: 80, cy: 80, r: radius, fill: "none", stroke: "#324259", "stroke-width": 25 }, art);
+    const middle = svg("text", { x: 80, y: 85, "text-anchor": "middle", fill: "#f2f6ff", "font-size": 20 }, art);
+    middle.textContent = data.visitors ? `${Math.round(100 * data.levels[quality[0]] / data.visitors)}%` : "N/A";
+    svg("text", { x: 80, y: 103, "text-anchor": "middle", fill: "#acbad0", "font-size": 11 }, art).textContent = "Likely human";
+    const legend = node("div", null, qualityChart);
+    let offset = 0;
+    quality.forEach((level, index) => {
+      const count = data.levels[level];
+      const length = data.visitors ? count / data.visitors * circumference : 0;
+      const drill = () => open(level, { detail: "quality", quality: level });
+      if (length) svgAction(svg("circle", { cx: 80, cy: 80, r: radius, fill: "none", stroke: colors[index], "stroke-width": 25,
+        "stroke-dasharray": `${length} ${circumference - length}`, "stroke-dashoffset": -offset,
+        transform: "rotate(-90 80 80)", "pointer-events": "visiblePainted" }, art), `${level}, ${fmt(count)}`, drill);
+      offset += length;
+      const line = action(`●  ${level}   ${fmt(count)}`, drill, legend, `analytics-link quality-${index}`);
+      line.setAttribute("aria-label", `${fmt(count)} ${level} visitor records`);
+    });
+  }
+
+  function trend(parent, data) {
+    const box = panel(parent, "Visits Over Time");
+    if (!data.length) { node("p", "No matching page visits.", box); return; }
+    const days = [...data].sort((a, b) => a.value.localeCompare(b.value));
+    const art = svg("svg", { viewBox: "0 0 640 196", class: "trend-svg", role: "group", "aria-label": "Daily page visits" }, box);
+    const max = Math.max(...days.map((day) => day.count), 1);
+    const x = (i) => 45 + i * 565 / Math.max(days.length - 1, 1);
+    const y = (n) => 165 - n * 142 / max;
+    for (const f of [0, .25, .5, .75, 1]) {
+      svg("line", { x1: 45, x2: 610, y1: y(max * f), y2: y(max * f), stroke: "#374359" }, art);
+      svg("text", { x: 39, y: y(max * f) + 3, "text-anchor": "end", fill: "#acbad0", "font-size": 10 }, art).textContent = Math.round(max * f);
+    }
+    for (const [key, color] of [["count", "#349eff"], ["humans", "#12d96f"]]) {
+      const points = days.map((day, index) => `${x(index)},${y(day[key])}`);
+      if (key === "count" && days.length > 1) svg("polygon", { points: `45,165 ${points.join(" ")} 610,165`, fill: "#2478cb", opacity: ".26" }, art);
+      svg("polyline", { points: points.join(" "), fill: "none", stroke: color, "stroke-width": 2.5 }, art);
+      days.forEach((day, index) => {
+        const description = key === "humans" ? "likely human visits" : "visits";
+        const dot = svg("circle", { cx: x(index), cy: y(day[key]), r: 4, fill: color }, art);
+        svg("title", {}, dot).textContent = `${day.value} · ${fmt(day[key])} ${description}`;
+        svgAction(dot, `${day.value}, ${day[key]} ${description}`, () => open(`${day.value} · ${description}`, {
+          type: "visit", day: day.value, ...(key === "humans" ? { classification: "Likely Human" } : {}),
+        }));
+      });
+    }
+    const notes = node("div", null, box);
+    notes.className = "chart-notes";
+    node("span", `${days[0].value} – ${days.at(-1).value} UTC`, notes);
+    node("span", "● Visits   ● Likely human visits", notes);
+  }
+
+  function breakdown(parent, label, key, records) {
+    const box = panel(parent, label);
+    const drill = (row) => open(`${row.value} visits`, { [key]: row.value, type: "visit" });
+    table(box, [
+      { label: key === "source" ? "Source" : "Country", key: "value", click: drill },
+      { label: "Visits", format: (row) => fmt(row.count), click: drill },
+      { label: "Likely human", format: (row) => fmt(row.humans), click: (row) => open(`${row.value} likely human visits`, { [key]: row.value, type: "visit", classification: "Likely Human" }) },
+    ], records);
+  }
+
+  function streaming(parent, report, compact = false) {
+    const box = panel(parent, compact ? "Streaming Link Activity" : "Streaming Platform Activity",
+      compact ? undefined : "External links, embeds and on-site playback come from recorded events.");
+    const label = node("label", null, box);
+    label.className = "analytics-toggle";
+    const input = node("input", null, label);
+    input.type = "checkbox";
+    input.checked = showInactive;
+    label.append(" Show inactive platforms");
+    const host = node("div", null, box);
+    const draw = () => {
+      host.replaceChildren();
+      const list = report.platforms.filter((row) => showInactive || row.activity > 0);
+      list.sort((a, b) => {
+        const key = platformSort.key;
+        const compare = key === "name" ? a.name.localeCompare(b.name) : a[key] - b[key];
+        return compare * (platformSort.descending ? -1 : 1) || a.name.localeCompare(b.name);
+      });
+      const sort = (key) => () => {
+        platformSort = { key, descending: key === platformSort.key ? !platformSort.descending : key !== "name" };
+        draw();
+      };
+      const historical = scope.get("dataset") === "historical";
+      const definitions = [["external", "External"], ["unique", "Unique clickers"], ["embed", "Embed opens"], ["play", "Starts"],
+        ["complete", "Completions"], ["pause", "Pauses"], ["resume", "Resumes"], ["progress", "Progress records"], ["legacy-link", "Earlier links"]];
+      table(host, [
+        { label: "Platform", key: "name", sort: sort("name"), click: (row) => open(row.name, { platform: row.platform, stream: "true" }) },
+        ...definitions.filter(([key]) => !compact || ["external", "unique", "play"].includes(key)).map(([key, title]) => ({
+          label: title, sort: sort(key), format: (row) => historical || ["external", "unique"].includes(key) ? fmt(row[key]) : null,
+          click: (row) => open(`${row.name} · ${title}`, { platform: row.platform,
+            ...(key === "unique" ? { detail: "platformVisitors", type: "external" } : { type: key }) }),
+        })),
+      ], list);
+    };
+    input.addEventListener("change", () => { showInactive = input.checked; draw(); });
+    draw();
+  }
+
+  function funnel(parent, data) {
+    const box = panel(parent, "Listening Page Conversion", "Sessions with a listening-page visit in this date range. A platform filter limits the actions counted.");
+    const total = data.listen;
+    for (const [key, label] of [["listen", "Visited listening page"], ["external", "Then clicked a platform"], ["noExternal", "No external platform click"], ["play", "Then started embedded playback"]]) {
+      const count = data[key];
+      const percentage = total > 0 ? Math.round(100 * count / total) : null;
+      const item = node("div", null, box);
+      const measured = scope.get("dataset") === "historical" || key !== "play";
+      if (!measured) node("p", `${label} · N/A`, item);
+      else action(`${label} · ${fmt(count)}${percentage == null ? "" : ` (${percentage}%)`}`, () => open(label, { funnel: key }), item);
+      if (measured) {
+        const meter = node("meter", null, item);
+        meter.max = total || 1;
+        meter.value = count;
+        meter.setAttribute("aria-label", label);
+      }
+    }
+  }
+
+  function recent(parent, report) {
+    const box = panel(parent, "Recent Visitor Activity");
+    action("Browse all records", () => open("Visitor activity"), box, "analytics-button");
+    table(box, columns(false), report.rows.slice(0, 8));
+  }
+
+  function coverage(parent, records) {
+    const box = panel(parent, "Automatic Page Requests", "Daily aggregates include requests without opt-in. Each row is a stored counter, with no individual visitor history.");
+    const columns = ["day", "source", "country", "requests", "optedIn", "automationUa"].map((key) => ({ key,
+      label: { day: "UTC day", source: "Source", country: "Country", requests: "Requests", optedIn: "Opted in", automationUa: "Automation-like UA" }[key] }));
+    table(box, columns, records);
+    const exportParams = new URLSearchParams(scope);
+    exportParams.set("coverage", "true");
+    const download = node("a", "↓ Export request counters", box);
+    download.href = `/api/traffic/admin/dashboard-export?${exportParams}`;
+  }
+
+  function render(report, view, params, api) {
+    scope = params;
+    fetchReport = api;
+    const root = get("analytics-workspace");
+    root.replaceChildren();
+    const s = report.summary;
+    if (view === "overview" || view === "bots") {
+      const kpis = node("div", null, root);
+      kpis.className = "analytics-kpis";
+      const cards = [["Total Visits", s.visits, { type: "visit" }], ["Unique Visitors", s.visitors, { detail: "people" }],
+        ...quality.map((level) => [level, s.levels[level], { detail: "quality", quality: level }])];
+      cards.forEach(([label, value, filter], index) => {
+        const card = action(null, () => open(label, filter), kpis, `analytics-kpi kpi-${index}`);
+        node("span", marks[index], card).setAttribute("aria-hidden", "true");
+        const body = node("div", null, card);
+        node("small", label, body);
+        node("strong", fmt(value), body);
+      });
+      const charts = node("div", null, root);
+      charts.className = "analytics-layout charts";
+      donut(charts, s);
+      trend(charts, report.trend);
+    }
+    if (view === "overview") {
+      const row = node("div", null, root);
+      row.className = "analytics-layout triples";
+      breakdown(row, "Traffic by Source", "source", report.sources);
+      breakdown(row, "Top Countries", "country", report.countries);
+      streaming(row, report, true);
+      const bottom = node("div", null, root);
+      bottom.className = "analytics-layout lower";
+      const ad = panel(bottom, "Ad Campaign Performance");
+      action("View campaign comparisons", () => document.querySelector('[data-view="campaigns"]').click(), ad, "analytics-button");
+      if (report.campaigns) campaignTable(ad, report.campaigns.slice(0, 4));
+      else {
+        const query = new URLSearchParams(params);
+        query.set("dataset", "verification");
+        query.set("campaignReport", "true");
+        const preview = node("div", null, ad);
+        api(`admin/dashboard?${query}`).then(({ campaigns }) => {
+          if (preview.isConnected) campaignTable(preview, campaigns.slice(0, 4));
+        }).catch(() => {
+          if (preview.isConnected) node("p", "Campaign comparisons unavailable.", preview).className = "analytics-muted";
+        });
+      }
+      recent(bottom, report);
+    } else if (view === "visitors") recent(root, report);
+    else if (view === "streaming") {
+      streaming(root, report);
+      funnel(root, report.funnel);
+      if (scope.get("dataset") === "verification") {
+        const box = panel(root, "Outbound Verification");
+        action(`Verified redirects · ${fmt(s.verifiedRedirects)}`, () => open("Verified redirects", { verifiedRedirect: "true" }), box);
+        node("br", null, box);
+        const seconds = s.averageActiveSeconds;
+        if (seconds == null) node("p", "Average measured activity per session · N/A", box);
+        else action(`Average measured activity per session · ${seconds.toFixed(1)} s`,
+          () => open("Measured page activity", { measured: "true", type: "visit" }), box);
+      }
+    }
+    else if (view === "bots") {
+      const box = panel(root, "Classification Reasons", "Each count represents distinct visitors in the selected dataset.");
+      table(box, [
+        { label: "Reason", key: "value", click: (row) => open(row.value, { detail: "qualityReason", qualityReason: row.value }) },
+        { label: "Visitors", key: "count", click: (row) => open(row.value, { detail: "qualityReason", qualityReason: row.value }) },
+      ], report.reasons);
+    } else if (view === "reports") {
+      const box = panel(root, "Analytics Reports", "Open the filtered event list to sort, search or export all matching rows.");
+      action("Open filtered records", () => open("Analytics records"), box, "analytics-button");
+      if (report.coverage) coverage(root, report.coverage);
+      else node("p", "Automatic request counters are in the Traffic Verification dataset.", box);
+    }
+  }
+
+  function campaignTable(host, rows, sort) {
+    const money = (key) => (row) => row[key] == null ? null : `${row.currency} ${row[key].toFixed(2)}`;
+    const criteria = (row) => ({ dataset: "verification", source: row.source, campaign: row.campaign,
+      day: row.date, type: "visit", landing: "true", q: "", country: "", classification: "", artistId: "", releaseId: "", platform: "" });
+    const drill = (row) => open(`${row.campaign} · recorded landings`, criteria(row));
+    table(host, [
+      { label: "UTC date", key: "date" }, { label: "Campaign", key: "campaign", click: drill },
+      { label: "Source", key: "source", click: drill }, { label: "Spend", format: money("spend") },
+      { label: "Reported clicks", key: "reportedClicks" }, { label: "Landing visits", key: "visits", click: drill },
+      { label: "Discrepancy", key: "difference", click: drill },
+      { label: "Likely humans", key: "humans", click: (row) => open(`${row.campaign} · likely human visitors`, { ...criteria(row), detail: "quality", quality: "Likely Human" }) },
+      { label: "Cost / likely human", format: money("costPerHuman"), click: (row) => open(`${row.campaign} · likely human visitors`, { ...criteria(row), detail: "quality", quality: "Likely Human" }) },
+    ].map((column, index) => ({ ...column, sort: sort?.(["date", "campaign", "source", "spend", "reportedClicks", "visits", "difference", "humans", "costPerHuman"][index]) })), rows);
+  }
+
+  async function campaigns(params, api) {
+    const host = get("traffic-campaigns-table");
+    host.replaceChildren();
+    const query = new URLSearchParams(params);
+    query.set("dataset", "verification");
+    query.set("campaignReport", "true");
+    const search = node("form", null, host);
+    const label = node("label", "Search campaigns", search);
+    const input = node("input", null, label);
+    input.type = "search";
+    node("button", "Search", search);
+    const output = node("div", null, host);
+    const refresh = async () => {
+      const requested = query.toString();
+      output.replaceChildren();
+      node("p", "Loading campaigns…", output).setAttribute("role", "status");
+      try {
+        const data = await api(`admin/dashboard?${requested}`);
+        if (!output.isConnected || requested !== query.toString()) return;
+        output.replaceChildren();
+        const sort = (key) => () => {
+          const ascending = query.get("sort") === key && query.get("direction") !== "asc";
+          query.set("sort", key);
+          query.set("direction", ascending ? "asc" : "desc");
+          query.set("page", "1");
+          void refresh();
+        };
+        campaignTable(output, data.campaigns, sort);
+        node("p", `${fmt(data.total)} campaign days · Page ${data.page} of ${data.pages}`, output);
+        const pager = node("div", null, output);
+        pager.className = "detail-pages";
+        for (const [label, offset] of [["Previous", -1], ["Next", 1]]) {
+          const next = data.page + offset;
+          action(label, () => { query.set("page", next); void refresh(); }, pager, "analytics-button").disabled = next < 1 || next > data.pages;
+        }
+        const link = node("a", "↓ Export campaign CSV", pager);
+        link.href = `/api/traffic/admin/dashboard-export?${query}`;
+        if (data.campaignsTruncated) node("p", "Showing up to 500 daily reports. Narrow the dates or campaign filter for further results.", output);
+      } catch (error) {
+        output.textContent = error.message;
+      }
+    };
+    search.addEventListener("submit", (event) => {
+      event.preventDefault();
+      query.set("campaignSearch", input.value);
+      query.set("page", "1");
+      void refresh();
+    });
+    await refresh();
+  }
+
+  window.MBAAnalyticsWorkspace = { render, campaigns };
+})();
