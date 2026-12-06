@@ -106,9 +106,14 @@
     chart(charts, "Outbound activity by streaming platform", data.breakdowns.platforms.map(([value, count]) => [platformLabels[value] || value, count]));
     chart(charts, "Classification reasons", data.breakdowns.reasons);
     get("traffic-coverage").hidden = !data.coverage;
-    if (data.coverage) table(get("traffic-coverage-table"), [
-      ["Source", "_id"], ["Page requests", "requests"], ["Opted in at request", "optedIn"], ["Automation-like user agent", "automationUa"],
-    ], data.coverage);
+    if (data.coverage) {
+      const total = data.coverage.reduce((sum, row) => sum + row.requests, 0);
+      get("traffic-coverage-total").textContent = `${number(total)} page requests`;
+      table(get("traffic-coverage-table"), [
+        ["Source", (row) => row._id.source], ["Country", (row) => row._id.country],
+        ["Page requests", "requests"], ["Opted in at request", "optedIn"], ["Automation-like user agent", "automationUa"],
+      ], data.coverage);
+    }
 
     table(get("traffic-events"), [
       ["Date/time (UTC)", "at"], ["Activity", "kind"], ["Page", "pathname"], ["Source", "source"], ["Campaign", "campaign"],

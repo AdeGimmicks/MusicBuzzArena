@@ -40,7 +40,7 @@
 .traffic-table th { position: sticky; top: 0; background: #303b48; }
 .traffic-table td, .traffic-table th { padding: .55rem .65rem; border-bottom: 1px solid #475360; min-width: 6rem; }
 .traffic-table td { overflow-wrap: anywhere; }
-.mba-traffic-settings, .mba-traffic-notice button, #mba-traffic-consent button {
+.mba-traffic-settings, #mba-traffic-consent button {
   font: 500 .875rem/1.4 system-ui, sans-serif;
   border: 1px solid #777;
   padding: .45rem .7rem;
@@ -50,21 +50,6 @@
   cursor: pointer;
 }
 .mba-traffic-settings { margin: .5rem; }
-.mba-traffic-notice {
-  position: fixed;
-  inset: auto .75rem .75rem auto;
-  max-width: calc(100% - 1.5rem);
-  z-index: 10;
-  display: flex;
-  gap: .5rem;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: .6rem;
-  border-radius: .5rem;
-  background: #1c252e;
-  color: #fff;
-  font: .875rem/1.4 system-ui, sans-serif;
-}
 #mba-traffic-consent {
   width: min(24rem, calc(100% - 2rem));
   margin: auto;

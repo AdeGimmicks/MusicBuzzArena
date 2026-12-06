@@ -34,7 +34,7 @@
   panel.innerHTML = `
     <form>
       <h2>Optional traffic verification</h2>
-      <p>Help us measure advertising traffic and detect automation. With permission, we use visitor cookies, IP-based network information, interaction counts and Cloudflare Turnstile when configured.</p>
+      <p>We automatically count page requests by traffic source and available country. If you allow detailed monitoring, we also use visitor cookies, network information, interaction counts and Cloudflare Turnstile when configured.</p>
       <p><a href="/privacy.html">Privacy policy</a></p>
       <p role="status"></p>
       <div>
@@ -49,7 +49,7 @@
   settings.textContent = "Traffic privacy choices";
   const status = panel.querySelector("[role=status]");
   settings.addEventListener("click", () => {
-    status.textContent = choice === "yes" ? "Monitoring is allowed." : "Monitoring is off.";
+    status.textContent = choice === "yes" ? "Detailed monitoring is allowed." : "Detailed monitoring is off.";
     panel.showModal();
   });
   panel.querySelector("[data-close]").addEventListener("click", () => panel.close());
@@ -59,23 +59,6 @@
   document.head.append(style);
   document.body.append(panel);
   (document.querySelector("footer") || document.body).append(settings);
-  if (choice === "ask" && !navigator.globalPrivacyControl) {
-    const notice = document.createElement("aside");
-    notice.className = "mba-traffic-notice";
-    notice.setAttribute("aria-label", "Optional traffic verification");
-    const description = document.createElement("span");
-    description.textContent = "Help MusicBusiness Arena measure genuine traffic.";
-    const dismiss = document.createElement("button");
-    dismiss.type = "button";
-    dismiss.textContent = "Decline";
-    dismiss.addEventListener("click", () => choose("no"));
-    const options = document.createElement("button");
-    options.type = "button";
-    options.textContent = "Privacy choices";
-    options.addEventListener("click", () => settings.click());
-    notice.append(description, dismiss, options);
-    document.body.append(notice);
-  }
 
   function visibleTime() {
     return Math.floor((visibleTotal + (visibleSince ? performance.now() - visibleSince : 0)) / 1000);
@@ -254,7 +237,6 @@
         await post("opt-out");
       }
       choice = next;
-      document.querySelector(".mba-traffic-notice")?.remove();
       panel.close();
     } catch {
       status.textContent = "Your choice could not be saved. Please try again.";

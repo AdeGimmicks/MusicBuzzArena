@@ -117,7 +117,8 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
   let siteverifyRequests = 0;
   const monitor = createTrafficMonitor({
     env: {
-      TRAFFIC_MONITOR_ENABLED: "true", TRAFFIC_AGGREGATE_ENABLED: "true", TRAFFIC_ORIGIN: origin, TRAFFIC_SIGNING_SECRET: "x".repeat(48),
+      TRAFFIC_MONITOR_ENABLED: "true", TRAFFIC_ORIGIN: origin, TRAFFIC_SIGNING_SECRET: "x".repeat(48),
+      TRAFFIC_COUNTRY_EDGE_SECRET: "e".repeat(48),
       TRAFFIC_ADMIN_PASSWORD: "local-test-admin-password", TURNSTILE_SITE_KEY: "example", TURNSTILE_SECRET_KEY: "example-secret",
     },
     database: async () => db,
@@ -150,12 +151,14 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
     const response = new Writable({
       write(chunk, encoding, callback) { chunks.push(chunk); callback(); },
     });
+    response.statusCode = 200;
     response.setHeader = (name, value) => {
       headers.delete(name);
       for (const item of [].concat(value)) headers.append(name, item);
     };
     response.writeHead = (code, fields) => {
       status = code;
+      response.statusCode = code;
       for (const [name, value] of Object.entries(fields)) response.setHeader(name, value);
     };
     if (!await monitor.handle(request, response, url)) {
@@ -175,6 +178,15 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
   const html = await landing.text();
   const page = html.match(/data-page="([^"]+)"/)[1];
   assert.equal(landing.headers.getSetCookie().length, 0);
+  await request("/listen/artist/song?utm_source=instagram", undefined, {
+    "cf-ipcountry": "GB", "x-mba-country-proof": "e".repeat(48),
+  });
+  await request("/listen/artist/song?utm_source=instagram", undefined, { "cf-ipcountry": "US" });
+  await eventually(() => assert.deepEqual(
+    [...(db.tables.get("trafficCoverage")?.values() || [])].map((row) => [row.source, row.country, row.requests]).sort(),
+    [["Facebook Ads", "Unknown", 1], ["Instagram", "GB", 1], ["Instagram", "Unknown", 1]]
+  ));
+  assert.equal(db.tables.get("trafficSessions").size, 0);
   assert.equal((await request("/api/traffic/admin/report")).status, 401);
   assert.equal((await request("/api/traffic/start", { page, consent: true }, { origin: "https://elsewhere.example" })).status, 403);
   assert.equal((await request("/api/traffic/start", { page, consent: true }, { "sec-gpc": "1" })).status, 403);
@@ -263,7 +275,8 @@ test("public page preparation does not connect to MongoDB synchronously", () => 
   const url = new URL("/listen/a/song", env.TRAFFIC_ORIGIN);
   const enabled = createTrafficMonitor({ env, ...options });
   const disabled = createTrafficMonitor({ env: { ...env, TRAFFIC_MONITOR_ENABLED: "false" }, ...options });
-  assert.match(enabled.document(request, {}, url, "/artist-page-2.html"), /data-choice="ask"/);
+  const response = new Writable({ write(chunk, encoding, callback) { callback(); } });
+  assert.match(enabled.document(request, response, url, "/artist-page-2.html"), /data-choice="ask"/);
   assert.equal(disabled.document(request, {}, url, "/artist-page-2.html"), null);
   assert.equal(attempts, 0);
 });

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Traffic Verification | MusicBusiness Arena</title>
   <link rel="stylesheet" href="/traffic.css">
-  <script src="/traffic-admin.js" defer></script>
+  <script src="/traffic-admin.js?v=automatic-arrivals" defer></script>
 </head>
 <body class="traffic-admin">
   <main>
@@ -16,7 +16,7 @@
     </form>
     <p id="traffic-status" role="status" aria-live="polite"></p>
     <section id="traffic-content" hidden>
-      <p>Reports cover visitors who opted in to monitoring. Classifications are estimates. A verified outbound click is a redirect associated with a successful Turnstile check. Streaming playback is outside this report.</p>
+      <p>Page requests are counted automatically. Detailed activity covers visitors who opted in. Classifications are estimates, and verified outbound clicks are redirects associated with a successful Turnstile check.</p>
       <button id="traffic-logout" type="button">Sign out</button>
       <form id="traffic-filters">
         <label>Start date (UTC) <input type="date" name="start" required></label>
@@ -30,14 +30,15 @@
         <label>Streaming platform <select name="platform"></select></label>
         <div class="traffic-actions"><button>Apply filters</button><a id="traffic-export" href="/api/traffic/admin/export">Download CSV</a></div>
       </form>
-      <h2>Traffic summary</h2>
-      <dl id="traffic-summary"></dl>
-      <div id="traffic-charts"></div>
       <section id="traffic-coverage" hidden>
-        <h2>Anonymous page request counts</h2>
-        <p>These counts include visitors without consent cookies. They use the date and source filters only. An automation-like user agent is a single signal. Counts represent requests and can include repeat visits.</p>
+        <h2>Automatic page requests</h2>
+        <p>These totals use the date and source filters and include repeat requests. Country is shown when supplied by the trusted edge. An automation-like user agent is a single signal.</p>
+        <p id="traffic-coverage-total"></p>
         <div id="traffic-coverage-table" class="traffic-table"></div>
       </section>
+      <h2>Detailed traffic summary</h2>
+      <dl id="traffic-summary"></dl>
+      <div id="traffic-charts"></div>
       <h2>Visitor activity</h2>
       <p>Showing the latest 300 matching events. The CSV includes all matching events within the selected date range.</p>
       <div id="traffic-events" class="traffic-table"></div>

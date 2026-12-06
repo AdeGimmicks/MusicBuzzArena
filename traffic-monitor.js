@@ -64,6 +64,8 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
   const enabled = env.TRAFFIC_MONITOR_ENABLED === "true" && secret.length >= 32 && origin &&
     (origin.protocol === "https:" || ["localhost", "127.0.0.1"].includes(origin.hostname));
   const canVerifyLinks = secret.length >= 32 && origin;
+  const aggregateEnabled = env.TRAFFIC_AGGREGATE_ENABLED !== "false";
+  const edgeSecret = env.TRAFFIC_COUNTRY_EDGE_SECRET || "";
   const retention = boundedInt(env.TRAFFIC_RETENTION_DAYS, 90, 1, 365);
   const suspicious = boundedInt(env.TRAFFIC_SUSPICIOUS_THRESHOLD, 30, 20, 79);
   const thresholds = { suspicious, bot: boundedInt(env.TRAFFIC_BOT_THRESHOLD, 75, Math.max(60, suspicious + 1), 100) };
@@ -264,8 +266,6 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
 
   function document(request, response, url, file, catalog) {
     if (!enabled || url.host !== origin.host || !navigation(request) || !PUBLIC_FILES.has(file)) return null;
-    const { ipId } = networkDetails(request);
-    if (!rate(`documents:${ipId}`, 180, 60000)) return null;
     const userAgent = clean(request.headers["user-agent"], 300);
     const page = {
       id: crypto.randomUUID(), at: Date.now(), pathname: clean(url.pathname, 350), kind: file,
@@ -276,27 +276,33 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
       server: { automation: /bot\b|crawler|spider|slurp|preview|facebookexternalhit|facebot|headless|curl\/|wget\/|python-requests/i.test(userAgent) },
     };
     const consent = request.headers["sec-gpc"] === "1" ? "no" : cookies(request)[COOKIE.consent];
-    if (env.TRAFFIC_AGGREGATE_ENABLED === "true") {
+    if (aggregateEnabled) {
+      const countryHeader = clean(request.headers["cf-ipcountry"], 8).toUpperCase();
+      const edgeProof = clean(request.headers["x-mba-country-proof"], 256);
+      const country = edgeSecret.length >= 32 && equal(edgeProof, edgeSecret) && /^[A-Z]{2}$/.test(countryHeader) && countryHeader !== "XX"
+        ? countryHeader : "Unknown";
       response.once("finish", () => {
-        background(saveCoverage(page, consent === "yes"));
+        if (response.statusCode === 200) background(saveCoverage(page, consent === "yes", country));
       });
     }
+    const { ipId } = networkDetails(request);
+    if (!rate(`documents:${ipId}`, 180, 60000)) return null;
     if (consent === "yes") {
       const session = sessionFor(request, page, response);
       page.sessionId = session.id;
       response.once("finish", () => background(savePage(session, page, request)));
     }
     const choice = ["yes", "no"].includes(consent) ? consent : "ask";
-    return `<script src="/traffic-client.js" defer data-choice="${choice}" data-page="${sign("page", page, 2 * 3600000)}"></script>`;
+    return `<script src="/traffic-client.js?v=automatic-arrivals" defer data-choice="${choice}" data-page="${sign("page", page, 2 * 3600000)}"></script>`;
   }
 
-  async function saveCoverage(page, optedIn) {
+  async function saveCoverage(page, optedIn, country) {
     const date = new Date(page.at).toISOString().slice(0, 10);
     const source = page.attribution.source;
-    const key = `${date}:${source}`;
+    const key = `${date}:${source}:${country}`;
     const { coverage } = await collections();
     await coverage.updateOne({ _id: key }, {
-      $setOnInsert: { date, source, expiresAt: new Date(Date.parse(date) + (retention + 1) * DAY) },
+      $setOnInsert: { date, source, country, expiresAt: new Date(Date.parse(date) + (retention + 1) * DAY) },
       $inc: { requests: 1, optedInAtRequest: Number(optedIn), automationUa: Number(page.server.automation) },
     }, { upsert: true });
   }
@@ -459,7 +465,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
           reply(response, 200, { saved: rows.length });
         } else if (["/api/traffic/admin/report", "/api/traffic/admin/export"].includes(route) && request.method === "GET") {
           const exportMode = route.endsWith("/export");
-          const result = await report(db, url.searchParams, thresholds, exportMode, env.TRAFFIC_AGGREGATE_ENABLED === "true");
+          const result = await report(db, url.searchParams, thresholds, exportMode, aggregateEnabled);
           reply(response, 200, result, exportMode ? {
             "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="traffic-verification.csv"',
           } : {});

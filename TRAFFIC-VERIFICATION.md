@@ -1,6 +1,6 @@
 # Independent traffic verification
 
-This is an opt-in monitoring feature for MusicBusiness Arena. It uses the application's existing Node HTTP server and MongoDB connection. It never blocks or challenges access to music, pages, checkout, or downloads. Existing analytics are a separate data source. Historical visits are not backfilled.
+Traffic Verification counts public page requests automatically and offers optional detailed monitoring through the footer privacy settings. It uses the application's existing Node HTTP server and MongoDB connection. Existing analytics are a separate data source. Historical visits are not backfilled.
 
 ## Configuration
 
@@ -13,7 +13,8 @@ This is an opt-in monitoring feature for MusicBusiness Arena. It uses the applic
 | `MONGODB_URI`, `MONGODB_DB_NAME` | Existing MongoDB settings. Test with a separate database and permissions that allow index creation. |
 | `TRAFFIC_TRUSTED_PROXY_CIDRS` | Comma-separated addresses or CIDRs of **verified** proxy hops. Defaults to empty and ignores forwarded headers. See proxy setup below. |
 | `TRAFFIC_RETENTION_DAYS` | Default 90. Accepts 1 to 365. Expiration applies to new or updated records. |
-| `TRAFFIC_AGGREGATE_ENABLED` | Defaults to off. Optional anonymous daily page-request counters by broad traffic source, including requests without consent cookies. Enable only after reviewing your privacy requirements. |
+| `TRAFFIC_AGGREGATE_ENABLED` | Defaults to on when the monitor is enabled. Set to `false` to disable anonymous page-request counts. |
+| `TRAFFIC_COUNTRY_EDGE_SECRET` | Optional independent random secret of at least 32 characters for authenticating the edge that supplies the country. |
 | `TRAFFIC_SUSPICIOUS_THRESHOLD` | Default 30. Accepts 20 to 79. |
 | `TRAFFIC_BOT_THRESHOLD` | Default 75, adjusted upward if necessary. Accepts 60 to 100 and must exceed the suspicious threshold. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Public widget key and server-only validation secret. Both are required for verification. |
@@ -28,6 +29,10 @@ Start with an empty proxy list. On staging, verify which address connects to Nod
 1. In Cloudflare Turnstile, create a free widget with **Non-Interactive** mode. Use **Invisible** if you prefer verification without a visible widget and update the privacy disclosure as appropriate. Allow the exact staging or production hostname.
 2. Put the keys in the hosting environment. The browser receives only the site key after consent. Use a hostname-bound staging widget for end-to-end tests.
 3. The backend calls Siteverify and checks success, hostname, action `mba_traffic`, session-bound custom data and token age. A short-lived unique MongoDB token digest prevents replay. Turnstile failure or unavailability affects the report only. [Cloudflare Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) · [Widget modes](https://developers.cloudflare.com/turnstile/concepts/widget/)
+
+### Country in automatic counts
+
+For a Cloudflare-proxied site, enable IP Geolocation and configure a request-header transform that **sets** `X-MBA-Country-Proof` to the same strong secret as `TRAFFIC_COUNTRY_EDGE_SECRET`. Apply it to the site's hostname and overwrite any incoming value. Use a secret dedicated to this purpose. The server checks it before accepting `CF-IPCountry`. Keep the secret out of public responses and logs. With no authenticated country, the dashboard shows Unknown. [Cloudflare IP geolocation](https://developers.cloudflare.com/network/ip-geolocation/)
 
 ### IPinfo
 
@@ -54,7 +59,7 @@ The feature creates the following collections and indexes lazily. It requires no
 | `trafficOutbound` | Signed release/platform context, click and redirect flags, verification and risk snapshots, and a repetition indicator. The unique document ID merges browser and server observations of one activation. TTL plus time, session/time, and session/song/platform/time indexes. |
 | `trafficNetworkCache` | Normalized IPinfo result, keyed by an IP digest. TTL by lookup validity. |
 | `trafficTurnstileTokens` | Unique token digest with 10-minute TTL. |
-| `trafficCoverage` | Optional anonymous counts by UTC date and broad source, TTL and date index. |
+| `trafficCoverage` | Anonymous counts by UTC date, broad source and available country, TTL and date index. |
 | `trafficCampaignReports` | Administrator-entered UTC daily figures keyed by date, source and campaign. Date/source/campaign index. These aggregate business records are kept until an administrator removes them through an approved database workflow. |
 
 MongoDB TTL cleanup is asynchronous. Verify array and index creation permissions on staging. The monitor never writes raw IPs or raw ad click identifiers to these collections. Existing analytics, infrastructure logs, and third-party retention are governed separately. If Store Manager overrides the Privacy Policy content, add the optional monitoring disclosure to the saved policy before activation.

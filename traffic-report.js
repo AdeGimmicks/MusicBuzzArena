@@ -184,7 +184,8 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       date: { $gte: start.toISOString().slice(0, 10), $lte: end.toISOString().slice(0, 10) },
       ...(filter.source ? { source: filter.source } : {}),
     } },
-    { $group: { _id: "$source", requests: { $sum: "$requests" }, optedIn: { $sum: "$optedInAtRequest" }, automationUa: { $sum: "$automationUa" } } },
+    { $group: { _id: { source: "$source", country: { $ifNull: ["$country", "Unknown"] } },
+      requests: { $sum: "$requests" }, optedIn: { $sum: "$optedInAtRequest" }, automationUa: { $sum: "$automationUa" } } },
     { $sort: { requests: -1 } },
   ]).toArray() : null;
   return {
