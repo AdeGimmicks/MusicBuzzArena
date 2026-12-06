@@ -202,7 +202,7 @@
     const links = definitions
       .filter(([, key]) => release.streaming?.[key])
       .map(([label, key, icon]) => `
-        <a class="download-platform-link" href="${escapeHtml(release.streaming[key])}" target="_blank" rel="noopener noreferrer" data-platform-key="${escapeHtml(key)}" data-platform-name="${escapeHtml(label)}">
+        <a class="download-platform-link" href="${escapeHtml(release.streaming[key])}" target="_blank" rel="noopener noreferrer" data-release-id="${escapeHtml(release.id)}" data-platform-key="${escapeHtml(key)}" data-platform-name="${escapeHtml(label)}">
           <img src="${escapeHtml(icon)}" alt="" />
           <span>${escapeHtml(label)}</span>
         </a>

@@ -1,0 +1,100 @@
+# Independent traffic verification
+
+This is an opt-in monitoring feature for MusicBusiness Arena. It uses the application's existing Node HTTP server and MongoDB connection. It never blocks or challenges access to music, pages, checkout, or downloads. Existing analytics are a separate data source. Historical visits are not backfilled.
+
+## Configuration
+
+| Variable | Value |
+| --- | --- |
+| `TRAFFIC_MONITOR_ENABLED` | Set to `true` only after configuring and approving the deployment. Defaults to off. |
+| `TRAFFIC_ORIGIN` | Exact public origin, for example `https://musicbusinessarena.com`. Local HTTP is supported for `localhost` and `127.0.0.1`. |
+| `TRAFFIC_SIGNING_SECRET` | Stable secret of at least 32 characters. Generate a strong random value such as with `openssl rand -hex 32`. Rotation invalidates cookies and signed links and changes the keyed IP and click identifiers. |
+| `TRAFFIC_ADMIN_PASSWORD` | Unique strong administrator password, at least 16 characters. Changing it invalidates existing administrator sessions. |
+| `MONGODB_URI`, `MONGODB_DB_NAME` | Existing MongoDB settings. Test with a separate database and permissions that allow index creation. |
+| `TRAFFIC_TRUSTED_PROXY_CIDRS` | Comma-separated addresses or CIDRs of **verified** proxy hops. Defaults to empty and ignores forwarded headers. See proxy setup below. |
+| `TRAFFIC_RETENTION_DAYS` | Default 90. Accepts 1 to 365. Expiration applies to new or updated records. |
+| `TRAFFIC_AGGREGATE_ENABLED` | Defaults to off. Optional anonymous daily page-request counters by broad traffic source, including requests without consent cookies. Enable only after reviewing your privacy requirements. |
+| `TRAFFIC_SUSPICIOUS_THRESHOLD` | Default 30. Accepts 20 to 79. |
+| `TRAFFIC_BOT_THRESHOLD` | Default 75, adjusted upward if necessary. Accepts 60 to 100 and must exceed the suspicious threshold. |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Public widget key and server-only validation secret. Both are required for verification. |
+| `IPINFO_TOKEN`, `IPINFO_MODE` | Optional IPinfo token. `lite` is the default. `plus` is for an already approved Plus entitlement. |
+
+### Trusted proxies
+
+Start with an empty proxy list. On staging, verify which address connects to Node and the exact chain appended by Render and any upstream proxy. Enter only the documented or independently verified proxy CIDRs in that path. The server walks the chain from the trusted socket toward the visitor and uses the first untrusted hop. It ignores raw `CF-Connecting-IP` and similar headers. If you cannot verify the topology, keep forwarded IP collection off. A recognized private or reserved IP is never sent to IPinfo. An empty list behind a reverse proxy can cause shared rate limits or unavailable visitor geolocation.
+
+### Cloudflare Turnstile
+
+1. In Cloudflare Turnstile, create a free widget with **Non-Interactive** mode. Use **Invisible** if you prefer verification without a visible widget and update the privacy disclosure as appropriate. Allow the exact staging or production hostname.
+2. Put the keys in the hosting environment. The browser receives only the site key after consent. Use a hostname-bound staging widget for end-to-end tests.
+3. The backend calls Siteverify and checks success, hostname, action `mba_traffic`, session-bound custom data and token age. A short-lived unique MongoDB token digest prevents replay. Turnstile failure or unavailability affects the report only. [Cloudflare Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/) · [Widget modes](https://developers.cloudflare.com/turnstile/concepts/widget/)
+
+### IPinfo
+
+Use a free Lite token for country and ASN organization. Leave the token blank to run without IP intelligence. Use `plus` only if you have explicitly approved and obtained the relevant entitlement. That tier can return region, city, ASN network type, mobile, hosting and VPN/proxy/Tor indicators where available. The app submits a visitor IP to IPinfo only for opted-in monitoring. The separate MongoDB cache uses a keyed digest and caches successful lookups for one day and failures for five minutes. The provider response is reduced to the fields used in the report. [IPinfo Lite](https://ipinfo.io/developers/lite-api) · [IPinfo Plus](https://ipinfo.io/developers/plus-api)
+
+## Deployment and administrator access
+
+1. Run `npm run check`, `npm run build` and `npm run test:traffic`.
+2. Use a separate Render staging service or run locally with a staging MongoDB database. Enter configuration through secret environment variables. The existing `npm start` command starts the feature.
+3. Verify staging with the checks below. Check that artist pages, paid-download pages, checkout start and existing analytics still behave as expected.
+4. After production approval, set the environment variables in the target Render service and deploy the reviewed revision. A linked branch can auto-deploy on push, so keep the code off that branch until approval. [Render web services](https://render.com/docs/web-services)
+5. Open `/traffic-verification` directly or use **Traffic Verification** in Store Manager. Enter the separate traffic administrator password. Reports, CSV export and campaign writes require this session, which expires after four hours.
+
+To disable new collection while allowing already-issued streaming links to work until expiry, set `TRAFFIC_MONITOR_ENABLED=false` and leave the origin and signing secret configured.
+
+## Database and retention
+
+The feature creates the following collections and indexes lazily. It requires no migration of the existing `siteStore` document and does not write traffic data into it.
+
+| Collection | Record and lifecycle |
+| --- | --- |
+| `trafficSessions` | Signed visitor/session IDs, landing source and campaign, pseudonymized ad click IDs, device and user agent, keyed IP, network and verification, aggregate behavior, and latest risk snapshot. TTL by `expiresAt`, plus source/campaign/start index. |
+| `trafficVisits` | One server-generated document ID per recorded page response, landing indicator, public artist and song when resolved, timestamp, and maximum per-page behavior counters. TTL plus time and session/time indexes. |
+| `trafficOutbound` | Signed release/platform context, click and redirect flags, verification and risk snapshots, and a repetition indicator. The unique document ID merges browser and server observations of one activation. TTL plus time, session/time, and session/song/platform/time indexes. |
+| `trafficNetworkCache` | Normalized IPinfo result, keyed by an IP digest. TTL by lookup validity. |
+| `trafficTurnstileTokens` | Unique token digest with 10-minute TTL. |
+| `trafficCoverage` | Optional anonymous counts by UTC date and broad source, TTL and date index. |
+| `trafficCampaignReports` | Administrator-entered UTC daily figures keyed by date, source and campaign. Date/source/campaign index. These aggregate business records are kept until an administrator removes them through an approved database workflow. |
+
+MongoDB TTL cleanup is asynchronous. Verify array and index creation permissions on staging. The monitor never writes raw IPs or raw ad click identifiers to these collections. Existing analytics, infrastructure logs, and third-party retention are governed separately. If Store Manager overrides the Privacy Policy content, add the optional monitoring disclosure to the saved policy before activation.
+
+## How to run a comparison
+
+Tag each ad link with a distinct `utm_source`, `utm_medium` and stable `utm_id`. Example path:
+
+```text
+/listen/focuzman/easy?utm_source=instagram&utm_medium=paid_social&utm_id=ig-easy-2026
+```
+
+Meta's `fbclid` alone does not establish placement or ad status. Explicit tags distinguish Facebook Ads and Instagram Ads. The monitor recognizes Google Ads click identifiers and separates organic search, Direct and other sources.
+
+Enter daily figures in the dashboard or import a JSON array. An import of the same UTC date, source and campaign updates that day's figures.
+
+```json
+[
+  {
+    "date": "2026-12-06",
+    "source": "Instagram Ads",
+    "campaign": "ig-easy-2026",
+    "currency": "USD",
+    "countries": ["US", "GB"],
+    "spend": 25,
+    "impressions": 1200,
+    "reportedClicks": 75,
+    "reportedVisits": 60
+  }
+]
+```
+
+Comparisons match UTC date, source and campaign. Cost per visitor uses unique landing visitors. The discrepancy subtracts recorded landing visits from reported link clicks. Unknown geolocation is listed separately from known traffic outside target countries. Campaign comparisons apply date, source and campaign filters. Activity reports also support country, classification, artist, song and platform. Platform filtering selects outbound records and can produce zero page visits. CSV includes matching event rows, and a date range containing more than 100,000 events must be narrowed.
+
+## Test plan and interpretation
+
+- Use a clean desktop browser and a mobile browser on staging. Load a tagged song page, allow monitoring, scroll and click a supported streaming link. Confirm the country if IPinfo is configured, the original source, the campaign, and one activity row with both browser and redirect observations. Return and click again. Confirm a separate activation.
+- Verify direct streaming links work before consent, after declining, with the monitor off and during a staging provider outage. Test Global Privacy Control and opt-out. With the visit cookie already present, a JavaScript-disabled request can still be counted on the server.
+- Use a local test copy with automation indicators and a WebDriver test session. Confirm that two corroborating signal groups can produce Likely Bot and that a short visit, VPN flag or failed Turnstile check alone cannot. Do not send synthetic traffic to production analytics.
+- Confirm unauthorized administrator API calls and cross-origin writes fail. Verify duplicate requests and repeated clicks, provider outages, and export via staging. Compare database record counts with the dashboard and confirm checkout and download separately with Stripe test mode.
+- Risk weights are implemented in `traffic-model.js`. Server automation, rapid requests, browser automation markers, and network indicators add risk. Valid Turnstile and engagement reduce it. Two independent signal groups and automation or a request burst are required for Likely Bot. Low-risk sessions without a successful check remain Unverified. Visit views use the session's current evidence; outbound events retain the evidence captured when first recorded.
+- Consent and ad blockers limit visibility. Some bots can spoof multiple signals or pass challenges; some legitimate visitors use unusual networks. Server-side redirects are evidence of a navigation request. They cannot confirm that the destination loaded, that someone listened, or that a stream was counted. Each automated test uses fixtures or stand-ins; validate real widget responses, database indexes, and proxy behavior on staging.
+- Hashed IDs are pseudonymous, not anonymous. Rate limits are per running instance and can affect shared networks during peaks. An unsupported, expired, or not-yet-prepared link uses the original link in the page when possible, so it might only appear in legacy analytics. The new module cannot track off-site clicks inside third-party player frames. Report discrepancies can reflect consent coverage, missing tags, redirect blockers, provider data gaps, or different reporting windows.

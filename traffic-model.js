@@ -1,0 +1,154 @@
+const net = require("node:net");
+const { BlockList } = net;
+
+const domains = Object.freeze({
+  spotify: ["open.spotify.com", "play.spotify.com", "spotify.link"],
+  appleMusic: ["music.apple.com", "itunes.apple.com"],
+  youtubeMusic: ["www.youtube.com", "youtube.com", "music.youtube.com", "m.youtube.com", "youtu.be"],
+  amazonMusic: ["music.amazon.com", "music.amazon.co.uk", "music.amazon.ca", "music.amazon.de", "music.amazon.fr", "music.amazon.it", "music.amazon.es", "music.amazon.co.jp", "amzn.to"],
+  audiomack: ["audiomack.com"],
+  tidal: ["tidal.com"],
+  soundcloud: ["soundcloud.com", "snd.sc"],
+  deezer: ["deezer.com", "deezer.page.link"],
+  itunes: ["music.apple.com", "itunes.apple.com"],
+  pandora: ["pandora.com"],
+  iHeartRadio: ["iheart.com", "iheart.radio"],
+});
+
+function destination(platform, input) {
+  if (!Object.hasOwn(domains, platform)) return null;
+  try {
+    const url = new URL(input);
+    if (url.protocol !== "https:" || url.port || url.username || url.password) return null;
+    if (/^\/(?:redirect|out|url|linkout|away)(?:\/|$)/i.test(url.pathname)) return null;
+    return domains[platform].some((host) => url.hostname === host || url.hostname === `www.${host}`) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function clean(value, max = 120) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function normalizeIp(value) {
+  const ip = clean(value, 100).replace(/^::ffff:(?=\d)/i, "");
+  return net.isIP(ip) ? ip : "";
+}
+
+function proxyList(entries) {
+  const list = new BlockList();
+  for (const entry of entries.split(",").map((value) => value.trim()).filter(Boolean)) {
+    const [address, prefix, extra] = entry.split("/");
+    const version = net.isIP(address);
+    if (!version || extra !== undefined || (prefix !== undefined && !/^\d+$/.test(prefix))) throw new Error("Invalid trusted proxy CIDR");
+    const family = version === 4 ? "ipv4" : "ipv6";
+    if (prefix === undefined) list.addAddress(address, family);
+    else {
+      if (Number(prefix) === 0) throw new Error("A trusted proxy CIDR cannot cover all addresses");
+      list.addSubnet(address, Number(prefix), family);
+    }
+  }
+  return (ip) => Boolean(ip && list.check(ip, net.isIP(ip) === 4 ? "ipv4" : "ipv6"));
+}
+
+const nonPublic = proxyList("0.0.0.0/8,10.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,192.0.0.0/24,192.0.2.0/24,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24,224.0.0.0/3,::,::1,fc00::/7,fe80::/10,ff00::/8,2001:db8::/32");
+
+function visitorIp(request, trusted) {
+  let address = normalizeIp(request.socket.remoteAddress);
+  if (!trusted(address)) return address;
+  const forwarded = clean(request.headers["x-forwarded-for"], 2048).split(",");
+  for (let index = forwarded.length - 1; index >= 0; index--) {
+    const hop = normalizeIp(forwarded[index]);
+    if (!hop) return "";
+    if (!trusted(hop)) return hop;
+  }
+  return "";
+}
+
+function attribution(url, referer, digest) {
+  let referrer = "";
+  try {
+    const parsed = new URL(referer);
+    if (["http:", "https:"].includes(parsed.protocol) && parsed.hostname !== url.hostname) referrer = parsed.origin;
+  } catch {}
+  const tags = {};
+  for (const name of ["source", "medium", "campaign", "id", "content", "term"]) {
+    const value = clean(url.searchParams.get(`utm_${name}`));
+    if (value) tags[name] = value;
+  }
+  const clickIds = {};
+  for (const key of ["fbclid", "gclid", "gbraid", "wbraid", "ttclid", "msclkid"]) {
+    const value = clean(url.searchParams.get(key), 512);
+    if (value) clickIds[key] = digest(`ad-click:${key}:${value}`);
+  }
+  const host = referrer ? new URL(referrer).hostname : "";
+  const own = (domain) => host === domain || host.endsWith(`.${domain}`);
+  const sourceTag = (tags.source || "").toLowerCase();
+  const paid = /^(cpc|ppc|paid(?:[-_ ]?social|[-_ ]?search)?|ads|display|cpm)$/i.test(tags.medium || "");
+  const instagram = ["ig", "instagram"].includes(sourceTag) || (!sourceTag && own("instagram.com"));
+  const facebook = ["fb", "facebook"].includes(sourceTag) || (!sourceTag && (own("facebook.com") || own("fb.com")));
+  const google = sourceTag === "google" || /^([\w-]+\.)*google\.(com|[a-z]{2}|co\.[a-z]{2})$/.test(host);
+  let source = "Direct";
+  if (clickIds.gclid || clickIds.gbraid || clickIds.wbraid || (google && paid)) source = "Google Ads";
+  else if (instagram) source = paid ? "Instagram Ads" : "Instagram";
+  else if (facebook) source = paid ? "Facebook Ads" : "Facebook";
+  else if (clickIds.fbclid || sourceTag === "meta") source = paid ? "Meta Ads (placement unknown)" : "Meta (placement unknown)";
+  else if (paid) source = "Other paid traffic";
+  else if (google || own("bing.com") || own("duckduckgo.com") || tags.medium === "organic") source = "Organic";
+  else if (referrer || sourceTag) source = "Other referral";
+  return { source, referrer, tags, clickIds, campaign: tags.id || tags.campaign || "" };
+}
+
+function boundedInt(value, fallback, min, max) {
+  if (value === undefined || value === "") return fallback;
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= min && number <= max ? number : fallback;
+}
+
+function classify({ server = {}, behavior = {}, network = {}, verification = {} }, thresholds) {
+  const reasons = [];
+  let score = 0;
+  let groups = 0;
+  const signal = (weight, reason) => {
+    score += weight;
+    reasons.push(reason);
+  };
+  if (server.automation || server.prefetch || server.burst) {
+    groups++;
+    if (server.automation) signal(52, "Automation or crawler user agent");
+    if (server.prefetch) signal(22, "Prefetch or preview request");
+    if (server.burst) signal(30, "Rapid repeated server requests from this session");
+  }
+  if (network.type === "Hosting / data center" || network.vpn || network.proxy || network.tor || network.suspicious) {
+    groups++;
+    if (network.type === "Hosting / data center") signal(20, "Hosting or data center network");
+    if (network.vpn || network.proxy || network.tor || network.suspicious) signal(10, "VPN, proxy, Tor, or anonymous network signal");
+  }
+  if (behavior.webdriver || behavior.rapid) {
+    groups++;
+    if (behavior.webdriver) signal(35, "Browser reports WebDriver");
+    if (behavior.rapid) signal(15, "Unusually fast repeated browser interactions");
+  }
+  if (verification.status === "failed") signal(10, "Turnstile verification failed");
+  if (verification.status === "passed") signal(-25, "Turnstile verified");
+  const engaged = behavior.activeSeconds >= 5 && [behavior.moves, behavior.touches, behavior.scrolls, behavior.links].filter(Boolean).length >= 2;
+  if (engaged) signal(-12, "Multiple engagement signals during visible time");
+  score = Math.max(0, Math.min(100, score));
+  let classification = "Unverified";
+  if (score >= thresholds.bot && groups >= 2 && (server.automation || server.burst || behavior.webdriver)) classification = "Likely Bot";
+  else if (score >= thresholds.suspicious) classification = "Suspicious";
+  else if (verification.status === "passed") classification = "Likely Human";
+  if (!reasons.length) reasons.push("Insufficient verification evidence");
+  return { score, classification, reasons };
+}
+
+function csv(rows) {
+  return rows.map((row) => row.map((value) => {
+    let cell = String(value ?? "");
+    if (/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(cell)) cell = `'${cell}`;
+    return `"${cell.replaceAll('"', '""')}"`;
+  }).join(",")).join("\r\n");
+}
+
+module.exports = { destination, clean, proxyList, visitorIp, nonPublic, attribution, boundedInt, classify, csv };

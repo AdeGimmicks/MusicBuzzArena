@@ -1,0 +1,269 @@
+const assert = require("node:assert/strict");
+const { Readable, Writable } = require("node:stream");
+const { finished } = require("node:stream/promises");
+const { test } = require("node:test");
+const { attribution, destination, classify, proxyList, visitorIp, csv } = require("../traffic-model");
+const { createTrafficMonitor } = require("../traffic-monitor");
+const { campaignRows, report } = require("../traffic-report");
+
+const thresholds = { suspicious: 30, bot: 75 };
+
+test("untrusted forwarded IPs are ignored and trusted chains are read right to left", () => {
+  const allow = proxyList("10.1.0.0/16,2001:db8::/32");
+  const request = (remoteAddress) => ({
+    socket: { remoteAddress },
+    headers: { "x-forwarded-for": "1.1.1.1, 8.8.8.8, 10.1.3.4", "cf-connecting-ip": "9.9.9.9" },
+  });
+  assert.equal(visitorIp(request("::ffff:10.1.0.5"), allow), "8.8.8.8");
+  assert.equal(visitorIp(request("192.0.2.1"), allow), "192.0.2.1");
+  assert.equal(visitorIp({ socket: { remoteAddress: "10.1.0.5" }, headers: {} }, allow), "");
+  assert.throws(() => proxyList("0.0.0.0/0"));
+});
+
+test("campaign attribution distinguishes explicit ad tags and strips raw click IDs", () => {
+  const label = (query, ref = "") => attribution(new URL(query, "https://musicbusinessarena.com"), ref, () => "pseudonym");
+  assert.equal(label("/?utm_source=instagram&utm_medium=paid_social&fbclid=abc", "https://facebook.com/").source, "Instagram Ads");
+  assert.equal(label("/?fbclid=abc").source, "Meta (placement unknown)");
+  assert.equal(label("/?gclid=abc").clickIds.gclid, "pseudonym");
+  assert.equal(label("/", "https://www.google.com/search?q=abc").source, "Organic");
+  assert.equal(label("/", "https://evil.com/?ref=facebook.com").source, "Other referral");
+});
+
+test("destination validation and CSV formula protection", () => {
+  assert.equal(destination("spotify", "https://open.spotify.com/track/a"), "https://open.spotify.com/track/a");
+  assert.equal(destination("spotify", "https://open.spotify.com.example.org/a"), null);
+  assert.equal(destination("spotify", "https://account@open.spotify.com/a"), null);
+  assert.equal(destination("youtubeMusic", "https://www.youtube.com/redirect?q=example.org"), null);
+  assert.equal(destination("toString", "https://example.org"), null);
+  assert.equal(csv([["=SUM(A1)", 'a"b']]), `"'=SUM(A1)","a""b"`);
+});
+
+test("verification and independent evidence contribute without classifying VPN or short visits as bots", () => {
+  assert.equal(classify({ network: { vpn: true }, verification: { status: "failed" } }, thresholds).classification, "Unverified");
+  assert.equal(classify({ server: { automation: true } }, thresholds).classification, "Suspicious");
+  assert.equal(classify({ server: { automation: true }, behavior: { webdriver: true } }, thresholds).classification, "Likely Bot");
+  assert.equal(classify({ verification: { status: "passed" }, behavior: { touches: 4 } }, thresholds).classification, "Likely Human");
+});
+
+function fakeDatabase() {
+  const tables = new Map();
+  const indexes = [];
+  const read = (doc, key) => key.split(".").reduce((value, part) => value?.[part], doc);
+  function matches(doc, query) {
+    return Object.entries(query).every(([key, expected]) => {
+      const value = read(doc, key);
+      if (expected && typeof expected === "object" && !(expected instanceof Date)) {
+        if ("$exists" in expected) return (value !== undefined) === expected.$exists;
+        if ("$ne" in expected) return value !== expected.$ne;
+        if ("$gt" in expected && !(value > expected.$gt)) return false;
+        if ("$gte" in expected && !(value >= expected.$gte)) return false;
+        if ("$lte" in expected && !(value <= expected.$lte)) return false;
+        if ("$gt" in expected || "$gte" in expected || "$lte" in expected) return true;
+      }
+      return JSON.stringify(value) === JSON.stringify(expected);
+    });
+  }
+  function assign(doc, key, val) {
+    const steps = key.split(".");
+    const end = steps.pop();
+    const owner = steps.reduce((value, step) => value[step] ??= {}, doc);
+    owner[end] = structuredClone(val);
+  }
+  return {
+    tables, indexes,
+    collection(name) {
+      if (!tables.has(name)) tables.set(name, new Map());
+      const rows = tables.get(name);
+      return {
+        createIndex: async (key, options) => indexes.push([name, key, options]),
+        findOne: async (query) => structuredClone([...rows.values()].find((doc) => matches(doc, query)) || null),
+        countDocuments: async (query) => [...rows.values()].filter((doc) => matches(doc, query)).length,
+        async insertOne(record) {
+          if (rows.has(record._id)) throw Object.assign(new Error("Duplicate"), { code: 11000 });
+          rows.set(record._id, structuredClone(record));
+        },
+        async updateOne(query, update, options = {}) {
+          let row = [...rows.values()].find((doc) => matches(doc, query));
+          const inserted = !row;
+          if (!row && !options.upsert) return { matchedCount: 0, upsertedCount: 0 };
+          if (!row) row = { _id: query._id };
+          const changes = { ...(inserted ? update.$setOnInsert : {}), ...update.$set };
+          for (const [key, value] of Object.entries(update.$max || {})) {
+            if (read(row, key) === undefined || read(row, key) < value) changes[key] = value;
+          }
+          for (const [key, value] of Object.entries(update.$inc || {})) changes[key] = (read(row, key) || 0) + value;
+          for (const [key, value] of Object.entries(changes)) assign(row, key, value);
+          rows.set(row._id, row);
+          return { matchedCount: inserted ? 0 : 1, upsertedCount: Number(inserted) };
+        },
+      };
+    },
+  };
+}
+
+async function eventually(assertion) {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    try { return assertion(); } catch (error) {
+      if (attempt === 24) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+}
+
+test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and isolated admin sign-in", async () => {
+  const origin = "http://127.0.0.1";
+  const db = fakeDatabase();
+  let sessionId;
+  let siteverifyRequests = 0;
+  const monitor = createTrafficMonitor({
+    env: {
+      TRAFFIC_MONITOR_ENABLED: "true", TRAFFIC_AGGREGATE_ENABLED: "true", TRAFFIC_ORIGIN: origin, TRAFFIC_SIGNING_SECRET: "x".repeat(48),
+      TRAFFIC_ADMIN_PASSWORD: "local-test-admin-password", TURNSTILE_SITE_KEY: "example", TURNSTILE_SECRET_KEY: "example-secret",
+    },
+    database: async () => db,
+    readStore: async () => ({
+      artists: [{ id: "a", name: "Artist" }],
+      releases: [{ id: "r", artistId: "a", title: "Song", status: "approved", streaming: { spotify: "https://open.spotify.com/track/a" } }],
+    }),
+    device: () => ({ browser: "Chrome" }),
+    fetcher: async () => {
+      siteverifyRequests++;
+      return { ok: true, json: async () => ({
+        success: true, hostname: "127.0.0.1", action: "mba_traffic", cdata: sessionId, challenge_ts: new Date().toISOString(),
+      }) };
+    },
+  });
+  const cookies = new Map();
+  async function request(path, data, extra = {}) {
+    const url = new URL(path, origin);
+    const request = Object.assign(Readable.from(data === undefined ? [] : [Buffer.from(JSON.stringify(data))]), {
+      method: data === undefined ? "GET" : "POST",
+      socket: { remoteAddress: "127.0.0.1" },
+      headers: {
+        cookie: [...cookies].map(([key, value]) => `${key}=${value}`).join("; "),
+        ...(data === undefined ? {} : { origin, "content-type": "application/json" }), ...extra,
+      },
+    });
+    const headers = new Headers();
+    const chunks = [];
+    let status = 200;
+    const response = new Writable({
+      write(chunk, encoding, callback) { chunks.push(chunk); callback(); },
+    });
+    response.setHeader = (name, value) => {
+      headers.delete(name);
+      for (const item of [].concat(value)) headers.append(name, item);
+    };
+    response.writeHead = (code, fields) => {
+      status = code;
+      for (const [name, value] of Object.entries(fields)) response.setHeader(name, value);
+    };
+    if (!await monitor.handle(request, response, url)) {
+      const tag = monitor.document(request, response, url, "/artist-page-2.html", {
+        artistId: "a", artistName: "Artist", releaseId: "r", releaseTitle: "Song",
+      });
+      response.end(tag || "song");
+    }
+    await finished(response);
+    headers.getSetCookie().forEach((header) => {
+      const [key, value] = header.split(";")[0].split("=");
+      cookies.set(key, value);
+    });
+    return new Response(Buffer.concat(chunks).toString(), { status, headers });
+  }
+  const landing = await request("/listen/artist/song?utm_source=facebook&utm_medium=paid_social&utm_id=campaign-a&fbclid=private");
+  const html = await landing.text();
+  const page = html.match(/data-page="([^"]+)"/)[1];
+  assert.equal(landing.headers.getSetCookie().length, 0);
+  assert.equal((await request("/api/traffic/admin/report")).status, 401);
+  assert.equal((await request("/api/traffic/start", { page, consent: true }, { origin: "https://elsewhere.example" })).status, 403);
+  assert.equal((await request("/api/traffic/start", { page, consent: true }, { "sec-gpc": "1" })).status, 403);
+  const start = await (await request("/api/traffic/start", { page, consent: true })).json();
+  sessionId = start.sessionId;
+  await eventually(() => assert.equal(db.tables.get("trafficVisits")?.size, 1));
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).source, "Facebook Ads");
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).attribution.clickIds.fbclid.length, 43);
+  assert.equal(db.indexes.find(([name, , options]) => name === "trafficVisits" && options)?.[2].expireAfterSeconds, 0);
+  const verify = (token) => request("/api/traffic/verify", { page: start.page, token }).then((res) => res.json());
+  assert.equal((await verify("valid-token")).status, "passed");
+  assert.equal((await verify("valid-token")).reason, undefined);
+  assert.equal(siteverifyRequests, 1);
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).verification.status, "passed");
+  const links = await (await request("/api/traffic/links", {
+    page: start.page, links: [
+      { releaseId: "r", platform: "spotify", url: "https://open.spotify.com/track/a" },
+      { releaseId: "r", platform: "spotify", url: "https://elsewhere.example/track" },
+    ],
+  })).json();
+  assert.equal(links.links[1], null);
+  const activation = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const token = links.links[0].slice("/traffic-out/".length);
+  assert.equal((await request("/api/traffic/click", { page: start.page, activation, token })).status, 202);
+  const redirect = await request(`${links.links[0]}?activation=${activation}`);
+  assert.equal(redirect.status, 302);
+  assert.equal(redirect.headers.get("Location"), "https://open.spotify.com/track/a");
+  await eventually(() => {
+    assert.equal(db.tables.get("trafficOutbound").size, 1);
+    const click = [...db.tables.get("trafficOutbound").values()][0];
+    assert.equal(click.redirectIssued, true);
+    assert.equal(click.browserClick, true);
+    assert.equal(click.verification.status, "passed");
+  });
+  assert.equal((await request("/traffic-out/invalid")).status, 404);
+  assert.equal((await request("/api/traffic/login", { password: "incorrect" })).status, 401);
+  assert.equal((await request("/api/traffic/login", { password: "local-test-admin-password" })).status, 200);
+  assert.equal((await request("/api/traffic/admin/logout", {})).status, 200);
+  assert.equal((await request("/api/traffic/admin/report")).status, 401);
+  assert.equal((await request("/api/traffic/opt-out", {})).status, 200);
+  assert.equal((await request("/api/traffic/links", { page: start.page, links: [] })).status, 403);
+  assert.equal((await request(links.links[0])).status, 302);
+  assert.equal(db.tables.get("trafficOutbound").size, 1);
+});
+
+test("campaign report counts only landings, uses unique visitors, and separates clicks from redirects", async () => {
+  const day = "2026-12-04";
+  const date = new Date(day);
+  const session = { source: "Facebook Ads", campaign: "test", verification: { status: "passed" }, network: { country: "GB" } };
+  const common = { visitorId: "v", sessionId: "s", at: date, session };
+  const events = [
+    { ...common, eventKind: "Outbound activity", platform: "spotify", redirectIssued: true, browserClick: true, verification: session.verification, network: session.network },
+    { ...common, eventKind: "Page visit", landing: true, behavior: { activeSeconds: 4 } },
+    { ...common, eventKind: "Page visit", landing: false },
+  ];
+  const input = { date: day, source: session.source, campaign: session.campaign, currency: "USD", countries: ["US"], spend: 20, impressions: 200, reportedClicks: 5, reportedVisits: 4 };
+  const campaigns = campaignRows({ rows: [input] }, (value) => value);
+  assert.throws(() => campaignRows({ rows: [input, input] }, (value) => value));
+  const db = {
+    visits: { aggregate: () => ({ async *[Symbol.asyncIterator]() { yield* events; }, close: async () => {} }) },
+    campaigns: { find: () => ({ sort() { return this; }, limit() { return this; }, toArray: async () => campaigns }) },
+  };
+  const result = await report(db, new URLSearchParams({ start: day, end: day }), thresholds, false);
+  assert.equal(result.summary.visits, 2);
+  assert.equal(result.summary.uniqueVisitors, 1);
+  assert.equal(result.summary.verifiedRedirects, 1);
+  assert.equal(result.summary.averageActiveSeconds, 4);
+  assert.equal(result.campaigns[0].visits, 1);
+  assert.equal(result.campaigns[0].difference, 4);
+  assert.equal(result.campaigns[0].outside, 1);
+  assert.equal(result.campaigns[0].costPerVerified, 20);
+  const exported = await report(db, new URLSearchParams({ start: day, end: day, platform: "spotify" }), thresholds, true);
+  assert.equal(exported.split("\r\n").length, 2);
+});
+
+test("public page preparation does not connect to MongoDB synchronously", () => {
+  let attempts = 0;
+  const env = {
+    TRAFFIC_MONITOR_ENABLED: "true", TRAFFIC_ORIGIN: "https://musicbusinessarena.com", TRAFFIC_SIGNING_SECRET: "x".repeat(48),
+  };
+  const options = {
+    database: async () => { attempts++; throw new Error("Simulated outage"); },
+    device: () => ({}),
+  };
+  const request = { method: "GET", headers: {}, socket: { remoteAddress: "127.0.0.1" } };
+  const url = new URL("/listen/a/song", env.TRAFFIC_ORIGIN);
+  const enabled = createTrafficMonitor({ env, ...options });
+  const disabled = createTrafficMonitor({ env: { ...env, TRAFFIC_MONITOR_ENABLED: "false" }, ...options });
+  assert.match(enabled.document(request, {}, url, "/artist-page-2.html"), /data-choice="ask"/);
+  assert.equal(disabled.document(request, {}, url, "/artist-page-2.html"), null);
+  assert.equal(attempts, 0);
+});

@@ -1,0 +1,81 @@
+.traffic-admin {
+  margin: 0;
+  color: #f2f5f6;
+  background: #151a1f;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+.traffic-admin main { max-width: 92rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+.traffic-admin a { color: #f9d76e; }
+.traffic-admin h1 { margin: .25rem 0 1rem; font-size: clamp(2rem, 5vw, 3.5rem); }
+.traffic-admin h2 { margin-top: 2rem; }
+.traffic-admin form, #traffic-summary, #traffic-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .75rem;
+  margin: 1rem 0;
+}
+.traffic-admin form[hidden] { display: none; }
+.traffic-admin label { display: grid; gap: .25rem; }
+.traffic-admin input, .traffic-admin select, .traffic-admin button {
+  font: inherit;
+  min-width: 0;
+  border: 1px solid #6f7883;
+  border-radius: .35rem;
+  padding: .5rem .65rem;
+}
+.traffic-admin input, .traffic-admin select { background: #27313b; color: #fff; color-scheme: dark; }
+.traffic-admin button { align-self: end; cursor: pointer; background: #f9d76e; color: #1a1a1a; }
+.traffic-actions { display: flex; gap: .75rem; align-items: center; align-self: end; flex-wrap: wrap; }
+#traffic-summary > div, #traffic-charts > section, .traffic-admin details {
+  padding: .85rem 1rem;
+  border-radius: .55rem;
+  background: #252e38;
+}
+#traffic-summary dd { margin: .15rem 0 0; font-weight: 700; font-size: 1.5rem; }
+#traffic-charts h3 { margin: 0 0 .5rem; }
+#traffic-charts meter { display: block; width: 100%; }
+#traffic-charts > section { max-height: 24rem; overflow: auto; }
+.traffic-table { overflow: auto; max-height: 35rem; margin-bottom: 1rem; }
+.traffic-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.traffic-table th { position: sticky; top: 0; background: #303b48; }
+.traffic-table td, .traffic-table th { padding: .55rem .65rem; border-bottom: 1px solid #475360; min-width: 6rem; }
+.traffic-table td { overflow-wrap: anywhere; }
+.mba-traffic-settings, .mba-traffic-notice button, #mba-traffic-consent button {
+  font: 500 .875rem/1.4 system-ui, sans-serif;
+  border: 1px solid #777;
+  padding: .45rem .7rem;
+  border-radius: .3rem;
+  background: white;
+  color: #171d21;
+  cursor: pointer;
+}
+.mba-traffic-settings { margin: .5rem; }
+.mba-traffic-notice {
+  position: fixed;
+  inset: auto .75rem .75rem auto;
+  max-width: calc(100% - 1.5rem);
+  z-index: 10;
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: .6rem;
+  border-radius: .5rem;
+  background: #1c252e;
+  color: #fff;
+  font: .875rem/1.4 system-ui, sans-serif;
+}
+#mba-traffic-consent {
+  width: min(24rem, calc(100% - 2rem));
+  margin: auto;
+  padding: 1rem;
+  border: 1px solid #777;
+  background: #fff;
+  color: #17222b;
+  border-radius: .5rem;
+  font: 1rem/1.4 system-ui, sans-serif;
+  z-index: 20;
+}
+#mba-traffic-consent::backdrop { background: rgb(0 0 0 / .5); }
+#mba-traffic-consent form > div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.mba-traffic-turnstile { width: fit-content; margin: .5rem auto; }

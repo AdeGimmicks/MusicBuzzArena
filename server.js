@@ -25,6 +25,7 @@ const net = require("net");
 const fsSync = require("fs");
 const fs = require("fs/promises");
 const path = require("path");
+const { createTrafficMonitor } = require("./traffic-monitor");
 let MongoClient;
 let Stripe;
 
@@ -50,6 +51,14 @@ const MONGODB_URI = process.env.MONGODB_URI || "";
 const MONGODB_DB_NAME = process.env.MONGODB_DB_NAME || "musicbusinessarena";
 const MONGODB_COLLECTION = process.env.MONGODB_COLLECTION || "siteStore";
 const STORE_DOCUMENT_ID = "musicbusiness-arena";
+const trafficMonitor = createTrafficMonitor({
+  database: async () => {
+    const collection = await connectMongo();
+    return collection ? mongoClient.db(MONGODB_DB_NAME) : null;
+  },
+  readStore,
+  device: visitorDevice,
+});
 function envValue(...keys) {
   for (const key of keys) {
     const value = process.env[key];
@@ -3774,7 +3783,7 @@ async function releaseSocialContextForPath(request, pathname) {
   const releaseTitle = release.title || "Music release";
   const description = `Listen to ${releaseTitle} by ${artistName} on MusicBusiness Arena.`;
   const imageUrl = checkoutImageUrl(requestOrigin(request), release.cover || store.site?.logo || "");
-  return { artistName, canonicalUrl, description, imageUrl, releaseTitle };
+  return { artistName, canonicalUrl, description, imageUrl, releaseTitle, artistId: releaseArtist.id, releaseId: release.id };
 }
 
 function applyReleaseSocialMetadata(html, context) {
@@ -3841,6 +3850,11 @@ function cacheControlFor(ext, pathname) {
 async function serveStatic(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
   const requestedPath = decodeURIComponent(url.pathname);
+  if (requestedPath.split("/").some((part) => /^\.env(?:\.|$)/i.test(part))) {
+    response.writeHead(404);
+    response.end("Not found");
+    return;
+  }
 
   if (requestedPath === "/" || requestedPath === "/home") {
   redirect(response, "/dashboard");
@@ -3937,9 +3951,30 @@ async function serveStatic(request, response) {
     }
 
     let file = await fs.readFile(filePath);
+    let context = artistRoute?.artist ? { artistId: artistRoute.artist.id, artistName: artistRoute.artist.name } : null;
     if (ext === ".html" && cleanReleaseRoute) {
-      const context = await releaseSocialContextForPath(request, requestedPath);
+      context = await releaseSocialContextForPath(request, requestedPath);
       file = Buffer.from(applyReleaseSocialMetadata(file.toString("utf8"), context));
+    }
+    if (ext === ".html") {
+      let client;
+      try {
+        client = trafficMonitor.document(request, response, url, pathname, context);
+      } catch {
+        // Traffic monitoring is optional and must never stop the public page.
+      }
+      if (client) {
+        file = Buffer.from(file.toString("utf8").replace(/<\/head>/i, `${client}\n</head>`));
+        headers["Cache-Control"] = "private, no-store";
+        const cookies = response.getHeader("Set-Cookie");
+        if (cookies) headers["Set-Cookie"] = cookies;
+      }
+      if (trafficMonitor.enabled && pathname === "/store-manager.html") {
+        file = Buffer.from(file.toString("utf8").replace(
+          '<div class="manager-console-links">',
+          '<div class="manager-console-links"><a href="/traffic-verification">Traffic Verification</a>'
+        ));
+      }
     }
     response.writeHead(200, { ...headers, "Content-Length": file.length });
     if (request.method === "HEAD") response.end();
@@ -3963,6 +3998,7 @@ async function handleRequest(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
 
   try {
+    if (await trafficMonitor.handle(request, response, url)) return;
     if (
       url.pathname === "/store-manager-login" ||
       url.pathname === "/store-manager-login.html" ||

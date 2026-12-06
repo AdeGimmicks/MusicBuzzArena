@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Traffic Verification | MusicBusiness Arena</title>
+  <link rel="stylesheet" href="/traffic.css">
+  <script src="/traffic-admin.js" defer></script>
+</head>
+<body class="traffic-admin">
+  <main>
+    <header><a href="/store-manager">Store Manager</a><h1>Traffic Verification</h1></header>
+    <form id="traffic-login" method="post" action="/api/traffic/login">
+      <label>Traffic administrator password <input name="password" type="password" required autocomplete="current-password"></label>
+      <button>Sign in</button>
+    </form>
+    <p id="traffic-status" role="status" aria-live="polite"></p>
+    <section id="traffic-content" hidden>
+      <p>Reports cover visitors who opted in to monitoring. Classifications are estimates. A verified outbound click is a redirect associated with a successful Turnstile check. Streaming playback is outside this report.</p>
+      <button id="traffic-logout" type="button">Sign out</button>
+      <form id="traffic-filters">
+        <label>Start date (UTC) <input type="date" name="start" required></label>
+        <label>End date (UTC) <input type="date" name="end" required></label>
+        <label>Country <select name="country"></select></label>
+        <label>Traffic source <select name="source"></select></label>
+        <label>Campaign <select name="campaign"></select></label>
+        <label>Classification <select name="classification"></select></label>
+        <label>Artist <select name="artistId"></select></label>
+        <label>Song <select name="releaseId"></select></label>
+        <label>Streaming platform <select name="platform"></select></label>
+        <div class="traffic-actions"><button>Apply filters</button><a id="traffic-export" href="/api/traffic/admin/export">Download CSV</a></div>
+      </form>
+      <h2>Traffic summary</h2>
+      <dl id="traffic-summary"></dl>
+      <div id="traffic-charts"></div>
+      <section id="traffic-coverage" hidden>
+        <h2>Anonymous page request counts</h2>
+        <p>These counts include visitors without consent cookies. They use the date and source filters only. An automation-like user agent is a single signal. Counts represent requests and can include repeat visits.</p>
+        <div id="traffic-coverage-table" class="traffic-table"></div>
+      </section>
+      <h2>Visitor activity</h2>
+      <p>Showing the latest 300 matching events. The CSV includes all matching events within the selected date range.</p>
+      <div id="traffic-events" class="traffic-table"></div>
+      <h2>Daily advertising campaign comparison</h2>
+      <p>Comparisons match UTC date, ad source and campaign ID or name. Date, source and campaign filters apply to this table. Make sure the ad figures cover the same dates and timezone.</p>
+      <div id="traffic-campaigns" class="traffic-table"></div>
+      <details>
+        <summary>Enter or import daily ad statistics</summary>
+        <form id="traffic-campaign-form">
+          <label>Date (UTC) <input type="date" name="date" required></label>
+          <label>Source <select name="source"></select></label>
+          <label>Campaign ID or name <input name="campaign" required maxlength="120"></label>
+          <label>Intended countries <input name="countries" placeholder="US, GB"></label>
+          <label>Currency <input name="currency" value="USD" required minlength="3" maxlength="3"></label>
+          <label>Spend <input name="spend" type="number" min="0" step="0.01" required></label>
+          <label>Impressions <input name="impressions" type="number" min="0" required></label>
+          <label>Reported link clicks <input name="reportedClicks" type="number" min="0" required></label>
+          <label>Reported landing visits <input name="reportedVisits" type="number" min="0" required></label>
+          <div class="traffic-actions"><button>Save campaign day</button></div>
+        </form>
+        <p>Rows with the same date, source and campaign replace the previous figures for that day.</p>
+        <form id="traffic-import">
+          <label>Import JSON report <input name="file" type="file" accept=".json,application/json" required></label>
+          <button>Import campaign rows</button>
+        </form>
+      </details>
+    </section>
+  </main>
+</body>
+</html>
