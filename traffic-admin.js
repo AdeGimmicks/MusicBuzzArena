@@ -47,6 +47,11 @@
     get("analytics-scope").textContent = currentParams.get("dataset") === "historical"
       ? "Store Manager records include embedded playback. Historical visitors are Unverified. Totals reflect the retained event log."
       : "Traffic Verification includes opt-in event records and separate automatic request totals. Visitor quality uses each visitor’s latest matching page visit.";
+    if (currentParams.get("range") === "all") {
+      get("analytics-scope").textContent += data.firstVisitDay
+        ? ` Matching visits recorded from ${data.firstVisitDay} through ${data.lastVisitDay} (UTC).`
+        : " No matching visits in the retained records.";
+    }
     window.MBAAnalyticsWorkspace.render(data, currentView, currentParams, api);
     get("analytics-campaigns").hidden = currentView !== "campaigns";
     if (currentView === "campaigns") {
@@ -58,6 +63,11 @@
     const id = ++loadSequence;
     if (!quiet) status.textContent = "Loading report…";
     const params = new URLSearchParams(new FormData(filters));
+    if (get("traffic-period").value === "all") {
+      params.set("range", "all");
+      params.delete("start");
+      params.delete("end");
+    }
     if (currentView === "campaigns") params.set("dataset", "verification");
     try {
       const data = await api(`admin/dashboard?${params}`);
@@ -105,6 +115,10 @@
     void load();
   });
   get("traffic-period").addEventListener("change", (event) => {
+    if (event.target.value === "all") {
+      void load();
+      return;
+    }
     if (event.target.value === "custom") {
       document.querySelector(".analytics-filters").open = true;
       filters.elements.start.focus();

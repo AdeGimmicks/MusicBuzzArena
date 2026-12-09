@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Traffic &amp; Audience Analytics | MusicBusiness Arena</title>
   <link rel="stylesheet" href="/traffic.css?v=dashboard">
-  <script src="/traffic-workspace.js?v=dashboard" defer></script>
-  <script src="/traffic-admin.js?v=dashboard" defer></script>
+  <script src="/traffic-workspace.js?v=history" defer></script>
+  <script src="/traffic-admin.js?v=history" defer></script>
 </head>
 <body class="traffic-admin">
   <aside class="analytics-sidebar">
@@ -37,7 +37,7 @@
     <section id="traffic-content" hidden>
       <div class="analytics-toolbar">
         <label>Dataset <select form="traffic-filters" name="dataset" id="traffic-dataset"><option value="historical">Store Manager activity</option><option value="verification">Traffic Verification</option></select></label>
-        <label>Date range <select id="traffic-period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom</option></select></label>
+        <label>Date range <select id="traffic-period"><option value="all" selected>All recorded history</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom</option></select></label>
         <a id="traffic-export" href="/api/traffic/admin/dashboard-export">↓ Export CSV</a>
         <button id="traffic-logout" type="button">Sign out</button>
       </div>

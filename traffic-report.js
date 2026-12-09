@@ -55,10 +55,12 @@ function toPairs(map) {
 
 async function report(db, params, thresholds, exportMode, aggregateEnabled = false, workspace = null) {
   const today = new Date().toISOString().slice(0, 10);
-  const start = dateString(params.get("start") || new Date(Date.now() - 6 * DAY).toISOString().slice(0, 10));
-  const end = dateString(params.get("end") || today);
+  const allHistory = Boolean(workspace && params.get("range") === "all");
+  const start = dateString(allHistory ? "0001-01-01" : params.get("start") || new Date(Date.now() - 6 * DAY).toISOString().slice(0, 10));
+  const end = dateString(allHistory ? today : params.get("end") || today);
   const endExclusive = new Date(+end + DAY);
-  if (+end < +start || +endExclusive - +start > 93 * DAY) invalid("Choose a range of up to 93 UTC days");
+  if (+end < +start) invalid("The end date must be on or after the start date.");
+  if (!workspace && +endExclusive - +start > 93 * DAY) invalid("Choose a range of up to 93 UTC days");
   if (workspace?.historical) {
     const rows = historicalRows(workspace.events);
     return dashboard(rows.filter((row) => Date.parse(row.at) >= +start && Date.parse(row.at) < +endExclusive), params, exportMode, rows);

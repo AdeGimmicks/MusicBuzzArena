@@ -182,11 +182,13 @@ function dashboard(rows, params, exportMode = false, historyRows = null) {
   for (const row of measured) if (row.sessionId) {
     activeBySession.set(row.sessionId, (activeBySession.get(row.sessionId) || 0) + row.activeSeconds);
   }
+  const visitDates = groups(visits, "day").sort((a, b) => a.value.localeCompare(b.value));
   return {
+    firstVisitDay: visitDates[0]?.value ?? null, lastVisitDay: visitDates.at(-1)?.value ?? null,
     summary: { verifiedRedirects: filtered.filter((row) => row.redirectIssued === true && row.verification === "passed").length,
       averageActiveSeconds: activeBySession.size ? [...activeBySession.values()].reduce((total, value) => total + value, 0) / activeBySession.size : null,
       visits: visits.length, visitors: people.length, levels, typeCounts },
-    sources: groups(visits, "source"), countries: groups(visits, "country"), trend: groups(visits, "day"),
+    sources: groups(visits, "source"), countries: groups(visits, "country"), trend: visitDates,
     platforms, funnel: Object.fromEntries(Object.entries(funnels).map(([key, events]) => [key, events.length])),
     options: Object.fromEntries(["source", "country", "campaign", "artistId", "releaseId", "platform"].map((key) => {
       const labels = new Map();

@@ -112,7 +112,8 @@
     const { title, params } = detail;
     get("detail-title").textContent = title;
     get("detail-context").textContent = params.get("history") === "true" ? "All retained activity for this visitor in the selected dataset." :
-      [params.get("start"), params.get("end")].filter(Boolean).join(" through ") + " · UTC";
+      params.get("range") === "all" ? "All retained dates · UTC" :
+        [params.get("start"), params.get("end")].filter(Boolean).join(" through ") + " · UTC";
     get("detail-back").hidden = detailStack.length === 0;
     get("detail-filters").elements.q.value = params.get("q") || "";
     get("detail-export").href = `/api/traffic/admin/dashboard-export?${params}`;
@@ -173,7 +174,8 @@
     const circumference = 2 * Math.PI * radius;
     svg("circle", { cx: 80, cy: 80, r: radius, fill: "none", stroke: "#324259", "stroke-width": 25 }, art);
     const middle = svg("text", { x: 80, y: 85, "text-anchor": "middle", fill: "#f2f6ff", "font-size": 20 }, art);
-    middle.textContent = data.visitors ? `${Math.round(100 * data.levels[quality[0]] / data.visitors)}%` : "N/A";
+    const classified = scope.get("dataset") !== "historical";
+    middle.textContent = classified && data.visitors ? `${Math.round(100 * data.levels[quality[0]] / data.visitors)}%` : "N/A";
     svg("text", { x: 80, y: 103, "text-anchor": "middle", fill: "#acbad0", "font-size": 11 }, art).textContent = "Likely human";
     const legend = node("div", null, qualityChart);
     let offset = 0;
@@ -185,8 +187,11 @@
         "stroke-dasharray": `${length} ${circumference - length}`, "stroke-dashoffset": -offset,
         transform: "rotate(-90 80 80)", "pointer-events": "visiblePainted" }, art), `${level}, ${fmt(count)}`, drill);
       offset += length;
-      const line = action(`●  ${level}   ${fmt(count)}`, drill, legend, `analytics-link quality-${index}`);
-      line.setAttribute("aria-label", `${fmt(count)} ${level} visitor records`);
+      if (!classified && level !== "Unverified") node("p", `●  ${level}   N/A`, legend).className = "analytics-muted";
+      else {
+        const line = action(`●  ${level}   ${fmt(count)}`, drill, legend, `analytics-link quality-${index}`);
+        line.setAttribute("aria-label", `${fmt(count)} ${level} visitor records`);
+      }
     });
   }
 
@@ -202,7 +207,9 @@
       svg("line", { x1: 45, x2: 610, y1: y(max * f), y2: y(max * f), stroke: "#374359" }, art);
       svg("text", { x: 39, y: y(max * f) + 3, "text-anchor": "end", fill: "#acbad0", "font-size": 10 }, art).textContent = Math.round(max * f);
     }
-    for (const [key, color] of [["count", "#349eff"], ["humans", "#12d96f"]]) {
+    const series = [["count", "#349eff"]];
+    if (scope.get("dataset") !== "historical") series.push(["humans", "#12d96f"]);
+    for (const [key, color] of series) {
       const points = days.map((day, index) => `${x(index)},${y(day[key])}`);
       if (key === "count" && days.length > 1) svg("polygon", { points: `45,165 ${points.join(" ")} 610,165`, fill: "#2478cb", opacity: ".26" }, art);
       svg("polyline", { points: points.join(" "), fill: "none", stroke: color, "stroke-width": 2.5 }, art);
@@ -218,7 +225,7 @@
     const notes = node("div", null, box);
     notes.className = "chart-notes";
     node("span", `${days[0].value} – ${days.at(-1).value} UTC`, notes);
-    node("span", "● Visits   ● Likely human visits", notes);
+    node("span", series.length === 1 ? "● Visits" : "● Visits   ● Likely human visits", notes);
   }
 
   function breakdown(parent, label, key, records) {
@@ -227,7 +234,7 @@
     table(box, [
       { label: key === "source" ? "Source" : "Country", key: "value", click: drill },
       { label: "Visits", format: (row) => fmt(row.count), click: drill },
-      { label: "Likely human", format: (row) => fmt(row.humans), click: (row) => open(`${row.value} likely human visits`, { [key]: row.value, type: "visit", classification: "Likely Human" }) },
+      { label: "Likely human", format: (row) => scope.get("dataset") === "historical" ? null : fmt(row.humans), click: (row) => open(`${row.value} likely human visits`, { [key]: row.value, type: "visit", classification: "Likely Human" }) },
     ], records);
   }
 
@@ -317,11 +324,13 @@
       const cards = [["Total Visits", s.visits, { type: "visit" }], ["Unique Visitors", s.visitors, { detail: "people" }],
         ...quality.map((level) => [level, s.levels[level], { detail: "quality", quality: level }])];
       cards.forEach(([label, value, filter], index) => {
-        const card = action(null, () => open(label, filter), kpis, `analytics-kpi kpi-${index}`);
+        const unavailable = scope.get("dataset") === "historical" && index >= 2 && index <= 4;
+        const card = unavailable ? node("div", null, kpis) : action(null, () => open(label, filter), kpis);
+        card.className = `analytics-kpi kpi-${index}`;
         node("span", marks[index], card).setAttribute("aria-hidden", "true");
         const body = node("div", null, card);
         node("small", label, body);
-        node("strong", fmt(value), body);
+        node("strong", unavailable ? "N/A" : fmt(value), body);
       });
       const charts = node("div", null, root);
       charts.className = "analytics-layout charts";

@@ -266,6 +266,25 @@ test("analytics drill-down and CSV include all 1,000 external clicks without tre
   assert.ok(history.rows.some((row) => row.type === "play" && row.listeningSeconds === 4));
 });
 
+test("all recorded history includes old visits in totals, details, and CSV", async () => {
+  const event = (date, id) => ({ createdAt: date, eventType: "page_view", visitorId: id });
+  const workspace = { historical: true, events: [
+    event("2024-06-01T12:00:00Z", "original-visitor"), event("2026-01-01T12:00:00Z", "recent-visitor"),
+  ] };
+  const run = (params, exportMode = false) =>
+    report(null, new URLSearchParams(params), thresholds, exportMode, false, workspace);
+  const dashboard = await run({ range: "all", start: "2025-01-01" });
+  assert.equal(dashboard.summary.visits, 2);
+  assert.equal(dashboard.summary.levels.Unverified, 2);
+  assert.equal(dashboard.firstVisitDay, "2024-06-01");
+  const details = await run({ range: "all", records: "true", type: "visit", sort: "at", direction: "asc" });
+  assert.equal(details.total, 2);
+  assert.equal(details.rows[0].visitorId, "original-visitor");
+  assert.match(await run({ range: "all", type: "visit" }, true), /"original-visitor"/);
+  const custom = await run({ start: "2025-01-01", end: "2026-01-01" });
+  assert.equal(custom.summary.visits, 1);
+});
+
 test("campaign report counts only landings, uses unique visitors, and separates clicks from redirects", async () => {
   const day = "2026-12-04";
   const date = new Date(day);
