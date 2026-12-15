@@ -270,11 +270,11 @@
       listings = publicListings(embedded || await window.MBA.loadStore());
       render();
       if (location.hash === "#market-results") results.scrollIntoView({ block: "start" });
-      void window.MBA.trackVisitorEvent({ eventType: "page_view", activity: "Viewed MBA Marketplace", pageType: "marketplace" });
+      void window.MBA.trackVisitorEvent({ eventType: "page_view", activity: "Viewed MBA Music Hub", pageType: "marketplace" });
     } catch {
       for (const section of sections) section.hidden = true;
       status.className = "market-empty";
-      status.textContent = "Marketplace listings are unavailable right now. Please refresh to try again.";
+      status.textContent = "Music Hub listings are unavailable right now. Please refresh to try again.";
     }
   }
 
