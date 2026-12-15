@@ -3706,6 +3706,8 @@ function isPathInsideUploadRoot(filePath) {
    - Upload and login pages
 =================================================== */
 const CLEAN_ROUTES = {
+  "/": "/marketplace.html",
+  "/marketplace": "/marketplace.html",
   "/dashboard": "/main dashboard.html",
   "/home": "/index.html",
   "/music": "/artist-page.html",
@@ -3870,14 +3872,14 @@ async function artistRouteForPath(pathname, getStore = readStore) {
   return { artist, file, section: normalizedSection };
 }
 
-const PUBLIC_CATALOG_PAGES = new Set(["/main dashboard.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/videos.html"]);
+const PUBLIC_CATALOG_PAGES = new Set(["/marketplace.html", "/main dashboard.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/videos.html"]);
 
 function embedPublicCatalog(html, store, artistId) {
   const select = (record, fields) => Object.fromEntries(fields.map((field) => [field, record[field]]));
   const artistFields = ["id", "status", "slug", "handle", "name", "photo", "bio", "socials", "featuredReleaseId", "bannerReleaseId", "followers", "follows"];
   const releaseFields = ["id", "status", "artistId", "artistName", "slug", "title", "cover", "genre", "secondaryGenre", "subGenre",
     "releaseType", "createdAt", "releaseDate", "catalogOrder", "location", "artistLocation", "mood", "moods", "songBio",
-    "price", "audioName", "audioUrl", "allowComplimentaryFullListen", "downloadOnly", "streaming", "streamingEmbeds",
+    "price", "bpm", "audioName", "audioUrl", "allowComplimentaryFullListen", "downloadOnly", "streaming", "streamingEmbeds",
     "previewStart", "previewEnd", "previewDuration", "plays"];
   const artists = (store.artists || []).filter((artist) => !artistId || artist.id === artistId).map((artist) => {
     const data = select(artist, artistFields);
@@ -3914,10 +3916,10 @@ async function serveStatic(request, response) {
     return;
   }
 
-  if (requestedPath === "/" || requestedPath === "/home") {
-  redirect(response, "/dashboard");
-  return;
-}
+  if (requestedPath === "/home") {
+    redirect(response, "/dashboard");
+    return;
+  }
 
   if ((requestedPath === "/upload" || requestedPath === "/upload.html") && getArtistSession(request)) {
     redirect(response, "/artist-dashboard");

@@ -25,7 +25,7 @@ const authForm = document.querySelector("[data-auth-form]");
 const authMessage = document.querySelector("[data-auth-message]");
 const selectedUploadCopy = document.querySelector("[data-selected-upload-copy]");
 const params = new URLSearchParams(window.location.search);
-const RELEASE_TYPES = new Set(["Single", "EP", "Album"]);
+const RELEASE_TYPES = new Set(["Single", "Beat / Instrumental", "EP", "Album"]);
 
 /* ===================================================
    RETURN-TO-UPLOAD HELPERS

@@ -8,7 +8,7 @@ const DAY = 86400000;
 const SESSION = 30 * 60000;
 const ACTION = "mba_traffic";
 const MAX_ACTIVE_PER_PAGE = 7200;
-const PUBLIC_FILES = new Set(["/main dashboard.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/download.html", "/videos.html"]);
+const PUBLIC_FILES = new Set(["/marketplace.html", "/main dashboard.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/download.html", "/videos.html"]);
 const COOKIE = { consent: "mba_traffic_consent", visitor: "mba_traffic_visitor", session: "mba_traffic_session", admin: "mba_traffic_admin" };
 
 function cookies(request) {

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MBA Marketplace | MusicBusiness Arena</title>
+  <meta name="description" content="Discover independent music, shop for beats, and find artists and producers on MusicBusiness Arena.">
+  <link rel="icon" href="/Mba%20Logos/MBA%20Favicon.png" type="image/png">
+  <link rel="stylesheet" href="/marketplace.css">
+  <script defer src="/mba-storage.js?v=public-catalog"></script>
+  <script defer src="/marketplace.js"></script>
+</head>
+<body>
+  <header class="market-header">
+    <a class="market-brand" href="/" aria-label="MBA Marketplace">
+      <img src="/Mba%20Logos/MusicBusiness%20Logo.png" alt="" width="66" height="44">
+      <span>MBA Marketplace</span>
+    </a>
+    <nav class="market-account" aria-label="Account">
+      <a href="/artist-login">Log In</a>
+      <a class="market-button primary" href="/artist-register">Create Account</a>
+    </nav>
+    <nav class="market-nav" aria-label="Marketplace">
+      <a href="/" data-category="discover" aria-current="page">Discover</a>
+      <a href="/?category=music#market-results" data-category="music">Music</a>
+      <a href="/?category=beats#market-results" data-category="beats">Beats</a>
+      <a href="/?category=artists#market-results" data-category="artists">Artists</a>
+      <a href="/?category=producers#market-results" data-category="producers">Producers</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="market-hero" aria-labelledby="market-title">
+      <p class="market-eyebrow">The Independent Music Marketplace</p>
+      <h1 id="market-title">Discover Music.<br>Find Your Next Beat.</h1>
+      <p>Connect with independent artists and producers worldwide.</p>
+      <form class="market-search" role="search" action="/" method="get">
+        <label for="market-search" class="market-sr-only">Search music, beats, artists, and producers</label>
+        <svg class="market-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4.5 4.5"></path>
+        </svg>
+        <input id="market-search" type="search" name="q" placeholder="What are you looking for?" maxlength="120">
+        <button class="market-button primary" type="submit">Search</button>
+      </form>
+      <div class="market-actions">
+        <a class="market-button primary" href="/?category=music#market-results" data-category="music">Explore Music</a>
+        <a class="market-button outline" href="/?category=beats#market-results" data-category="beats">Explore Beats</a>
+      </div>
+    </section>
+
+    <div id="market-results" tabindex="-1">
+      <p id="market-status" class="market-sr-only" role="status"></p>
+      <section class="market-section" data-section="music" aria-labelledby="market-music">
+        <div class="market-section-heading"><h2 id="market-music">Discover New Music</h2><a href="/?category=music#market-results" data-category="music">View all<span class="market-sr-only"> music</span></a></div>
+        <div class="market-grid" data-items></div>
+      </section>
+      <section class="market-section market-beats" data-section="beats" aria-labelledby="market-beats">
+        <div class="market-section-heading"><h2 id="market-beats">Discover New Beats</h2><a href="/?category=beats#market-results" data-category="beats">View all<span class="market-sr-only"> beats</span></a></div>
+        <div class="market-beat-list" data-items></div>
+      </section>
+      <section class="market-section" data-section="artists" aria-labelledby="market-artists">
+        <div class="market-section-heading"><h2 id="market-artists">Discover Artists</h2><a href="/?category=artists#market-results" data-category="artists">View all<span class="market-sr-only"> artists</span></a></div>
+        <div class="market-grid" data-items></div>
+      </section>
+      <section class="market-section" data-section="producers" aria-labelledby="market-producers">
+        <div class="market-section-heading"><h2 id="market-producers">Discover Producers</h2><a href="/?category=producers#market-results" data-category="producers">View all<span class="market-sr-only"> producers</span></a></div>
+        <div class="market-grid" data-items></div>
+      </section>
+      <noscript><p><a href="/dashboard">Browse releases on the public dashboard.</a></p></noscript>
+    </div>
+
+    <section class="market-join" aria-labelledby="market-join">
+      <h2 id="market-join">Your Sound. Your Business.</h2>
+      <p>Sell your music and beats directly to your audience.</p>
+      <div class="market-actions">
+        <a class="market-button primary" href="/artist-register">Join as an Artist</a>
+        <a class="market-button outline" href="/artist-register?start=Beat%20%2F%20Instrumental">Join as a Producer</a>
+      </div>
+    </section>
+  </main>
+  <footer class="market-footer">
+    <nav aria-label="Legal and support">
+      <a href="/about.html">About MBA</a>
+      <a href="/contact.html">Contact</a>
+      <a href="/terms.html">Terms</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/artist-agreement.html">Licensing</a>
+    </nav>
+  </footer>
+</body>
+</html>
