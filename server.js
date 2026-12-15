@@ -3708,7 +3708,6 @@ function isPathInsideUploadRoot(filePath) {
 const CLEAN_ROUTES = {
   "/": "/marketplace.html",
   "/marketplace": "/marketplace.html",
-  "/dashboard": "/main dashboard.html",
   "/home": "/index.html",
   "/music": "/artist-page.html",
   "/listen": "/artist-page-2.html",
@@ -3872,7 +3871,7 @@ async function artistRouteForPath(pathname, getStore = readStore) {
   return { artist, file, section: normalizedSection };
 }
 
-const PUBLIC_CATALOG_PAGES = new Set(["/marketplace.html", "/main dashboard.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/videos.html"]);
+const PUBLIC_CATALOG_PAGES = new Set(["/marketplace.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/videos.html"]);
 
 function embedPublicCatalog(html, store, artistId) {
   const select = (record, fields) => Object.fromEntries(fields.map((field) => [field, record[field]]));
@@ -3916,8 +3915,8 @@ async function serveStatic(request, response) {
     return;
   }
 
-  if (requestedPath === "/home") {
-    redirect(response, "/dashboard");
+  if (["/home", "/dashboard", "/main dashboard.html"].includes(requestedPath)) {
+    redirect(response, `/${url.search}`);
     return;
   }
 
