@@ -145,11 +145,9 @@
     return listings;
   }
 
-  function discoveryItems(items, category) {
+  function onePerProducer(items) {
     const displayedArtists = new Set();
-    const excludeFocuzman = category === "music" || category === "artists";
     return items.filter(({ artist }) => {
-      if (excludeFocuzman && (artist.id === "artist-focuzman" || profileUrl(artist) === "/focuzman")) return false;
       const key = artist.id || profileUrl(artist);
       if (displayedArtists.has(key)) return false;
       displayedArtists.add(key);
@@ -194,12 +192,12 @@
         return terms.every((term) => text.includes(term));
       });
       const preview = category === "discover" && !query;
-      const displayed = preview ? discoveryItems(items, key) : items;
+      const displayed = preview && key === "beats" ? onePerProducer(items) : items;
       matches += displayed.length;
       const limit = category === "discover" ? previewLimit[key] : visibleCount;
       const host = section.querySelector("[data-items]");
       host.replaceChildren(...displayed.slice(0, limit).map((item, index) => renderCard[key](item, index, key)));
-      if (!displayed.length && !preview) host.append(element("p", query ? "No matching " + key + "." : empty[key], "market-empty"));
+      if (!displayed.length && (!preview || key === "music" || key === "artists")) host.append(element("p", query ? "No matching " + key + "." : empty[key], "market-empty"));
       const all = section.querySelector("[data-category]");
       all.hidden = category !== "discover" || items.length <= limit;
       section.querySelector("[data-more]")?.remove();
