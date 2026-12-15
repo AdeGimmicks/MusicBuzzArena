@@ -45,8 +45,8 @@
       options(filters.elements[key], values.map(([value, label]) => [value, key === "platform" ? platformLabels[value] || label : label]));
     }
     get("analytics-scope").textContent = currentParams.get("dataset") === "historical"
-      ? "Store Manager records include embedded playback. Historical visitors are Unverified. Totals reflect the retained event log."
-      : "Traffic Verification includes opt-in event records and separate automatic request totals. Visitor quality uses each visitor’s latest matching page visit.";
+      ? "These totals use the retained Store Manager log. It keeps up to 7,500 visit and action records, including embedded playback. Visitor verification is unavailable in this log."
+      : "Verification records cover opt-in activity. Visitor quality uses the latest matching page visit. Automatic request totals are shown separately.";
     if (currentParams.get("range") === "all") {
       get("analytics-scope").textContent += data.firstVisitDay
         ? ` Matching visits recorded from ${data.firstVisitDay} through ${data.lastVisitDay} (UTC).`

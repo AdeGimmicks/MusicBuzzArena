@@ -285,6 +285,23 @@ test("all recorded history includes old visits in totals, details, and CSV", asy
   assert.equal(custom.summary.visits, 1);
 });
 
+test("automatic requests use their own stored counts and date, source, and country filters", async () => {
+  const counts = [{ _id: { day: "2024-06-01", source: "Direct", country: "US" }, requests: 12, optedIn: 2, automationUa: 1 }];
+  let match;
+  const db = { coverage: { aggregate: (pipeline) => {
+    match = pipeline[0].$match;
+    return { toArray: async () => counts };
+  } } };
+  const params = new URLSearchParams({ range: "all", coverage: "true", source: "Direct", country: "US" });
+  const result = await report(db, params, thresholds, false, true, {});
+  assert.equal(match.date.$gte, "0001-01-01");
+  assert.equal(match.source, "Direct");
+  assert.equal(match.country, "US");
+  assert.deepEqual(result, { available: true, coverage: [{ ...counts[0]._id, requests: 12, optedIn: 2, automationUa: 1 }] });
+  assert.match(await report(db, params, thresholds, true, true, {}), /"2024-06-01","Direct","US","12"/);
+  assert.deepEqual(await report(null, params, thresholds, false, false, {}), { available: false, coverage: [] });
+});
+
 test("campaign report counts only landings, uses unique visitors, and separates clicks from redirects", async () => {
   const day = "2026-12-04";
   const date = new Date(day);

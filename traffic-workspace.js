@@ -10,6 +10,7 @@
   let detailStack = [];
   let requestNumber = 0;
   let showInactive = false;
+  const collapsedPanels = new Set();
   let platformSort = { key: "external", descending: true };
 
   function node(tag, value, parent) {
@@ -55,11 +56,18 @@
   }
 
   function panel(parent, title, note) {
-    const box = node("section", null, parent);
-    box.className = "analytics-panel";
-    node("h2", title, box);
-    if (note) node("p", note, box).className = "analytics-muted";
-    return box;
+    const box = node("details", null, parent);
+    box.className = "analytics-panel analytics-disclosure";
+    box.open = !collapsedPanels.has(title);
+    const heading = node("summary", null, box);
+    node("h2", title, heading);
+    box.addEventListener("toggle", () => {
+      if (box.open) collapsedPanels.delete(title);
+      else collapsedPanels.add(title);
+    });
+    const body = node("div", null, box);
+    if (note) node("p", note, body).className = "analytics-muted";
+    return body;
   }
 
   function open(title, criteria = {}, options = {}) {
@@ -92,7 +100,7 @@
 
   function columns(detailed) {
     const fields = detailed ? visibleFields : visibleFields.filter(([, key]) =>
-      ["at", "activity", "visitorId", "song", "maskedIp", "country", "source", "classification", "device"].includes(key));
+      ["at", "activity", "visitorId", "song", "platform", "country", "source"].includes(key));
     return fields.map(([label, key]) => ({
       label, key,
       format: key === "at" ? (row) => row.at.replace("T", " ").slice(0, 19) : undefined,
@@ -301,6 +309,44 @@
     table(box, columns(false), report.rows.slice(0, 8));
   }
 
+  function activitySummary(parent, counts) {
+    const box = panel(parent, "Recorded Activity", "Choose an activity to see the matching records.");
+    const actions = [
+      ["visit", "Page visits"], ["external", "External link clicks"], ["embed", "Embedded player opens"],
+      ["play", "Playback starts"], ["pause", "Playback pauses"], ["resume", "Playback resumes"],
+      ["progress", "Playback progress records"], ["complete", "Playback completions"], ["legacy-link", "Earlier link records"],
+    ];
+    const labels = new Map(actions);
+    const recorded = Object.entries(counts || {}).map(([type, count]) => ({
+      type, label: labels.get(type) || type.replaceAll("_", " "), count,
+    }));
+    table(box, [
+      { label: "Activity", key: "label", click: (row) => open(row.label, { type: row.type }) },
+      { label: "Events", format: (row) => fmt(row.count), click: (row) => open(row.label, { type: row.type }) },
+    ], recorded);
+  }
+
+  function requestTotals(parent, params, api) {
+    const box = panel(parent, "Automatic Page Requests",
+      "Counts recorded requests to monitored public pages. These totals can overlap with recorded visits.");
+    const status = node("p", "Loading request totals…", box);
+    const query = new URLSearchParams(params);
+    for (const key of [...query.keys()]) {
+      if (!["start", "end", "range", "source", "country"].includes(key)) query.delete(key);
+    }
+    query.set("dataset", "verification");
+    query.set("coverage", "true");
+    api(`admin/dashboard?${query}`).then(({ available, coverage: records }) => {
+      if (!status.isConnected) return;
+      if (!available || !records.length) {
+        status.textContent = available ? "No matching automatic requests." : "Automatic request reporting is disabled.";
+        return;
+      }
+      status.textContent = `${fmt(records.reduce((total, row) => total + row.requests, 0))} requests · ${records.at(-1).day} through ${records[0].day} (UTC)`;
+      node("a", "↓ Export daily request counts", box).href = `/api/traffic/admin/dashboard-export?${query}`;
+    }).catch(() => { if (status.isConnected) status.textContent = "Automatic request totals are temporarily unavailable."; });
+  }
+
   function coverage(parent, records) {
     const box = panel(parent, "Automatic Page Requests", "Daily aggregates include requests without opt-in. Each row is a stored counter, with no individual visitor history.");
     const columns = ["day", "source", "country", "requests", "optedIn", "automationUa"].map((key) => ({ key,
@@ -320,24 +366,30 @@
     const s = report.summary;
     if (view === "overview" || view === "bots") {
       const kpis = node("div", null, root);
-      kpis.className = "analytics-kpis";
+      kpis.className = scope.get("dataset") === "historical" ? "analytics-kpis recorded-kpis" : "analytics-kpis";
       const cards = [["Total Visits", s.visits, { type: "visit" }], ["Unique Visitors", s.visitors, { detail: "people" }],
-        ...quality.map((level) => [level, s.levels[level], { detail: "quality", quality: level }])];
+        ...(scope.get("dataset") === "historical" ? ["Unverified"] : quality).map((level) => [level, s.levels[level], { detail: "quality", quality: level }])];
       cards.forEach(([label, value, filter], index) => {
-        const unavailable = scope.get("dataset") === "historical" && index >= 2 && index <= 4;
-        const card = unavailable ? node("div", null, kpis) : action(null, () => open(label, filter), kpis);
+        const card = action(null, () => open(label, filter), kpis);
+        if (label === "Unverified") index = 5;
         card.className = `analytics-kpi kpi-${index}`;
         node("span", marks[index], card).setAttribute("aria-hidden", "true");
         const body = node("div", null, card);
         node("small", label, body);
-        node("strong", unavailable ? "N/A" : fmt(value), body);
+        node("strong", fmt(value), body);
       });
       const charts = node("div", null, root);
       charts.className = "analytics-layout charts";
-      donut(charts, s);
+      if (scope.get("dataset") === "verification") donut(charts, s);
+      else charts.classList.add("single-chart");
       trend(charts, report.trend);
     }
     if (view === "overview") {
+      const activity = node("div", null, root);
+      activity.className = "analytics-layout lower";
+      activitySummary(activity, s.typeCounts);
+      requestTotals(activity, params, api);
+      recent(root, report);
       const row = node("div", null, root);
       row.className = "analytics-layout triples";
       breakdown(row, "Traffic by Source", "source", report.sources);
@@ -359,8 +411,10 @@
           if (preview.isConnected) node("p", "Campaign comparisons unavailable.", preview).className = "analytics-muted";
         });
       }
-      recent(bottom, report);
-    } else if (view === "visitors") recent(root, report);
+    } else if (view === "visitors") {
+      activitySummary(root, s.typeCounts);
+      recent(root, report);
+    }
     else if (view === "streaming") {
       streaming(root, report);
       funnel(root, report.funnel);
@@ -375,6 +429,15 @@
       }
     }
     else if (view === "bots") {
+      if (scope.get("dataset") === "historical") {
+        const box = panel(root, "Visitor Verification", "Select Verification records to view classification and risk signals.");
+        action("Open verification records", () => {
+          const select = get("traffic-dataset");
+          select.value = "verification";
+          select.dispatchEvent(new Event("change"));
+        }, box, "analytics-button");
+        return;
+      }
       const box = panel(root, "Classification Reasons", "Each count represents distinct visitors in the selected dataset.");
       table(box, [
         { label: "Reason", key: "value", click: (row) => open(row.value, { detail: "qualityReason", qualityReason: row.value }) },

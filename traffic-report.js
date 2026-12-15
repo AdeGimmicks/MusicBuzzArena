@@ -71,13 +71,19 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
     { $match: {
       date: { $gte: start.toISOString().slice(0, 10), $lte: end.toISOString().slice(0, 10) },
       ...(filter.source ? { source: filter.source } : {}),
+      ...(filter.country ? { country: filter.country === "Unknown" ? { $in: [null, "Unknown"] } : filter.country } : {}),
     } },
     { $group: { _id: { day: "$date", source: "$source", country: { $ifNull: ["$country", "Unknown"] } },
       requests: { $sum: "$requests" }, optedIn: { $sum: "$optedInAtRequest" }, automationUa: { $sum: "$automationUa" } } },
     { $sort: { "_id.day": -1, requests: -1, "_id.source": 1, "_id.country": 1 } },
   ], { maxTimeMS: 15000 }).toArray();
-  if (workspace && exportMode && params.get("coverage") === "true") {
+  if (workspace && params.get("coverage") === "true") {
     const records = aggregateEnabled ? await coverageQuery() : [];
+    if (!exportMode) {
+      return { available: aggregateEnabled, coverage: records.map((row) => ({
+        ...row._id, requests: row.requests, optedIn: row.optedIn, automationUa: row.automationUa,
+      })) };
+    }
     return csv([["day", "source", "country", "requests", "optedIn", "automationUa"],
       ...records.map((row) => [row._id.day, row._id.source, row._id.country, row.requests, row.optedIn, row.automationUa])]);
   }

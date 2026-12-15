@@ -175,3 +175,13 @@
   .analytics-layout.charts, .analytics-layout.triples, .analytics-layout.lower { grid-template-columns: minmax(0, 1fr); }
   .analytics-sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.traffic-admin details.analytics-disclosure {
+  align-self: start;
+  background: linear-gradient(162deg, #1a2637, var(--panel) 68%);
+}
+.analytics-disclosure > summary { cursor: pointer; }
+.analytics-disclosure > summary h2 { display: inline; }
+.analytics-disclosure[open] > summary { margin-bottom: .65rem; }
+.analytics-layout.charts.single-chart { grid-template-columns: minmax(0, 1fr); }
+.analytics-kpis.recorded-kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
