@@ -75,7 +75,7 @@
       image.loading = "lazy";
       image.decoding = "async";
       image.addEventListener("error", () => image.remove(), { once: true });
-      image.src = url;
+      image.src = new URL(url, location.origin).href;
       box.append(image);
     }
     return box;
