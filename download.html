@@ -39,7 +39,7 @@
     <!-- ==================================================
          DOWNLOAD CONTENT AREA
 
-         JavaScript replaces the loading message with the selected release,
+         The server renders the selected release. JavaScript adds the
          preview player, Pay Now button, streaming links, and download
          status after payment.
 
@@ -50,10 +50,7 @@
     ================================================== -->
     <main>
       <section class="download-page-shell" id="downloadPage" aria-live="polite">
-        <div class="download-empty">
-          <p class="download-eyebrow">Download</p>
-          <h1>Loading download page…</h1>
-        </div>
+        <!-- download release -->
       </section>
     </main>
 
@@ -101,6 +98,6 @@
     <script src="mba-storage.js"></script>
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
-    <script src="download.js?v=nonblocking"></script>
+    <script src="download.js?v=first-render"></script>
   </body>
 </html>

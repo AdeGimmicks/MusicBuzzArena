@@ -3764,18 +3764,19 @@ function cleanReleaseRouteForPath(pathname) {
   return null;
 }
 
-async function releaseSocialContextForPath(request, pathname) {
+async function releaseSocialContextForPath(request, pathname, queryReleaseId = "") {
   const parts = pathname.split("/").filter(Boolean);
-  if (parts.length < 2 || parts.length > 3 || !["listen", "download"].includes(parts[0])) return null;
+  if (parts.length > 3 || !["listen", "download"].includes(parts[0]) || (parts.length < 2 && !queryReleaseId)) return null;
   const artistPart = parts.length === 3 ? parts[1] : "";
   const releasePart = parts.length === 3 ? parts[2] : parts[1];
   const store = await readStore();
   const artist = artistPart ? artistBySlug(store, artistPart) : null;
-  const release = (store.releases || []).find((item) => {
+  const releases = store.releases || [];
+  const release = (queryReleaseId && releases.find((item) => item.status === "approved" && item.id === queryReleaseId)) || releases.find((item) => {
     if ((item.status || "approved") !== "approved" || releaseSlug(item) !== slugify(releasePart)) return false;
     return artist ? String(item.artistId || "") === String(artist.id || "") : true;
   });
-  const releaseArtist = artist || (store.artists || []).find((item) => String(item.id || "") === String(release?.artistId || ""));
+  const releaseArtist = (store.artists || []).find((item) => String(item.id || "") === String(release?.artistId || ""));
   if (!release || !releaseArtist) return null;
 
   const canonicalUrl = `${requestOrigin(request)}${releasePublicPath(parts[0], release, releaseArtist)}`;
@@ -3783,7 +3784,15 @@ async function releaseSocialContextForPath(request, pathname) {
   const releaseTitle = release.title || "Music release";
   const description = `Listen to ${releaseTitle} by ${artistName} on MusicBusiness Arena.`;
   const imageUrl = checkoutImageUrl(requestOrigin(request), release.cover || store.site?.logo || "");
-  return { artistName, canonicalUrl, description, imageUrl, releaseTitle, artistId: releaseArtist.id, releaseId: release.id };
+  const context = { artistName, canonicalUrl, description, imageUrl, releaseTitle, artistId: releaseArtist.id, releaseId: release.id };
+  if (parts[0] === "download" && release.status === "approved") {
+    const select = (record, fields) => Object.fromEntries(fields.map((field) => [field, record[field]]));
+    context.download = {
+      release: select(release, ["id", "title", "artistName", "cover", "releaseDate", "price", "currency", "audioUrl", "previewStart", "streaming"]),
+      artist: select(releaseArtist, ["id", "name", "photo", "slug", "handle", "publicCatalogLabel"]),
+    };
+  }
+  return context;
 }
 
 function applyReleaseSocialMetadata(html, context) {
@@ -3809,6 +3818,30 @@ function applyReleaseSocialMetadata(html, context) {
   return html
     .replace(/<title>[^<]*<\/title>/i, `<title>${escapeEmailHtml(title)}</title>`)
     .replace(/<\/head>/i, `${metadata}\n  </head>`);
+}
+
+function renderDownloadContents(html, context) {
+  if (!context?.download) return html;
+  const { release, artist } = context.download;
+  const artwork = release.cover || artist.photo || "Mba Logos/MusicBusiness Logo.png";
+  const data = JSON.stringify(context.download).replace(/</g, "\\u003c");
+  const content = `
+    <article class="download-card">
+      <div class="download-artwork-wrap">
+        <img class="download-artwork" src="${escapeEmailHtml(artwork)}" alt="${escapeEmailHtml(context.releaseTitle)} artwork" fetchpriority="high">
+      </div>
+      <div class="download-info">
+        <p class="download-eyebrow">Paid Download</p>
+        <div class="download-title-row">
+          <div>
+            <h1>${escapeEmailHtml(context.releaseTitle)}</h1>
+            <p class="download-subtitle">${escapeEmailHtml(context.artistName)}</p>
+          </div>
+        </div>
+      </div>
+    </article>
+    <script type="application/json" id="downloadReleaseData">${data}</script>`;
+  return html.replace("<!-- download release -->", () => content);
 }
 
 async function artistRouteForPath(pathname) {
@@ -3952,9 +3985,12 @@ async function serveStatic(request, response) {
 
     let file = await fs.readFile(filePath);
     let context = artistRoute?.artist ? { artistId: artistRoute.artist.id, artistName: artistRoute.artist.name } : null;
-    if (ext === ".html" && cleanReleaseRoute) {
-      context = await releaseSocialContextForPath(request, requestedPath);
-      file = Buffer.from(applyReleaseSocialMetadata(file.toString("utf8"), context));
+    if (ext === ".html" && (cleanReleaseRoute || pathname === "/download.html")) {
+      const isDownload = pathname === "/download.html";
+      const routePath = requestedPath === "/download.html" ? "/download" : requestedPath;
+      context = await releaseSocialContextForPath(request, routePath, isDownload ? url.searchParams.get("release") || "" : "");
+      const html = applyReleaseSocialMetadata(file.toString("utf8"), context);
+      file = Buffer.from(isDownload ? renderDownloadContents(html, context) : html);
     }
     if (ext === ".html") {
       let client;

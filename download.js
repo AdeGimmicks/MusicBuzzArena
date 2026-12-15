@@ -230,14 +230,7 @@
      Renders artwork, title, price, preview player, Pay Now,
      streaming links, and post-payment download state.
   =================================================== */
-  function renderPage(store, downloadState = null) {
-    const release = selectedRelease(store);
-    if (!release) {
-      renderEmpty();
-      return;
-    }
-
-    const artist = selectedArtist(store, release);
+  function renderPage(release, artist, downloadState = null) {
     const artistName = artist.name || release.artistName || "Independent Artist";
     const artwork = release.cover || artist.photo || "Mba Logos/MusicBusiness Logo.png";
     const isSuccess = checkoutState === "success";
@@ -731,22 +724,23 @@
 
   async function init() {
     try {
-      const store = await window.MBA.loadStore({ force: true });
-      const release = selectedRelease(store);
+      const embedded = document.getElementById("downloadReleaseData");
+      const store = embedded ? null : await window.MBA.loadStore({ force: true });
+      const data = embedded ? JSON.parse(embedded.textContent) : null;
+      const release = data ? data.release : selectedRelease(store);
       if (!release) {
         renderEmpty();
         return;
       }
-      const artist = selectedArtist(store, release);
+      const artist = data ? data.artist : selectedArtist(store, release);
       if (artist.id) window.MBAPublicContext?.applyPublicArtistNavigation(artist);
 
       if (checkoutState === "success" && checkoutSessionId) {
         recordDownloadVisit(artist, release);
-        page.querySelector("h1").textContent = "Verifying your purchase…";
         const downloadState = await loadDownloadState(release.id);
-        renderPage(store, downloadState);
+        renderPage(release, artist, downloadState);
       } else {
-        renderPage(store);
+        renderPage(release, artist);
         recordDownloadVisit(artist, release);
       }
       void updateSupportStatus(artist, release);
