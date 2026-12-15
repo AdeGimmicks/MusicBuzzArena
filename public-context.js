@@ -299,7 +299,7 @@
 
   async function initPublicArtistContext() {
     if (!window.MBA?.loadStore) return;
-    const store = await window.MBA.loadStore({ force: false });
+    const store = window.MBA.readInitialCatalog?.() || await window.MBA.loadStore({ force: false });
     applySiteChrome(store);
     applyLegalPageContent(store);
     const artist = findArtist(store, artistTokenFromPath()) || findArtist(store, artistTokenFromQuery());

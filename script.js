@@ -305,8 +305,8 @@ let lastHomeSnapshot = "";
    Loads saved website data, finds the current artist, renders
    the artist home page, and refreshes when data changes.
 =================================================== */
-async function renderHome(force = false) {
-  const store = await window.MBA.loadStore({ force });
+async function renderHome(force = false, initial = false) {
+  const store = (initial && window.MBA.readInitialCatalog()) || await window.MBA.loadStore({ force });
   const snapshot = renderedSnapshot(store);
   if (!force && snapshot === lastHomeSnapshot) return;
   lastHomeSnapshot = snapshot;
@@ -356,7 +356,7 @@ async function renderHome(force = false) {
   applyHomeSearch();
 }
 
-renderHome(true);
+renderHome(true, true);
 
 window.addEventListener("mba:store-saved", () => renderHome(true));
 document.querySelector("#homeSearch")?.addEventListener("input", applyHomeSearch);

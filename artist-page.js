@@ -1387,7 +1387,7 @@ function recordArtistPageAnalytics(artist) {
    Loads saved data, records music page visits when needed,
    and renders the correct artist music or listen page.
 =================================================== */
-async function renderArtistPage(force = false) {
+async function renderArtistPage(force = false, initial = false) {
   const embeddedPlayerIsOpen = Boolean(document.querySelector(".service-platform.is-open"));
   const modalIsOpen = Boolean(document.querySelector('.link-modal[aria-hidden="false"]'));
   if (embeddedPlayerIsOpen || modalIsOpen) return;
@@ -1397,7 +1397,7 @@ async function renderArtistPage(force = false) {
     previewSessionActive;
   if (!force && audioIsPlaying) return;
 
-  const store = await window.MBA.loadStore({ force });
+  const store = (initial && window.MBA.readInitialCatalog()) || await window.MBA.loadStore({ force });
   const snapshot = JSON.stringify(store);
   if (!force && snapshot === lastArtistSnapshot) return;
   lastArtistSnapshot = snapshot;
@@ -1456,7 +1456,7 @@ if (document.querySelector(".artist-catalog-page")) {
   releases.forEach((release) => artistReleaseList.append(releasePanel(release)));
 }
 
-renderArtistPage(true);
+renderArtistPage(true, true);
 
 window.addEventListener("mba:store-saved", () => {
   if (!activePreviewAudio || activePreviewAudio.ended) renderArtistPage(true);

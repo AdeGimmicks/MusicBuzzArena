@@ -149,8 +149,8 @@ function renderReleases(container, releases, store) {
    New Artists, Featured Releases, Trending Downloads, and
    Latest Videos.
 =================================================== */
-async function renderDashboard(force = false) {
-  const store = await window.MBA.loadStore({ force });
+async function renderDashboard(force = false, initial = false) {
+  const store = (initial && window.MBA.readInitialCatalog()) || await window.MBA.loadStore({ force });
   applySiteContent(store);
   const approvedArtists = (store.artists || []).filter((artist) => (artist.status || "approved") === "approved");
   const approvedArtistIds = new Set(approvedArtists.map((artist) => artist.id));
@@ -171,7 +171,7 @@ async function renderDashboard(force = false) {
   applyDashboardSearch();
 }
 
-renderDashboard(true);
+renderDashboard(true, true);
 document.querySelector("#dashboardSearch")?.addEventListener("input", applyDashboardSearch);
 window.addEventListener("mba:store-saved", () => renderDashboard(true));
 document.addEventListener("visibilitychange", () => {

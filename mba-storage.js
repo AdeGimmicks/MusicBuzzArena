@@ -271,6 +271,18 @@ function notifyStoreSaved(store) {
   window.dispatchEvent(new CustomEvent("mba:store-saved", { detail: { store } }));
 }
 
+let initialCatalog;
+function readInitialCatalog() {
+  if (initialCatalog !== undefined) return initialCatalog;
+  const data = document.getElementById("mbaInitialCatalog");
+  try {
+    initialCatalog = data ? JSON.parse(data.textContent) : null;
+  } catch {
+    initialCatalog = null;
+  }
+  return initialCatalog;
+}
+
 async function loadStore(options = {}) {
   const force = options === true || options.force === true;
   const endpoint = storeEndpoint(options);
@@ -502,6 +514,7 @@ function approvedReleases(store) {
 
 window.MBA = {
   loadStore,
+  readInitialCatalog,
   saveStore,
   incrementAnalytics,
   trackVisitorEvent,

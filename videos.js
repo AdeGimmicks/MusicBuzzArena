@@ -122,28 +122,12 @@ function artistForVideoPage(store) {
    short videos, and watch buttons.
 =================================================== */
 async function renderVideos() {
-  const store = await window.MBA.loadStore({ force: true });
+  const store = window.MBA.readInitialCatalog() || await window.MBA.loadStore();
   const artist = artistForVideoPage(store);
   if (artist) {
     artist.publicCatalogLabel = window.MBAPublicContext?.catalogLabelForArtist(artist, store.releases || []) || "Music";
   }
   setArtistNav(artist);
-
-  if (artist) {
-    const result = await window.MBA.incrementAnalytics(
-      "artist",
-      artist.id,
-      "videoPageVisits"
-    );
-    if (result) artist.videoPageVisits = result.value;
-    window.MBA.trackVisitorEvent({
-      eventType: "page_view",
-      activity: "Viewed artist videos",
-      pageType: "video_page",
-      artistId: artist.id,
-      artistName: artist.name,
-    });
-  }
 
   const videos = artist?.videos || {};
   const artistName = artist?.name || "Artist";
@@ -162,6 +146,17 @@ async function renderVideos() {
   const moreShorts = document.querySelector("#moreShortsLink");
   if (moreVideos) moreVideos.textContent = `Watch more videos from ${artistName}`;
   if (moreShorts) moreShorts.textContent = `Watch more shorts from ${artistName}`;
+
+  if (artist) {
+    void window.MBA.incrementAnalytics("artist", artist.id, "videoPageVisits").catch(() => {});
+    void window.MBA.trackVisitorEvent({
+      eventType: "page_view",
+      activity: "Viewed artist videos",
+      pageType: "video_page",
+      artistId: artist.id,
+      artistName: artist.name,
+    });
+  }
 }
 
 renderVideos();

@@ -3764,12 +3764,12 @@ function cleanReleaseRouteForPath(pathname) {
   return null;
 }
 
-async function releaseSocialContextForPath(request, pathname, queryReleaseId = "") {
+async function releaseSocialContextForPath(request, pathname, queryReleaseId = "", getStore = readStore) {
   const parts = pathname.split("/").filter(Boolean);
   if (parts.length > 3 || !["listen", "download"].includes(parts[0]) || (parts.length < 2 && !queryReleaseId)) return null;
   const artistPart = parts.length === 3 ? parts[1] : "";
   const releasePart = parts.length === 3 ? parts[2] : parts[1];
-  const store = await readStore();
+  const store = await getStore();
   const artist = artistPart ? artistBySlug(store, artistPart) : null;
   const releases = store.releases || [];
   const release = (queryReleaseId && releases.find((item) => item.status === "approved" && item.id === queryReleaseId)) || releases.find((item) => {
@@ -3844,7 +3844,7 @@ function renderDownloadContents(html, context) {
   return html.replace("<!-- download release -->", () => content);
 }
 
-async function artistRouteForPath(pathname) {
+async function artistRouteForPath(pathname, getStore = readStore) {
   const parts = pathname.split("/").filter(Boolean);
   if (!parts.length || parts.length > 2) return null;
   if (parts.some((part) => part.includes("."))) return null;
@@ -3854,7 +3854,7 @@ async function artistRouteForPath(pathname) {
     section = "dashboard";
   }
   if (!["profile", "music", "beats", "videos", "video", "dashboard"].includes(section)) return null;
-  const store = await readStore();
+  const store = await getStore();
   const artist = artistBySlug(store, slug);
   if (!artist) return null;
   if (section === "beats") section = "music";
@@ -3868,6 +3868,31 @@ async function artistRouteForPath(pathname) {
           ? "/artist-dashboard.html"
           : "/index.html";
   return { artist, file, section: normalizedSection };
+}
+
+const PUBLIC_CATALOG_PAGES = new Set(["/main dashboard.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/videos.html"]);
+
+function embedPublicCatalog(html, store, artistId) {
+  const select = (record, fields) => Object.fromEntries(fields.map((field) => [field, record[field]]));
+  const artistFields = ["id", "status", "slug", "handle", "name", "photo", "bio", "socials", "featuredReleaseId", "bannerReleaseId", "followers", "follows"];
+  const releaseFields = ["id", "status", "artistId", "artistName", "slug", "title", "cover", "genre", "secondaryGenre", "subGenre",
+    "releaseType", "createdAt", "releaseDate", "catalogOrder", "location", "artistLocation", "mood", "moods", "songBio",
+    "price", "audioName", "audioUrl", "allowComplimentaryFullListen", "downloadOnly", "streaming", "streamingEmbeds",
+    "previewStart", "previewEnd", "previewDuration", "plays"];
+  const artists = (store.artists || []).filter((artist) => !artistId || artist.id === artistId).map((artist) => {
+    const data = select(artist, artistFields);
+    if (artist.videos) data.videos = select(artist.videos, ["mainVideoUrl", "mainVideoTitle", "shortVideoUrl", "moreVideosUrl", "moreShortsUrl"]);
+    return data;
+  });
+  const releases = (store.releases || []).filter((release) => release.status === "approved" && (!artistId || release.artistId === artistId))
+    .map((release) => {
+      const data = select(release, releaseFields);
+      if (Array.isArray(release.tracks)) data.tracks = release.tracks.map((track) => select(track, ["id", "title", "order"]));
+      return data;
+    });
+  const site = select(store.site || {}, ["title", "logo", "favicon", "tagline", "intro", "footerTagline", "footerDescription", "copyrightText", "socials"]);
+  const payload = JSON.stringify({ site, artists, releases }).replace(/</g, "\\u003c");
+  return html.replace("</head>", () => `<script type="application/json" id="mbaInitialCatalog">${payload}</script>\n</head>`);
 }
 
 function cacheControlFor(ext, pathname) {
@@ -3909,7 +3934,9 @@ async function serveStatic(request, response) {
     return;
   }
 
-  const artistRoute = await artistRouteForPath(requestedPath);
+  let pageStore;
+  const getPageStore = () => (pageStore ??= readStore());
+  const artistRoute = CLEAN_ROUTES[requestedPath] ? null : await artistRouteForPath(requestedPath, getPageStore);
   const cleanReleaseRoute = cleanReleaseRouteForPath(requestedPath);
   if (artistRoute?.section === "dashboard") {
     if (!getArtistSession(request)) {
@@ -3988,11 +4015,19 @@ async function serveStatic(request, response) {
     if (ext === ".html" && (cleanReleaseRoute || pathname === "/download.html")) {
       const isDownload = pathname === "/download.html";
       const routePath = requestedPath === "/download.html" ? "/download" : requestedPath;
-      context = await releaseSocialContextForPath(request, routePath, isDownload ? url.searchParams.get("release") || "" : "");
+      context = await releaseSocialContextForPath(request, routePath, isDownload ? url.searchParams.get("release") || "" : "", getPageStore);
       const html = applyReleaseSocialMetadata(file.toString("utf8"), context);
       file = Buffer.from(isDownload ? renderDownloadContents(html, context) : html);
     }
     if (ext === ".html") {
+      if (PUBLIC_CATALOG_PAGES.has(pathname)) {
+        try {
+          const artistId = url.searchParams.has("release") && pathname === "/videos.html" ? null : context?.artistId;
+          file = Buffer.from(embedPublicCatalog(file.toString("utf8"), await getPageStore(), artistId));
+        } catch {
+          // The browser can still request the catalog if it could not be included here.
+        }
+      }
       let client;
       try {
         client = trafficMonitor.document(request, response, url, pathname, context);

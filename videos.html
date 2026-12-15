@@ -57,7 +57,7 @@
             <div class="video-embed">
               <iframe
                 id="mainVideoFrame"
-                src="https://www.youtube-nocookie.com/embed/5-YcPo7bsqs?rel=0&origin=http%3A%2F%2F127.0.0.1%3A8010"
+                loading="lazy"
                 title="Too Late To Quit by Focuzman"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 referrerpolicy="strict-origin-when-cross-origin"
@@ -81,7 +81,7 @@
             <div class="short-video-embed">
               <iframe
                 id="shortVideoFrame"
-                src="https://www.youtube-nocookie.com/embed/07x9uu4EQiA?rel=0&origin=http%3A%2F%2F127.0.0.1%3A8010"
+                loading="lazy"
                 title="Focuzman YouTube Short"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 referrerpolicy="strict-origin-when-cross-origin"
@@ -149,9 +149,9 @@
       </div>
     </footer>
 
-    <script src="mba-storage.js"></script>
-    <script src="public-context.js"></script>
-    <script src="platform-config.js"></script>
-    <script src="videos.js"></script>
+    <script defer src="mba-storage.js?v=public-catalog"></script>
+    <script defer src="public-context.js?v=public-catalog"></script>
+    <script defer src="platform-config.js"></script>
+    <script defer src="videos.js?v=public-catalog"></script>
   </body>
 </html>
