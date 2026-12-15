@@ -6,9 +6,9 @@
   <title>MBA Music Hub | MusicBusiness Arena</title>
   <meta name="description" content="Discover independent music, shop for beats, and find artists and producers on MusicBusiness Arena.">
   <link rel="icon" href="/Mba%20Logos/MBA%20Favicon.png" type="image/png">
-  <link rel="stylesheet" href="/marketplace.css">
+  <link rel="stylesheet" href="/marketplace.css?v=category-pages">
   <script defer src="/mba-storage.js?v=public-catalog"></script>
-  <script defer src="/marketplace.js?v=discover-catalog"></script>
+  <script defer src="/marketplace.js?v=category-pages"></script>
 </head>
 <body>
   <header class="market-header">
@@ -22,10 +22,10 @@
     </nav>
     <nav class="market-nav" aria-label="MBA Music Hub sections">
       <a href="/" data-category="discover" aria-current="page">Discover</a>
-      <a href="/?category=music#market-results" data-category="music">Music</a>
-      <a href="/?category=beats#market-results" data-category="beats">Beats</a>
-      <a href="/?category=artists#market-results" data-category="artists">Artists</a>
-      <a href="/?category=producers#market-results" data-category="producers">Producers</a>
+      <a href="/marketplace/music" data-category="music">Music</a>
+      <a href="/marketplace/beats" data-category="beats">Beats</a>
+      <a href="/marketplace/artists" data-category="artists">Artists</a>
+      <a href="/marketplace/producers" data-category="producers">Producers</a>
     </nav>
   </header>
 
@@ -43,27 +43,27 @@
         <button class="market-button primary" type="submit">Search</button>
       </form>
       <div class="market-actions">
-        <a class="market-button primary" href="/?category=music#market-results" data-category="music">Explore Music</a>
-        <a class="market-button outline" href="/?category=beats#market-results" data-category="beats">Explore Beats</a>
+        <a class="market-button primary" href="/marketplace/music" data-category="music">Explore Music</a>
+        <a class="market-button outline" href="/marketplace/beats" data-category="beats">Explore Beats</a>
       </div>
     </section>
 
     <div id="market-results" tabindex="-1">
       <p id="market-status" class="market-sr-only" role="status"></p>
       <section class="market-section" data-section="music" aria-labelledby="market-music">
-        <div class="market-section-heading"><h2 id="market-music">Discover New Music</h2><a href="/?category=music#market-results" data-category="music">View all<span class="market-sr-only"> music</span></a></div>
+        <div class="market-section-heading"><h2 id="market-music">Discover New Music</h2><a href="/marketplace/music" data-category="music">View all<span class="market-sr-only"> music</span></a></div>
         <div class="market-grid" data-items></div>
       </section>
       <section class="market-section market-beats" data-section="beats" aria-labelledby="market-beats">
-        <div class="market-section-heading"><h2 id="market-beats">Discover New Beats</h2><a href="/?category=beats#market-results" data-category="beats">View all<span class="market-sr-only"> beats</span></a></div>
+        <div class="market-section-heading"><h2 id="market-beats">Discover New Beats</h2><a href="/marketplace/beats" data-category="beats">View all<span class="market-sr-only"> beats</span></a></div>
         <div class="market-beat-list" data-items></div>
       </section>
       <section class="market-section" data-section="artists" aria-labelledby="market-artists">
-        <div class="market-section-heading"><h2 id="market-artists">Discover Artists</h2><a href="/?category=artists#market-results" data-category="artists">View all<span class="market-sr-only"> artists</span></a></div>
+        <div class="market-section-heading"><h2 id="market-artists">Discover Artists</h2><a href="/marketplace/artists" data-category="artists">View all<span class="market-sr-only"> artists</span></a></div>
         <div class="market-grid" data-items></div>
       </section>
       <section class="market-section" data-section="producers" aria-labelledby="market-producers">
-        <div class="market-section-heading"><h2 id="market-producers">Discover Producers</h2><a href="/?category=producers#market-results" data-category="producers">View all<span class="market-sr-only"> producers</span></a></div>
+        <div class="market-section-heading"><h2 id="market-producers">Discover Producers</h2><a href="/marketplace/producers" data-category="producers">View all<span class="market-sr-only"> producers</span></a></div>
         <div class="market-grid" data-items></div>
       </section>
       <noscript><p>Enable JavaScript to browse and search the MBA Music Hub.</p></noscript>

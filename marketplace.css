@@ -39,7 +39,7 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 .market-button.outline { color: inherit; background: transparent; border-color: #66666b; }
 .market-section { margin-block: 2rem; }
 .market-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
-.market-section-heading h2, .market-join h2 { margin: 0; font-size: clamp(1.45rem, 2.9vw, 2rem); letter-spacing: -.025em; }
+.market-section-heading h1, .market-section-heading h2, .market-join h2 { margin: 0; font-size: clamp(1.45rem, 2.9vw, 2rem); letter-spacing: -.025em; }
 .market-section-heading a { color: var(--market-muted); white-space: nowrap; }
 .market-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(.7rem, 1.6vw, 1.35rem); }
 .market-card, .market-profile { min-width: 0; }

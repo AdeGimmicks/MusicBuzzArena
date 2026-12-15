@@ -1,5 +1,5 @@
 (() => {
-  const categories = ["music", "beats", "artists", "producers"];
+  const category = document.body.dataset.musicHubCategory || "discover";
   const sections = [...document.querySelectorAll("[data-section]")];
   const results = document.getElementById("market-results");
   const search = document.getElementById("market-search");
@@ -157,9 +157,8 @@
 
   function readQuery() {
     const params = new URLSearchParams(location.search);
-    const category = params.get("category");
     return {
-      category: categories.includes(category) ? category : "discover",
+      category,
       query: (params.get("q") || "").trim().slice(0, 120),
     };
   }
@@ -173,9 +172,9 @@
 
   function categoryHref(category, query) {
     const params = new URLSearchParams();
-    if (category !== "discover") params.set("category", category);
     if (query) params.set("q", query);
-    return "/" + (params.size ? "?" + params : "") + (params.size ? "#market-results" : "");
+    const pathname = category === "discover" ? "/" : "/marketplace/" + category;
+    return pathname + (params.size ? "?" + params : "");
   }
 
   function render() {
@@ -199,7 +198,7 @@
       host.replaceChildren(...displayed.slice(0, limit).map((item, index) => renderCard[key](item, index, key)));
       if (!displayed.length && (!preview || key === "music" || key === "artists")) host.append(element("p", query ? "No matching " + key + "." : empty[key], "market-empty"));
       const all = section.querySelector("[data-category]");
-      all.hidden = category !== "discover" || items.length <= limit;
+      if (all) all.hidden = category !== "discover" || items.length <= limit;
       section.querySelector("[data-more]")?.remove();
       if (category === key && items.length > limit) {
         const button = element("button", "Show more", "market-button outline");
@@ -240,20 +239,12 @@
 
   document.querySelector(".market-search").addEventListener("submit", (event) => {
     event.preventDefault();
-    navigate(state.category, search.value, true);
+    navigate(state.category, search.value, state.category === "discover");
   });
   search.addEventListener("input", () => {
     state.query = search.value.trim().slice(0, 120);
     visibleCount = 24;
     render();
-  });
-  document.addEventListener("click", (event) => {
-    const item = event.target.closest("a[data-category]");
-    if (!item || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    const category = item.dataset.category;
-    navigate(category, category === "discover" ? "" : search.value, category !== "discover");
-    if (category === "discover") window.scrollTo(0, 0);
   });
   window.addEventListener("popstate", () => {
     state = readQuery();

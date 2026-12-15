@@ -3726,6 +3726,31 @@ const CLEAN_ROUTES = {
   "/store-manager-reset-password": "/store-manager-reset-password.html",
 };
 
+const MUSIC_HUB_CATEGORIES = new Map([
+  ["/marketplace/music", "music"],
+  ["/marketplace/beats", "beats"],
+  ["/marketplace/artists", "artists"],
+  ["/marketplace/producers", "producers"],
+]);
+
+function musicHubCategoryPage(html, category, pathname) {
+  const title = category[0].toUpperCase() + category.slice(1);
+  const search = html.match(/<form class="market-search"[\s\S]*?<\/form>/)[0]
+    .replace('action="/"', `action="${pathname}"`);
+  return html
+    .replace("<title>MBA Music Hub", `<title>${title} | MBA Music Hub`)
+    .replace('<body>', `<body data-music-hub-category="${category}">`)
+    .replace(' data-category="discover" aria-current="page"', ' data-category="discover"')
+    .replace(`data-category="${category}">${title}</a>`, `data-category="${category}" aria-current="page">${title}</a>`)
+    .replace(/<section class="market-hero"[\s\S]*?<\/section>/, "")
+    .replace(/<section class="market-section[^"]*" data-section="([^"]+)"[\s\S]*?<\/section>/g,
+      (section, key) => key === category
+        ? section.replace(/<h2([^>]*)>(.*?)<\/h2><a[^>]*>[\s\S]*?<\/a><\/div>/,
+          (_, attributes, heading) => `<h1${attributes}>${heading}</h1></div>\n        ${search}`)
+        : "")
+    .replace(/<section class="market-join"[\s\S]*?<\/section>/, "");
+}
+
 const LEGACY_REDIRECTS = Object.fromEntries(Object.entries(CLEAN_ROUTES).map(([clean, file]) => [file, clean]));
 
 function redirect(response, location, status = 302) {
@@ -3920,6 +3945,16 @@ async function serveStatic(request, response) {
     return;
   }
 
+  const hubCategory = MUSIC_HUB_CATEGORIES.get(requestedPath);
+  if (requestedPath === "/" || requestedPath === "/marketplace") {
+    const legacyCategory = `/marketplace/${url.searchParams.get("category") || ""}`;
+    if (MUSIC_HUB_CATEGORIES.has(legacyCategory)) {
+      url.searchParams.delete("category");
+      redirect(response, legacyCategory + url.search);
+      return;
+    }
+  }
+
   if ((requestedPath === "/upload" || requestedPath === "/upload.html") && getArtistSession(request)) {
     redirect(response, "/artist-dashboard");
     return;
@@ -3937,7 +3972,7 @@ async function serveStatic(request, response) {
 
   let pageStore;
   const getPageStore = () => (pageStore ??= readStore());
-  const artistRoute = CLEAN_ROUTES[requestedPath] ? null : await artistRouteForPath(requestedPath, getPageStore);
+  const artistRoute = hubCategory || CLEAN_ROUTES[requestedPath] ? null : await artistRouteForPath(requestedPath, getPageStore);
   const cleanReleaseRoute = cleanReleaseRouteForPath(requestedPath);
   if (artistRoute?.section === "dashboard") {
     if (!getArtistSession(request)) {
@@ -3948,7 +3983,7 @@ async function serveStatic(request, response) {
     return;
   }
 
-  const pathname = cleanReleaseRoute?.file || artistRoute?.file || CLEAN_ROUTES[requestedPath] || requestedPath;
+  const pathname = cleanReleaseRoute?.file || artistRoute?.file || (hubCategory ? "/marketplace.html" : CLEAN_ROUTES[requestedPath]) || requestedPath;
   const filePath = pathname.startsWith("/uploads/")
     ? path.join(UPLOAD_DIR, pathname.replace(/^\/uploads\//, ""))
     : path.join(ROOT, pathname);
@@ -4012,6 +4047,7 @@ async function serveStatic(request, response) {
     }
 
     let file = await fs.readFile(filePath);
+    if (hubCategory) file = Buffer.from(musicHubCategoryPage(file.toString("utf8"), hubCategory, requestedPath));
     let context = artistRoute?.artist ? { artistId: artistRoute.artist.id, artistName: artistRoute.artist.name } : null;
     if (ext === ".html" && (cleanReleaseRoute || pathname === "/download.html")) {
       const isDownload = pathname === "/download.html";
