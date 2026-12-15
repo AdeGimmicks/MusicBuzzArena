@@ -230,7 +230,7 @@
      Renders artwork, title, price, preview player, Pay Now,
      streaming links, and post-payment download state.
   =================================================== */
-  function renderPage(store, downloadState = null, verifiedSupport = null) {
+  function renderPage(store, downloadState = null) {
     const release = selectedRelease(store);
     if (!release) {
       renderEmpty();
@@ -243,10 +243,10 @@
     const isSuccess = checkoutState === "success";
     const isCancelled = checkoutState === "cancelled";
     const price = money(release.price, release.currency);
-    const supportMessage = verifiedSupport
-      ? `Thank you for supporting ${artistName} with ${money(verifiedSupport.amount, verifiedSupport.currency)}.`
-      : supportState === "cancelled"
-        ? "Support payment was cancelled. You can choose another amount whenever you are ready."
+    const supportMessage = supportState === "cancelled"
+      ? "Support payment was cancelled. You can choose another amount whenever you are ready."
+      : supportState === "success" && supportSessionId
+        ? "Verifying your support payment…"
         : "Your support goes directly toward the artist's work.";
 
     page.innerHTML = `
@@ -305,7 +305,7 @@
                 <button class="download-support-button" id="supportButton" type="submit">Support Now</button>
               </div>
             </form>
-            <p class="download-support-status ${verifiedSupport ? "is-success" : supportState === "cancelled" ? "is-error" : ""}" id="supportStatus">${escapeHtml(supportMessage)}</p>
+            <p class="download-support-status ${supportState === "cancelled" ? "is-error" : ""}" id="supportStatus">${escapeHtml(supportMessage)}</p>
           </section>
           ${renderStreamingLinks(release)}
         </div>
@@ -700,53 +700,57 @@
    Loads saved website data, checks payment/download status,
    and displays the correct download page state.
 =================================================== */
-async function init() {
-  try {
-    const store = await window.MBA.loadStore({ force: true });
-
-    const release = selectedRelease(store);
-    const artist = selectedArtist(store, release);
-    const slug = artistSlug(artist);
-
-    if (artist?.id) window.MBAPublicContext?.applyPublicArtistNavigation(artist);
-
-    if (artist) {
-      const result = await window.MBA.incrementAnalytics(
-        "artist",
-        artist.id,
-        "downloadPageVisits"
-      );
-      if (result) artist.downloadPageVisits = result.value;
+  function recordDownloadVisit(artist, release) {
+    if (artist.id) {
+      void window.MBA.incrementAnalytics("artist", artist.id, "downloadPageVisits").catch(() => {});
     }
+    void window.MBA.trackVisitorEvent({
+      eventType: "page_view",
+      activity: "Viewed download page",
+      pageType: "download_page",
+      artistId: artist.id,
+      artistName: artist.name,
+      releaseId: release.id,
+      releaseTitle: release.title,
+    });
+  }
 
-    if (release) {
-      window.MBA.trackVisitorEvent({
-        eventType: "page_view",
-        activity: "Viewed download page",
-        pageType: "download_page",
-        artistId: artist?.id,
-        artistName: artist?.name,
-        releaseId: release.id,
-        releaseTitle: release.title,
-      });
-    }
-
-    const downloadState = await loadDownloadState(release?.id);
-    let verifiedSupport = null;
+  async function updateSupportStatus(artist, release) {
+    const status = document.getElementById("supportStatus");
+    if (!status || supportState !== "success" || !supportSessionId) return;
     try {
-      verifiedSupport = await loadSupportState();
+      const payment = await loadSupportState();
+      const name = artist.name || release.artistName || "Independent Artist";
+      status.textContent = `Thank you for supporting ${name} with ${money(payment.amount, payment.currency)}.`;
+      status.className = "download-support-status is-success";
     } catch (error) {
-      verifiedSupport = { error: error.message || "Unable to verify this support payment." };
+      status.textContent = error.message || "Unable to verify this support payment.";
+      status.className = "download-support-status is-error";
     }
-    renderPage(store, downloadState, verifiedSupport?.error ? null : verifiedSupport);
-    if (verifiedSupport?.error) {
-      const supportStatus = document.getElementById("supportStatus");
-      if (supportStatus) {
-        supportStatus.textContent = verifiedSupport.error;
-        supportStatus.className = "download-support-status is-error";
+  }
+
+  async function init() {
+    try {
+      const store = await window.MBA.loadStore({ force: true });
+      const release = selectedRelease(store);
+      if (!release) {
+        renderEmpty();
+        return;
       }
-    }
-  } catch (error) {
+      const artist = selectedArtist(store, release);
+      if (artist.id) window.MBAPublicContext?.applyPublicArtistNavigation(artist);
+
+      if (checkoutState === "success" && checkoutSessionId) {
+        recordDownloadVisit(artist, release);
+        page.querySelector("h1").textContent = "Verifying your purchase…";
+        const downloadState = await loadDownloadState(release.id);
+        renderPage(store, downloadState);
+      } else {
+        renderPage(store);
+        recordDownloadVisit(artist, release);
+      }
+      void updateSupportStatus(artist, release);
+    } catch (error) {
       page.innerHTML = `
         <div class="download-empty">
           <p class="download-eyebrow">Download</p>

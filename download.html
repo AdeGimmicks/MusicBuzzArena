@@ -39,7 +39,7 @@
     <!-- ==================================================
          DOWNLOAD CONTENT AREA
 
-         JavaScript fills this empty shell with the selected release,
+         JavaScript replaces the loading message with the selected release,
          preview player, Pay Now button, streaming links, and download
          status after payment.
 
@@ -49,7 +49,12 @@
          This HTML shell does not process Stripe payments by itself.
     ================================================== -->
     <main>
-      <section class="download-page-shell" id="downloadPage" aria-live="polite"></section>
+      <section class="download-page-shell" id="downloadPage" aria-live="polite">
+        <div class="download-empty">
+          <p class="download-eyebrow">Download</p>
+          <h1>Loading download page…</h1>
+        </div>
+      </section>
     </main>
 
     <!-- ==================================================
@@ -96,6 +101,6 @@
     <script src="mba-storage.js"></script>
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
-    <script src="download.js"></script>
+    <script src="download.js?v=nonblocking"></script>
   </body>
 </html>
