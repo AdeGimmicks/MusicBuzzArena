@@ -178,3 +178,6 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 }
 
 .market-license-panel details summary { cursor: pointer; }
+
+.market-beat-toggle { cursor: pointer; }
+.market-beat-toggle .market-license-panel { cursor: auto; }

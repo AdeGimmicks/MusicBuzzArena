@@ -101,9 +101,10 @@
     const row = element("article", "", "market-beat");
     const target = releaseUrl(release, artist, "download");
     const details = element("div");
-    const title = element("h3");
-    title.append(link(release.title, target));
     const config = beatCatalog?.get(release.id);
+    const hasPicker = !config?.sold && Boolean((config?.licenseOptions || config?.offers)?.length);
+    const title = element("h3", hasPicker ? release.title : "");
+    if (!hasPicker) title.append(link(release.title, target));
     const tempo = Number(config?.bpm || release.bpm);
     details.append(title, element("p", [release.genre, tempo > 0 ? tempo + " BPM" : "", config?.key, artist.name].filter(Boolean).join(" · ")));
     const actions = element("div", "", "market-beat-actions");
@@ -120,7 +121,7 @@
     }
     let picker;
     if (config?.sold) actions.append(element("span", "Exclusive sold"));
-    else if ((config?.licenseOptions || config?.offers)?.length) {
+    else if (hasPicker) {
       const prices = config.offers.filter((offer) => !offer.waiting).map((offer) => offer.cents);
       if (prices.length) details.append(element("p", "From " + window.MBABeatStore.currency(Math.min(...prices)), "beat-price"));
       const buy = element("button", "Buy Beat", "market-button primary");
@@ -155,10 +156,15 @@
         show();
       };
       actions.append(buy);
+      row.classList.add("market-beat-toggle");
+      row.addEventListener("click", (event) => {
+        if (picker.contains(event.target) || event.target.closest("button, a")) return;
+        buy.click();
+      });
     } else if (config) actions.append(element("span", "No licenses available"));
     else actions.append(link("View Beat", target, "market-button outline"));
     row.append(artwork(release.cover || artist.photo, "beat", ["#72501d", "#483568", "#2b564b"][index % 3],
-      profileUrl(artist), `View ${artist.name || "producer"} profile`), details, actions);
+      hasPicker ? null : profileUrl(artist), hasPicker ? "" : `View ${artist.name || "producer"} profile`), details, actions);
     if (picker) row.append(picker);
     return row;
   }
