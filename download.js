@@ -247,7 +247,7 @@
 
     page.innerHTML = `
       <div class="download-storefront">
-        <article class="download-card">
+        <article class="download-card${release.licensedBeat ? " download-beat-card" : ""}">
           <div class="download-artwork-wrap">
           <img class="download-artwork" src="${escapeHtml(artwork)}" alt="${escapeHtml(release.title)} artwork" />
           </div>
@@ -336,9 +336,14 @@
       }
     }).catch(() => {});
 
+    function setExpanded(expanded) {
+      panel.hidden = !expanded;
+      button.setAttribute("aria-expanded", String(expanded));
+      button.textContent = expanded ? "Hide Licenses" : "Choose Beat License";
+    }
+
     button.addEventListener("click", async () => {
-      panel.hidden = !panel.hidden;
-      button.setAttribute("aria-expanded", String(!panel.hidden));
+      setExpanded(panel.hidden);
       if (panel.hidden || rendered) return;
 
       const status = document.createElement("p");
@@ -355,7 +360,10 @@
         }
 
         panel.replaceChildren();
-        store.renderLicenseForm(panel, release, config, "pay-now-button");
+        store.renderLicenseForm(panel, release, config, "pay-now-button", () => {
+          setExpanded(false);
+          button.focus();
+        });
         rendered = true;
       } catch {
         status.textContent = "License options could not be loaded. Close and reopen to try again.";

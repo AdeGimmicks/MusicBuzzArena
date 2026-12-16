@@ -130,21 +130,29 @@
       picker.setAttribute("aria-label", release.title + " licenses");
       buy.setAttribute("aria-controls", picker.id);
       picker.hidden = release.id !== expandedBeatId;
-      buy.setAttribute("aria-expanded", String(!picker.hidden));
-      if (!picker.hidden) window.MBABeatStore.renderLicenseForm(picker, release, config, "market-button primary");
+      const collapse = () => {
+        if (expandedBeatId === release.id) expandedBeatId = "";
+        picker.hidden = true;
+        buy.textContent = "Buy Beat";
+        buy.setAttribute("aria-expanded", "false");
+      };
+      const show = () => {
+        expandedBeatId = release.id;
+        picker.hidden = false;
+        buy.textContent = "Hide Licenses";
+        buy.setAttribute("aria-expanded", "true");
+        if (!picker.firstChild) window.MBABeatStore.renderLicenseForm(picker, release, config, "market-button primary", () => {
+          collapse();
+          buy.focus();
+        });
+      };
+      if (picker.hidden) collapse();
+      else show();
       buy.onclick = () => {
-        const open = picker.hidden;
-        if (open) {
-          const previous = row.closest("[data-items]").querySelector('.market-beat-actions button[aria-expanded="true"]');
-          if (previous) {
-            previous.setAttribute("aria-expanded", "false");
-            document.getElementById(previous.getAttribute("aria-controls")).hidden = true;
-          }
-          if (!picker.firstChild) window.MBABeatStore.renderLicenseForm(picker, release, config, "market-button primary");
-        }
-        expandedBeatId = open ? release.id : "";
-        picker.hidden = !open;
-        buy.setAttribute("aria-expanded", String(open));
+        if (!picker.hidden) return collapse();
+        const previous = row.closest("[data-items]").querySelector('.market-beat-actions button[aria-expanded="true"]');
+        previous?.click();
+        show();
       };
       actions.append(buy);
     } else if (config) actions.append(element("span", "No licenses available"));

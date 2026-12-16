@@ -153,3 +153,28 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 }
 
 .market-license-panel [role="status"]:empty { display: none; }
+
+
+.market-license-panel[hidden] { display: none; }
+
+.market-license-panel .beat-license-collapse {
+  display: block;
+  margin: 0 0 .35rem auto;
+  padding: .2rem .4rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.market-license-panel input[type="radio"],
+.market-license-panel .beat-accept input {
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  vertical-align: middle;
+}
+
+.market-license-panel details summary { cursor: pointer; }

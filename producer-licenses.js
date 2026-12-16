@@ -106,7 +106,9 @@
       const caption = record?.files.includes(kind) ? label + " · uploaded" : label;
       const input = field(box, caption, "file", { accept, disabled: !!record?.sold });
       const button = document.createElement("button");
-      button.textContent = "Upload file";
+      button.textContent = kind === "stems"
+        ? record?.files.includes(kind) ? "Replace stems ZIP" : "Upload stems ZIP"
+        : "Upload file";
       button.type = "button";
       button.className = "secondary-button";
       button.disabled = !!record?.sold;
@@ -123,6 +125,7 @@
             if (!saved.files.includes(kind)) saved.files.push(kind);
             input.parentElement.firstChild.textContent = label + " · uploaded";
             input.value = "";
+            if (kind === "stems") button.textContent = "Replace stems ZIP";
             if (selectedId() === id) updateAvailability();
             status.textContent = label + " saved.";
           });

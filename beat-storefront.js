@@ -41,14 +41,17 @@
     return dialog;
   }
 
-  function renderLicenseForm(container, release, config, buttonClass) {
+  function renderLicenseForm(container, release, config, buttonClass, collapse) {
+    const hide = node("button", "Hide Licenses", container);
+    hide.className = "beat-license-collapse";
+    hide.type = "button";
+    hide.onclick = collapse;
     const form = node("form", "", container);
     const list = node("fieldset", "", form);
     node("legend", "Select your license", list);
     let current;
     const price = node("strong", "", form);
     const terms = node("details", "", form);
-    terms.hidden = true;
     node("summary", "Full license terms", terms);
     const fullTerms = node("p", "", terms);
     for (const offer of config.licenseOptions || config.offers) {
@@ -59,8 +62,11 @@
       Object.assign(input, { type: "radio", name: "license", value: offer.key, required: true, disabled: !selectable });
       const details = node("span", "", card);
       node("strong", offer.name, details);
-      const included = offer.kinds.map((kind) => formats[kind]).join(" + ");
-      node("span", offer.key === "exclusive" && offer.unavailable ? "All available files" : included, details);
+      const included = offer.kinds.map((kind) => kind === "stems" ? "STEMS" : formats[kind]);
+      const includesAvailableStems = offer.key === "unlimited" || offer.key === "exclusive";
+      if (offer.key === "exclusive" && offer.unavailable) included.push("All available files");
+      if (includesAvailableStems && !offer.kinds.includes("stems")) included.push("STEMS (when available)");
+      node("span", included.join(" + "), details);
       node("span", Object.hasOwn(tierDescriptions, offer.terms) ? tierDescriptions[offer.terms] : offer.terms, details);
       if (offer.waiting) node("small", "Available after earlier checkout links expire.", details);
       if (offer.unavailable) node("small", offer.unavailable, details);
@@ -68,9 +74,8 @@
       input.onchange = () => {
         current = offer;
         price.textContent = "Total " + currency(offer.cents);
-        terms.hidden = !Object.hasOwn(tierDescriptions, offer.terms);
         terms.open = false;
-        fullTerms.textContent = terms.hidden ? "" : offer.terms;
+        fullTerms.textContent = offer.terms;
       };
       if (!current && selectable) { input.checked = true; input.onchange(); }
     }
@@ -82,7 +87,7 @@
     const accepted = node("input", "", consent);
     Object.assign(accepted, { type: "checkbox", required: true });
     consent.append(" I accept the selected license terms.");
-    node("p", "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.", form);
+    node("p", "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.", terms);
     const message = node("p", "", form);
     message.setAttribute("role", "status");
     const submit = node("button", "Proceed to Checkout", form);

@@ -7290,9 +7290,17 @@ select:focus {
     margin-top: 50px;
 }
 
+.download-beat-card .download-artwork-wrap {
+  align-self: start;
+}
+
+.download-beat-card .download-artwork {
+  height: auto;
+}
+
 .beat-license-panel {
-  margin-top: 1rem;
-  padding: clamp(.8rem, 2vw, 1.2rem);
+  margin-top: .65rem;
+  padding: .7rem;
   border: 1px solid #ddd9ce;
   border-radius: .75rem;
 }
@@ -7300,7 +7308,7 @@ select:focus {
 .beat-license-panel form,
 .beat-license-panel fieldset {
   display: grid;
-  gap: .8rem;
+  gap: .45rem;
 }
 
 .beat-license-panel fieldset {
@@ -7320,7 +7328,7 @@ select:focus {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: .6rem;
-  padding: .65rem;
+  padding: .45rem .55rem;
   border: 1px solid #ddd9ce;
   border-radius: .5rem;
 }
@@ -7367,3 +7375,28 @@ select:focus {
 #producerLicenses fieldset {
   min-width: 0;
 }
+
+
+.beat-license-panel[hidden] { display: none; }
+
+.beat-license-panel .beat-license-collapse {
+  display: block;
+  margin: 0 0 .35rem auto;
+  padding: .2rem .4rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.beat-license-panel input[type="radio"],
+.beat-license-panel .beat-accept input {
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  vertical-align: middle;
+}
+
+.beat-license-panel details summary { cursor: pointer; }

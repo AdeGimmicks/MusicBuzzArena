@@ -20,7 +20,12 @@ function collection() {
   function update(query, changes) {
     const row = rows.get(query._id);
     if (!matches(row, query)) return null;
-    Object.assign(row, changes.$set);
+    for (const [path, value] of Object.entries(changes.$set || {})) {
+      const fields = path.split(".");
+      const field = fields.pop();
+      const target = fields.reduce((object, key) => object[key] ??= {}, row);
+      target[field] = value;
+    }
     for (const key of Object.keys(changes.$unset || {})) delete row[key];
     return structuredClone(row);
   }
@@ -82,7 +87,7 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     await writeFile(path.join(privateDir, originalId + ".mp3"), "ID3 sample audio");
     beats.rows.set(release.id, {
       _id: release.id, artistId: release.artistId, revision: "r1", activatedAt: new Date("2025-01-01"),
-      files: { preview: { id: "preview" }, mp3: { id: originalId }, wav: { id: "wav" }, stems: { id: "stems" } },
+      files: { preview: { id: "preview" }, mp3: { id: originalId }, wav: { id: "wav" } },
       licenses: { basic: { enabled: true, cents: 1999, terms: "Test basic terms" }, exclusive: { enabled: true, cents: 29999, terms: "Test exclusive terms" } },
     });
     const site = "https://musicbusinessarena.com";
@@ -105,26 +110,36 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
       } } },
     });
     const call = async (route, body, headers = {}) => {
-      const req = Readable.from(body ? [JSON.stringify(body)] : []);
-      Object.assign(req, { headers, method: body ? "POST" : "GET" });
+      const raw = Buffer.isBuffer(body);
+      const req = Readable.from(body ? [raw ? body : JSON.stringify(body)] : []);
+      Object.assign(req, { headers: raw ? { ...headers, "content-length": body.length } : headers,
+        method: body ? "POST" : "GET" });
       const res = {};
       await service.handle(req, res, new URL("/api/beats/" + route, site));
       return res;
     };
+    const stemsZip = Buffer.from("UEsDBBQAAAAAAAk4kF1JL6ubDQAAAA0AAAAJAAAAc3RlbXMudHh0Rml4dHVyZSBzdGVtc1BLAQIUAxQAAAAAAAk4kF1JL6ubDQAAAA0AAAAJAAAAAAAAAAAAAACAAQAAAABzdGVtcy50eHRQSwUGAAAAAAEAAQA3AAAANAAAAAAA", "base64");
+    const uploadRoute = "upload?release=" + release.id + "&kind=stems";
+    assert.equal((await call(uploadRoute, stemsZip)).status, 403);
+    assert.equal((await call(uploadRoute, stemsZip, { owner: true })).status, 200);
+    const ownerSettings = await call("settings", undefined, { owner: true });
+    assert.ok(ownerSettings.body.records[0].files.includes("stems"));
+
     const saved = await call("settings?release=" + release.id, { bpm: 92, musicalKey: "A minor", licenses: {
       basic: { enabled: true, cents: 2400, terms: "Producer-supplied terms" },
-      exclusive: { enabled: true, cents: 29999, terms: "Test exclusive terms" },
+      premium: { enabled: true, cents: 4500, terms: TIERS.premium.terms },
+      unlimited: { enabled: true, cents: 8400, terms: TIERS.unlimited.terms },
+      exclusive: { enabled: true, cents: 33000, terms: "Test exclusive terms" },
     } }, { owner: true });
     assert.equal(saved.status, 200);
     const beatConfig = beats.rows.get(release.id);
-    beatConfig.licenses.premium = { enabled: true, cents: 3999, terms: TIERS.premium.terms };
     const wav = beatConfig.files.wav;
     delete beatConfig.files.wav;
     const mp3Only = (await call("catalog")).body.beats[0];
     assert.deepEqual(mp3Only.licenseOptions.map(({ key }) => key), ["basic", "premium", "unlimited", "exclusive"]);
     assert.deepEqual(mp3Only.offers.map(({ key }) => key), ["basic", "exclusive"]);
     assert.match(mp3Only.licenseOptions[1].unavailable, /WAV not available/);
-    assert.match(mp3Only.licenseOptions[2].unavailable, /not offered/);
+    assert.match(mp3Only.licenseOptions[2].unavailable, /WAV not available/);
     assert.equal((await call("checkout", {
       releaseId: release.id, revision: mp3Only.revision, license: "premium", buyer: "Fixture Buyer", accepted: true,
     })).status, 409);
@@ -132,7 +147,8 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     const catalog = (await call("catalog")).body.beats[0];
     assert.equal(catalog.bpm, 92);
     assert.equal(catalog.key, "A minor");
-    assert.equal(catalog.offers[0].cents, 2400);
+    assert.deepEqual(catalog.offers.map(({ cents }) => cents), [2400, 4500, 8400, 33000]);
+    assert.deepEqual(catalog.offers[2].kinds, ["mp3", "wav", "stems"]);
     assert.equal(catalog.offers[0].terms, "Producer-supplied terms");
     const checkout = (license) => call("checkout", { releaseId: release.id, revision: catalog.revision, license, buyer: "Fixture Buyer", accepted: true, cents: 1 });
     const receipt = (id, access) => {
@@ -150,21 +166,21 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     assert.deepEqual((await receipt("test_1")).body.kinds, ["mp3"]);
     const attempts = await Promise.all([checkout("exclusive"), checkout("exclusive")]);
     assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
+    assert.equal(sessionById.get("test_2").amount_total, 33000);
     complete(sessionById.get("test_2"));
     await service.reconcilePending();
     assert.equal(beats.rows.get(release.id).sold, true);
     assert.equal((await checkout("basic")).status, 409);
     assert.deepEqual((await receipt("test_2")).body.kinds, ["mp3", "wav", "stems"]);
     assert.deepEqual((await receipt("test_1")).body.kinds, ["mp3"]);
-    const first = sessionById.get("test_1");
-    async function download(kind) {
+    async function download(kind, session = sessionById.get("test_1")) {
       const request = Object.assign(Readable.from([]), { headers: {}, method: "GET" });
       const output = new PassThrough();
       output.writeHead = (status) => { output.status = status; output.headersSent = true; };
       const bytes = [];
       output.on("data", (chunk) => bytes.push(chunk));
       const finished = new Promise((resolve) => output.on("end", resolve));
-      const query = new URLSearchParams({ order: first.metadata.orderId, access: first.success.hash.slice(1), kind });
+      const query = new URLSearchParams({ order: session.metadata.orderId, access: session.success.hash.slice(1), kind });
       await service.handle(request, output, new URL("/api/beats/file?" + query, site));
       await finished;
       assert.equal(output.status, 200);
@@ -172,6 +188,7 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     }
     assert.equal((await download("mp3")).toString(), "ID3 sample audio");
     assert.equal((await download("pdf")).subarray(0, 5).toString(), "%PDF-");
+    assert.deepEqual(await download("stems", sessionById.get("test_2")), stemsZip);
     assert.equal(sales.size, 2);
   } finally {
     await rm(privateDir, { recursive: true, force: true });
