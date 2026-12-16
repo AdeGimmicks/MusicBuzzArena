@@ -5,6 +5,7 @@
   const currency = (cents) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const formats = { mp3: "MP3", wav: "WAV", stems: "Stems (ZIP)", pdf: "License agreement (PDF)" };
 
+  const formatLabel = { unlimited: "MP3 + WAV + available stems", exclusive: "All available files" };
   const tierDescriptions = {
     "Non-exclusive use in one original song, up to 50,000 streams.": "Up to 50,000 streams",
     "Non-exclusive use in one original song, up to 250,000 streams.": "Up to 250,000 streams",
@@ -66,11 +67,8 @@
       Object.assign(input, { type: "radio", name: "license", value: offer.key, required: true, disabled: !selectable });
       const details = node("span", "", card);
       node("strong", offer.name, details);
-      const included = offer.kinds.map((kind) => kind === "stems" ? "STEMS" : formats[kind]);
-      const includesAvailableStems = offer.key === "unlimited" || offer.key === "exclusive";
-      if (offer.key === "exclusive" && offer.unavailable) included.push("All available files");
-      if (includesAvailableStems && !offer.kinds.includes("stems")) included.push("STEMS (when available)");
-      node("span", included.join(" + "), details);
+      const included = offer.kinds.map((kind) => formats[kind]).join(" + ");
+      node("span", formatLabel[offer.key] || included, details);
       node("span", Object.hasOwn(tierDescriptions, offer.terms) ? tierDescriptions[offer.terms] : offer.terms, details);
       if (offer.waiting) node("small", "Available after earlier checkout links expire.", details);
       if (offer.unavailable) node("small", offer.unavailable, details);
