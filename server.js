@@ -19,6 +19,7 @@
 
    Editing this section affects backend configuration only.
 =================================================== */
+const { createBeatLicenses } = require("./beat-licenses");
 const http = require("http");
 const crypto = require("crypto");
 const net = require("net");
@@ -2913,6 +2914,21 @@ async function saveArtistStore(request, response) {
     artists: (incoming.artists || []).filter((artist) => String(artist.id) === String(artistId)),
     releases: (incoming.releases || []).filter((release) => String(release.artistId) === String(artistId)),
   };
+  const existingReleases = new Map((store.releases || []).map((release) => [release.id, release]));
+  for (const release of scopedStore.releases) {
+    const previous = existingReleases.get(release.id);
+    const isBeat = release.releaseType === "Beat / Instrumental";
+    if (previous?.releaseType === "Beat / Instrumental" && !isBeat && await beatLicenses.usesLicenses(release.id)) {
+      return sendJson(response, 409, { error: "A release with beat licenses must remain a Beat / Instrumental." });
+    }
+    const wasPublishedBeat = previous?.status === "approved" && previous.releaseType === "Beat / Instrumental";
+    if (isBeat && release.status === "approved" && !wasPublishedBeat) {
+      if (!await beatLicenses.canPublish(release.id)) {
+        return sendJson(response, 409, { error: "Set up at least one beat license and upload its files in Review & Publish before publishing." });
+      }
+      release.audioUrl ||= `/api/beats/preview?release=${encodeURIComponent(release.id)}`;
+    }
+  }
   const requestedReleaseDeletes = new Set((payload.deletions?.releaseIds || []).map(String));
   const allowedReleaseDeletes = (store.releases || [])
     .filter((release) => requestedReleaseDeletes.has(String(release.id)) && String(release.artistId) === String(artistId))
@@ -3270,6 +3286,34 @@ async function createArtistStripeAccountLink(request, response) {
   sendJson(response, 200, { ok: true, url: accountLink.url });
 }
 
+const beatLicenses = createBeatLicenses({
+  database: async () => await connectMongo() ? mongoClient.db(MONGODB_DB_NAME) : null,
+  readStore, artistSession: getArtistSession, stripe: hasValidStripeSecretKey ? stripe : null,
+  origin: requestOrigin, privateDir: path.join(UPLOAD_DIR, ".beat-private"), uploadDir: UPLOAD_DIR,
+  async payout(artist, cents) {
+    if (!artist.stripeAccountId) return {};
+    const account = await stripe.accounts.retrieve(artist.stripeAccountId);
+    if (!account.charges_enabled || !account.payouts_enabled) return {};
+    return { application_fee_amount: salePayoutBreakdownMinor(cents).totalDeductions,
+      transfer_data: { destination: account.id } };
+  },
+  recordSale: (order, session) => mutateStore((store) => {
+    if (store.transactions.some((transaction) => transaction.checkoutSessionId === session.id)) return;
+    const amount = order.offer.cents / 100;
+    const breakdown = salePayoutBreakdownMinor(order.offer.cents);
+    const destination = session.metadata?.stripeTransferDestination || "";
+    store.transactions.push({
+      id: `beat-${session.id}`, checkoutSessionId: session.id, artistId: order.artistId, releaseId: order.releaseId,
+      type: "download", license: order.offer.key, amount, grossAmount: amount, currency: "usd", paymentStatus: "paid",
+      artistPayout: breakdown.artistPayout / 100, platformFee: breakdown.platformServiceFee / 100,
+      paymentProcessingFee: breakdown.paymentProcessingFee / 100, platformOperationsFee: breakdown.platformOperationsFee / 100,
+      totalDeductions: breakdown.totalDeductions / 100, payoutModel: "mba_80_20",
+      payoutStatus: destination ? "processing" : "pending", stripeTransferDestination: destination, createdAt: order.paidAt.toISOString(),
+    });
+  }),
+  sendJson: (response, status, payload) => sendJsonWithHeaders(response, status, payload, { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }),
+});
+
 async function createCheckoutSession(request, response) {
   if (!stripe) {
     sendJson(response, 503, {
@@ -3292,6 +3336,11 @@ async function createCheckoutSession(request, response) {
 
   if (!release) {
     sendJson(response, 404, { error: "Release not found." });
+    return;
+  }
+
+  if (body.type !== "support" && await beatLicenses.usesLicenses(release.id)) {
+    sendJson(response, 409, { error: "Choose this beat’s license from the MBA Music Hub Beats page." });
     return;
   }
 
@@ -3377,6 +3426,12 @@ async function createCheckoutSession(request, response) {
     };
   }
 
+  if (checkoutType === "download" && release.releaseType === "Beat / Instrumental") {
+    if (await beatLicenses.usesLicenses(release.id)) {
+      return sendJson(response, 409, { error: "Choose this beat’s license from the MBA Music Hub Beats page." });
+    }
+    sessionParams.expires_at = Math.floor(Date.now() / 1000) + 23 * 3600;
+  }
   const session = await stripe.checkout.sessions.create(sessionParams);
   sendJson(response, 200, { url: session.url });
 }
@@ -3659,7 +3714,9 @@ async function claimPaidDownload(request, response, url) {
   const filePath = isUpload ? path.join(ROOT, audioPath) : path.join(ROOT, audioPath.replace(/^\/+/, ""));
   const isAllowedPath = isUpload ? isPathInsideUploadRoot(filePath) : isPathInsideRoot(filePath);
 
-  if (!audioPath || !isAllowedPath) {
+  const privateAudio = path.relative(path.join(UPLOAD_DIR, ".beat-private"), filePath);
+  const isPrivateAudio = !privateAudio || (!privateAudio.startsWith("..") && !path.isAbsolute(privateAudio));
+  if (!audioPath || !isAllowedPath || isPrivateAudio || filePath.split(path.sep).includes(".beat-private")) {
     sendJson(response, 404, { error: "Song file is not available." });
     return;
   }
@@ -3814,7 +3871,7 @@ async function releaseSocialContextForPath(request, pathname, queryReleaseId = "
   if (parts[0] === "download" && release.status === "approved") {
     const select = (record, fields) => Object.fromEntries(fields.map((field) => [field, record[field]]));
     context.download = {
-      release: select(release, ["id", "title", "artistName", "cover", "releaseDate", "price", "currency", "audioUrl", "previewStart", "streaming"]),
+      release: select(release, ["id", "title", "artistName", "cover", "releaseDate", "price", "currency", "releaseType", "audioUrl", "previewStart", "streaming"]),
       artist: select(releaseArtist, ["id", "name", "photo", "slug", "handle", "publicCatalogLabel"]),
     };
   }
@@ -3934,7 +3991,7 @@ function cacheControlFor(ext, pathname) {
 async function serveStatic(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
   const requestedPath = decodeURIComponent(url.pathname);
-  if (requestedPath.split("/").some((part) => /^\.env(?:\.|$)/i.test(part))) {
+  if (requestedPath.split("/").some((part) => /^\.(?:env(?:\.|$)|beat-private$)/i.test(part))) {
     response.writeHead(404);
     response.end("Not found");
     return;
@@ -4053,6 +4110,13 @@ async function serveStatic(request, response) {
       const isDownload = pathname === "/download.html";
       const routePath = requestedPath === "/download.html" ? "/download" : requestedPath;
       context = await releaseSocialContextForPath(request, routePath, isDownload ? url.searchParams.get("release") || "" : "", getPageStore);
+      if (isDownload && context?.download?.release.releaseType === "Beat / Instrumental") {
+        context.download.release.licensedBeat = await beatLicenses.usesLicenses(context.releaseId);
+        if (context.download.release.licensedBeat) {
+          context.download.release.audioUrl = `/api/beats/preview?release=${encodeURIComponent(context.releaseId)}`;
+          context.download.release.previewStart = 0;
+        }
+      }
       const html = applyReleaseSocialMetadata(file.toString("utf8"), context);
       file = Buffer.from(isDownload ? renderDownloadContents(html, context) : html);
     }
@@ -4360,6 +4424,11 @@ async function handleRequest(request, response) {
 
     if (url.pathname === "/api/analytics-increment" && request.method === "POST") {
       await incrementAnalytics(request, response);
+      return;
+    }
+
+    if (url.pathname.startsWith("/api/beats/")) {
+      await beatLicenses.handle(request, response, url);
       return;
     }
 

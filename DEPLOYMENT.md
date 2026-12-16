@@ -140,3 +140,17 @@ The current website is ready for Render hosting, MongoDB storage, persistent upl
 - Cloud storage such as S3, Cloudinary, or Backblaze when the platform grows
 
 For now, MongoDB Atlas plus Render persistent disk is enough for your first version and your own music uploads.
+
+
+### Beat licenses
+
+Create a Stripe webhook endpoint at `https://musicbusinessarena.com/api/beats/webhook` with
+`checkout.session.completed` and `checkout.session.expired` enabled. Set its signing secret as
+`STRIPE_BEAT_WEBHOOK_SECRET` in Render, using the same Stripe mode as `STRIPE_SECRET_KEY`.
+Beat license settings and orders use MongoDB. Include `UPLOAD_DIR/.beat-private` in persistent
+disk backups so previously purchased files remain available.
+
+For an existing beat such as Beat No 1, the producer can open **Audio → Beat Licenses & Files**
+in the Artist Dashboard to add a separate MP3 preview, originals and any stems, then save the
+license prices and terms. Exclusive checkout becomes available 24 hours after activation, when
+earlier checkout links have expired. Test fulfillment in Stripe test mode before using live mode.

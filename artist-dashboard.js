@@ -666,11 +666,30 @@ function setUploadWizardStep(step) {
     uploadWizardUnpublishBottom.hidden = uploadWizardStep !== 6;
   }
   if (releaseFlowEyebrow) releaseFlowEyebrow.textContent = `Step ${uploadWizardStep} of 6`;
+  updateBeatUploadGuidance();
   const titles = ["Release Type", "Upload Audio & Artwork", "Track Information", "Streaming Links", "Video (Optional)", "Review & Publish"];
   const flowTitle = document.querySelector("#releaseFlowTitle");
   if (flowTitle) flowTitle.textContent = titles[uploadWizardStep - 1];
   if (uploadWizardStep === 6) updateWizardReview();
   songEditorSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function updateBeatUploadGuidance() {
+  const input = releaseForm?.elements.audio;
+  const note = document.getElementById("beatUploadGuidance");
+  if (!input || !note) return;
+  const isBeat = releaseTypeValue() === "Beat / Instrumental";
+  note.hidden = !isBeat || uploadWizardStep !== 2;
+  input.disabled = isBeat;
+  input.closest("label").style.display = isBeat ? "none" : "";
+  releaseForm.elements.price.closest("label").style.display = isBeat ? "none" : "";
+  document.getElementById("releasePriceHeading").textContent = isBeat ? "Preview settings" : "Price and preview settings";
+  const button = document.getElementById("reviewBeatLicenses");
+  if (button) {
+    button.hidden = !isBeat;
+    button.style.display = isBeat ? "" : "none";
+  }
+  if (!isBeat || uploadWizardStep !== 6) window.MBAProducerLicenses?.restore();
 }
 
 function setupUploadWizard() {
@@ -720,7 +739,7 @@ async function autoSaveReleaseDraft() {
     createdAt: new Date().toISOString(),
   };
   const cover = await uploadArtistMedia(releaseForm.cover.files[0], "image");
-  const audioUrl = isMultiTrackRelease(type) ? "" : await uploadArtistMedia(releaseForm.audio.files[0], "audio");
+  const audioUrl = isMultiTrackRelease(type) || type === "Beat / Instrumental" ? "" : await uploadArtistMedia(releaseForm.audio.files[0], "audio");
   const textValues = {
     title: releaseForm.title.value.trim(),
     artistName: releaseForm.artistName.value.trim(),
@@ -2111,6 +2130,13 @@ uploadWizardProgress?.addEventListener("keydown", (event) => {
    This section changes saved data only when the artist clicks
    the related save/publish/delete action.
 =================================================== */
+document.getElementById("reviewBeatLicenses")?.addEventListener("click", async () => {
+  try {
+    if (!releaseForm.editingId.value) await autoSaveReleaseDraft();
+    await window.MBAProducerLicenses.editDuringUpload(releaseForm.editingId.value);
+  } catch (error) { message(releaseMessage, error.message, "error"); }
+});
+
 function publishReleaseFromWizard(status = "approved") {
   for (const step of [2, 3]) {
     if (!validateUploadWizardStep(step)) {
@@ -2149,11 +2175,16 @@ releaseForm.addEventListener("submit", async (event) => {
     const artist = primaryArtist();
     const type = releaseTypeValue();
     if (!validateTrackList(type)) return;
+    if (type === "Beat / Instrumental" && saveStatus === "approved") {
+      if (!releaseForm.editingId.value) await autoSaveReleaseDraft();
+      await window.MBAProducerLicenses.preparePublish(releaseForm.editingId.value);
+    }
+
     const editingId = releaseForm.editingId.value;
     const existingIndex = currentStore.releases.findIndex((item) => item.id === editingId);
     const existing = existingIndex >= 0 ? currentStore.releases[existingIndex] : null;
     const cover = await uploadArtistMedia(releaseForm.cover.files[0], "image");
-    const audioUrl = isMultiTrackRelease(type) ? "" : await uploadArtistMedia(releaseForm.audio.files[0], "audio");
+    const audioUrl = isMultiTrackRelease(type) || type === "Beat / Instrumental" ? "" : await uploadArtistMedia(releaseForm.audio.files[0], "audio");
 
     const release = existing || {
       id: window.MBA.uid("release"),

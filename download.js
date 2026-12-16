@@ -177,6 +177,9 @@
   }
 
   function renderDownloadAction(release, isSuccess, downloadState, price) {
+    if (!isSuccess && release.licensedBeat) {
+      return `<a class="pay-now-button" href="/marketplace/beats?beat=${encodeURIComponent(release.id)}">Choose Beat License</a>`;
+    }
     if (!isSuccess) {
       return `<button class="pay-now-button" id="payNowButton" type="button"><span class="download-button-icon" aria-hidden="true">&#8595;</span> Buy &amp; Download — ${escapeHtml(price)}</button>`;
     }

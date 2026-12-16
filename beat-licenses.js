@@ -1,0 +1,390 @@
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const { pipeline } = require("node:stream/promises");
+
+const TIERS = {
+  basic: { name: "Basic License", cents: 1999, required: ["mp3"], terms: "Non-exclusive use in one original song, up to 50,000 streams." },
+  premium: { name: "Premium License", cents: 3999, required: ["mp3", "wav"], terms: "Non-exclusive use in one original song, up to 250,000 streams." },
+  unlimited: { name: "Unlimited License", cents: 7999, required: ["mp3", "wav"], terms: "Non-exclusive use in one original song, with unlimited streams." },
+  exclusive: { name: "Exclusive License", cents: 29999, required: [], terms: "Exclusive licensing for future sales. Previously granted licenses remain valid." },
+};
+const EXTENSIONS = { preview: "mp3", mp3: "mp3", wav: "wav", stems: "zip" };
+const OVERALL_TERMS = "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.";
+
+function fail(status, message) {
+  throw Object.assign(new Error(message), { beatStatus: status });
+}
+
+function text(value, length) {
+  return typeof value === "string" ? value.trim().slice(0, length) : "";
+}
+
+function offers(config) {
+  const files = config?.files || {};
+  if (config?.sold || !files.preview) return [];
+  return Object.entries(TIERS).flatMap(([key, tier]) => {
+    const setting = config.licenses?.[key];
+    if (!setting?.enabled || !tier.required.every((kind) => files[kind])) return [];
+    const kinds = key === "exclusive" ? ["mp3", "wav", "stems"].filter((kind) => files[kind])
+      : [...tier.required, ...(key === "unlimited" && files.stems ? ["stems"] : [])];
+    if (!kinds.some((kind) => kind === "mp3" || kind === "wav")) return [];
+    return [{ key, name: tier.name, cents: setting.cents, terms: setting.terms, kinds }];
+  });
+}
+
+function settings(body) {
+  const bpm = Number(body.bpm);
+  if (body.bpm && (!Number.isInteger(bpm) || bpm < 1 || bpm > 400)) fail(400, "BPM must be a whole number between 1 and 400.");
+  return {
+    bpm: bpm || null, musicalKey: text(body.musicalKey, 24),
+    licenses: Object.fromEntries(Object.entries(TIERS).map(([key, tier]) => {
+      const input = body.licenses?.[key];
+      const cents = input?.cents === undefined ? tier.cents : Number(input.cents);
+      if (!Number.isSafeInteger(cents) || cents < 50 || cents > 9999999) fail(400, "Enter valid license prices in USD.");
+      return [key, { enabled: input?.enabled === true, cents, terms: text(input?.terms, 2400) || tier.terms }];
+    })),
+  };
+}
+
+function licensePdf(order, response) {
+  const PDFDocument = require("pdfkit");
+  const doc = new PDFDocument({ margin: 56, info: { Title: "MBA Music Hub Beat License", Author: "MusicBusiness Arena" } });
+  doc.pipe(response);
+  doc.font("Helvetica-Bold").fontSize(24).fillColor("#18191e").text("Beat License Agreement");
+  doc.moveDown(.35).font("Helvetica").fontSize(12).fillColor("#5a4a25").text("MBA Music Hub");
+  doc.moveDown(1.25).fillColor("#18191e");
+  const details = [
+    ["Agreement", order._id], ["Beat", order.title], ["Producer", order.producer],
+    ["Licensed to", order.buyer], ["Email", order.email], ["License", order.offer.name],
+    ["Paid", `USD ${(order.offer.cents / 100).toFixed(2)}`], ["Date", order.paidAt.toISOString().slice(0, 10)],
+    ["Files", order.offer.kinds.map((kind) => kind.toUpperCase()).join(", ")],
+  ];
+  for (const [label, value] of details) doc.font("Helvetica-Bold").text(label + ": ", { continued: true }).font("Helvetica").text(value || "");
+  doc.moveDown().font("Helvetica-Bold").text("License terms");
+  doc.moveDown(.35).font("Helvetica").text(order.offer.terms).moveDown().text(order.generalTerms || OVERALL_TERMS);
+  if (order.offer.key === "exclusive" && order.offer.terms !== TIERS.exclusive.terms) doc.moveDown().text(TIERS.exclusive.terms);
+  doc.end();
+}
+
+function createBeatLicenses({ database, readStore, artistSession, stripe, origin, privateDir, uploadDir, payout, recordSale, sendJson }) {
+  const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
+  const storage = async () => {
+    const db = await database();
+    if (!db) fail(503, "Beat licensing requires persistent catalog storage.");
+    return { beats: db.collection("beatLicenseSettings"), orders: db.collection("beatLicenseOrders") };
+  };
+  const json = async (request) => {
+    let body = "";
+    for await (const chunk of request) {
+      body += chunk;
+      if (Buffer.byteLength(body) > 24000) fail(413, "Request is too large.");
+    }
+    try { return JSON.parse(body); } catch { fail(400, "Invalid request."); }
+  };
+  const findBeat = (store, id) => (store.releases || []).find((release) => release.id === id && release.releaseType === "Beat / Instrumental");
+  const publicBeat = (store, id) => {
+    const release = findBeat(store, id);
+    const artist = (store.artists || []).find((item) => item.id === release?.artistId);
+    if (release?.status !== "approved" || !artist || (artist.status || "approved") !== "approved") fail(404, "Beat not found.");
+    return { release, artist };
+  };
+  const filename = (id, kind) => path.join(privateDir, id + "." + EXTENSIONS[kind]);
+
+  async function finish(session, { beats, orders }) {
+    if (session.metadata?.checkoutType !== "beat_license" || session.payment_status !== "paid" || session.status !== "complete") fail(403, "Payment is not confirmed.");
+    const id = session.metadata.orderId;
+    const order = await orders.findOne({ _id: id });
+    if (!order || order.releaseId !== session.metadata.releaseId || order.offer.cents !== session.amount_total || session.currency !== "usd") fail(403, "Payment does not match the order.");
+    if (order.sessionId && order.sessionId !== session.id) fail(403, "Payment session does not match the order.");
+    const paid = {
+      sessionId: session.id, paidAt: order.paidAt || new Date(),
+      email: text(session.customer_details?.email, 254),
+    };
+    const saved = await orders.findOneAndUpdate({ _id: id, paidAt: { $exists: false } }, { $set: paid }, { returnDocument: "after" })
+      || await orders.findOne({ _id: id });
+    const update = { $unset: { pending: "" } };
+    if (order.offer.key === "exclusive") update.$set = { sold: true };
+    await beats.updateOne({ _id: order.releaseId, "pending.id": id }, update);
+    await recordSale(saved, session);
+    return saved;
+  }
+
+  async function settlePending(config, collections) {
+    if (!config?.pending) return;
+    const { id, expiresAt } = config.pending;
+    const { beats, orders } = collections;
+    const order = await orders.findOne({ _id: id });
+    if (order?.sessionId) {
+      const session = await stripe.checkout.sessions.retrieve(order.sessionId);
+      if (session.payment_status === "paid") return finish(session, collections);
+      if (session.status !== "expired") return;
+    } else if (order || Date.now() < expiresAt * 1000) return;
+    await beats.updateOne({ _id: config._id, "pending.id": id }, { $unset: { pending: "" } });
+  }
+
+  async function checkout(request, response, collections, store) {
+    if (!stripe || !process.env.STRIPE_BEAT_WEBHOOK_SECRET) fail(503, "Beat checkout is not configured.");
+    const body = await json(request);
+    const { release, artist } = publicBeat(store, body.releaseId);
+    const buyer = text(body.buyer, 120);
+    if (!buyer || body.accepted !== true) fail(400, "Enter your name and accept the license terms.");
+    const { beats, orders } = collections;
+    await settlePending(await beats.findOne({ _id: release.id }), collections);
+    const config = await beats.findOne({ _id: release.id });
+    const offer = offers(config).find((item) => item.key === body.license);
+    if (!offer) fail(409, "This license is unavailable.");
+    if (config.revision !== body.revision) fail(409, "License details have changed. Reopen the license list and review the current offer.");
+    if (offer.key === "exclusive" && config.legacyCheckoutUntil > new Date()) {
+      fail(409, "Exclusive checkout will be available once earlier checkout links have expired.");
+    }
+    const transfer = await payout(artist, offer.cents);
+    const id = crypto.randomUUID();
+    const access = crypto.randomBytes(32).toString("hex");
+    const expiresAt = Math.floor(Date.now() / 1000) + 31 * 60;
+    const lock = await beats.updateOne({ _id: release.id, artistId: artist.id, revision: config.revision, sold: { $ne: true }, pending: { $exists: false } },
+      { $set: { pending: { id, expiresAt } } });
+    if (!lock.modifiedCount) fail(409, "Another checkout is in progress or availability has changed.");
+    const metadata = { checkoutType: "beat_license", orderId: id, releaseId: release.id, artistId: artist.id,
+      stripeTransferDestination: transfer.transfer_data?.destination || "" };
+    const files = Object.fromEntries(offer.kinds.map((key) => [key, config.files[key]]));
+    try {
+      await orders.insertOne({ _id: id, accessHash: hash(access), releaseId: release.id, artistId: artist.id,
+        title: release.title, producer: artist.name || release.artistName || "Independent producer", buyer, offer, files, generalTerms: OVERALL_TERMS });
+    } catch (error) {
+      await beats.updateOne({ _id: release.id, "pending.id": id }, { $unset: { pending: "" } });
+      throw error;
+    }
+    const site = origin(request);
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment", payment_method_types: ["card"], expires_at: expiresAt, metadata,
+      payment_intent_data: { metadata, ...transfer },
+      line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: offer.cents,
+        product_data: { name: `${release.title} - ${offer.name}` } } }],
+      success_url: `${site}/marketplace/beats?purchase=${id}&session_id={CHECKOUT_SESSION_ID}#${access}`,
+      cancel_url: `${site}/marketplace/beats?cancelled=${id}#${access}`,
+    }, { idempotencyKey: id }).catch(async (error) => {
+      if (error.type === "StripeInvalidRequestError") {
+        await beats.updateOne({ _id: release.id, "pending.id": id }, { $unset: { pending: "" } });
+      }
+      throw error;
+    });
+    await orders.updateOne({ _id: id }, { $set: { sessionId: session.id } });
+    sendJson(response, 200, { url: session.url });
+  }
+
+  async function buyerOrder(url, collections) {
+    const id = url.searchParams.get("order");
+    const key = url.searchParams.get("access") || "";
+    if (!/^[a-f0-9-]{36}$/.test(id || "") || !/^[a-f0-9]{64}$/.test(key)) fail(404, "Purchase not found.");
+    const order = await collections.orders.findOne({ _id: id, accessHash: hash(key) });
+    if (!order) fail(404, "Purchase not found.");
+    return order;
+  }
+
+  async function upload(request, response, collection, config, release, kind) {
+    if (!Object.hasOwn(EXTENSIONS, kind)) fail(400, "Unknown file format.");
+    const limit = kind === "preview" ? 10 * 1024 ** 2 : 250 * 1024 ** 2;
+    const size = Number(request.headers["content-length"]);
+    if (!Number.isSafeInteger(size) || size < 4 || size > limit) fail(413, "File size is invalid or exceeds the upload limit.");
+    const id = crypto.randomUUID();
+    await fs.promises.mkdir(privateDir, { recursive: true, mode: 0o700 });
+    const destination = filename(id, kind);
+    try {
+      let bytes = 0;
+      let header = Buffer.alloc(0);
+      await pipeline(request, async function* (source) {
+        for await (const chunk of source) {
+          bytes += chunk.length;
+          if (bytes > limit || bytes > size) fail(413, "File exceeds the upload limit.");
+          if (header.length < 12) header = Buffer.concat([header, chunk.subarray(0, 12 - header.length)]);
+          yield chunk;
+        }
+      }, fs.createWriteStream(destination, { flags: "wx", mode: 0o600 }));
+      const valid = kind === "stems" ? header.subarray(0, 4).equals(Buffer.from([80,75,3,4]))
+        : kind === "wav" ? header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WAVE"
+        : header.toString("ascii", 0, 3) === "ID3" || (header[0] === 255 && (header[1] & 224) === 224);
+      if (!valid || bytes !== size) fail(400, "The file does not match the required format.");
+      const digest = await fileHash(destination);
+      if (kind !== "preview" && config.files?.preview?.digest === digest) fail(400, "Upload a different file for the original audio.");
+      if (uploadDir && ["mp3", "wav"].includes(kind)) {
+        const publicFile = String(release.audioUrl || "").match(/^\/?uploads\/audio\/([\w.-]+)$/)?.[1];
+        if (publicFile && publicFile !== "." && publicFile !== "..") {
+          const legacyDigest = await fileHash(path.join(uploadDir, "audio", publicFile)).catch((error) => {
+            if (error.code !== "ENOENT") throw error;
+            return "";
+          });
+          if (legacyDigest === digest) fail(400, "This file is already public. Upload an original that is separate from the existing public audio.");
+        }
+      }
+      if (kind === "preview" && ["mp3", "wav"].some((key) => config.files?.[key]?.digest === digest)) fail(400, "Upload a separate preview file.");
+      const result = await collection.updateOne({ _id: config._id, revision: config.revision, sold: { $ne: true }, pending: { $exists: false } },
+        { $set: { ["files." + kind]: { id, digest }, revision: crypto.randomUUID() } });
+      if (!result.modifiedCount) fail(409, "Settings changed or a checkout is in progress. Try again.");
+    } catch (error) {
+      await fs.promises.rm(destination, { force: true });
+      throw error;
+    }
+    sendJson(response, 200, { ok: true });
+  }
+
+  async function fileHash(file) {
+    const digest = crypto.createHash("sha256");
+    for await (const chunk of fs.createReadStream(file)) digest.update(chunk);
+    return digest.digest("hex");
+  }
+
+  async function streamFile(response, file, kind, name) {
+    if (!file || !/^[a-f0-9-]{36}$/.test(file.id)) fail(404, "File not found.");
+    const target = filename(file.id, kind);
+    const stat = await fs.promises.stat(target).catch(() => null);
+    if (!stat?.isFile()) fail(404, "File not found.");
+    response.writeHead(200, { "Content-Type": { preview: "audio/mpeg", mp3: "audio/mpeg", wav: "audio/wav", stems: "application/zip" }[kind],
+      "Content-Length": stat.size, "X-Content-Type-Options": "nosniff", "Cache-Control": kind === "preview" ? "no-cache" : "private, no-store",
+      ...(name ? { "Content-Disposition": `attachment; filename="${name}.${EXTENSIONS[kind]}"` } : {}) });
+    await pipeline(fs.createReadStream(target), response);
+  }
+
+  async function route(request, response, url) {
+    const route = url.pathname.slice("/api/beats/".length);
+    const method = request.method;
+    if (method === "POST" && request.headers.origin) {
+      const site = new URL(origin(request));
+      const allowed = [site.origin];
+      if (site.hostname === "musicbusinessarena.com") allowed.push("https://www.musicbusinessarena.com");
+      if (!allowed.includes(request.headers.origin)) fail(403, "Open this page on MBA Music Hub.");
+    }
+    const collections = await storage();
+    const { beats, orders } = collections;
+    if (route === "webhook" && method === "POST") {
+      const secret = process.env.STRIPE_BEAT_WEBHOOK_SECRET;
+      if (!secret || !stripe) fail(503, "Stripe webhook is not configured.");
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of request) {
+        bytes += chunk.length;
+        if (bytes > 1024 * 1024) fail(413, "Webhook is too large.");
+        chunks.push(chunk);
+      }
+      let event;
+      try { event = stripe.webhooks.constructEvent(Buffer.concat(chunks), request.headers["stripe-signature"], secret); }
+      catch { fail(400, "Invalid Stripe signature."); }
+      const session = event.data.object;
+      if (session.metadata?.checkoutType === "beat_license") {
+        if (event.type === "checkout.session.completed" && session.payment_status === "paid") await finish(session, collections);
+        if (event.type === "checkout.session.expired") {
+          await beats.updateOne({ _id: session.metadata.releaseId, "pending.id": session.metadata.orderId },
+            { $unset: { pending: "" } });
+        }
+      }
+      return sendJson(response, 200, { ok: true });
+    }
+    if (["receipt", "file", "cancel"].includes(route)) {
+      if (method !== (route === "cancel" ? "POST" : "GET")) fail(405, "Method unavailable.");
+      const order = await buyerOrder(url, collections);
+      if (route === "cancel") {
+        if (order.sessionId && !order.paidAt) {
+          const session = await stripe.checkout.sessions.retrieve(order.sessionId);
+          if (session.status === "open") await stripe.checkout.sessions.expire(session.id);
+          await settlePending(await beats.findOne({ _id: order.releaseId }), collections);
+        }
+        return sendJson(response, 200, { ok: true });
+      }
+      if (route === "receipt") {
+        const sessionId = url.searchParams.get("session_id");
+        if (!sessionId || (order.sessionId && order.sessionId !== sessionId)) fail(403, "Purchase session does not match.");
+        let paid = order;
+        if (!order.paidAt) {
+          if (!stripe) fail(503, "Payment verification is unavailable.");
+          const session = await stripe.checkout.sessions.retrieve(sessionId);
+          if (session.metadata?.orderId !== order._id) fail(403, "Purchase session does not match.");
+          paid = await finish(session, collections);
+        }
+        return sendJson(response, 200, { title: paid.title, license: paid.offer.name, kinds: paid.offer.kinds });
+      }
+      if (!order.paidAt) fail(403, "Payment is not confirmed.");
+      const kind = url.searchParams.get("kind");
+      if (kind === "pdf") {
+        response.writeHead(200, { "Content-Type": "application/pdf", "Cache-Control": "private, no-store",
+          "Content-Disposition": 'attachment; filename="MBA-beat-license.pdf"' });
+        return licensePdf(order, response);
+      }
+      if (!order.offer.kinds.includes(kind)) fail(404, "This file is unavailable for your license.");
+      return streamFile(response, order.files[kind], kind, (order.title || "beat").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80));
+    }
+
+    const store = await readStore();
+    if (route === "checkout" && method === "POST") return checkout(request, response, collections, store);
+    if (route === "catalog" && method === "GET") {
+      const ids = (store.releases || []).filter((release) => release.status === "approved" && release.releaseType === "Beat / Instrumental").map((release) => release.id);
+      const records = await beats.find({ _id: { $in: ids }, activatedAt: { $exists: true } }).toArray();
+      return sendJson(response, 200, { beats: records.map((config) => ({
+        releaseId: config._id, bpm: config.bpm, key: config.musicalKey, sold: !!config.sold,
+        preview: !!config.files?.preview, offers: offers(config).map((offer) => ({
+          ...offer, waiting: offer.key === "exclusive" && config.legacyCheckoutUntil > new Date(),
+        })), revision: config.revision,
+      })) });
+    }
+    const id = url.searchParams.get("release");
+    if (route === "preview" && method === "GET") {
+      publicBeat(store, id);
+      return streamFile(response, (await beats.findOne({ _id: id }))?.files?.preview, "preview");
+    }
+    if (route !== "settings" && route !== "upload") fail(404, "Beat endpoint not found.");
+    const session = artistSession(request)?.session;
+    if (!session || !store.artistAccounts?.some((account) => account.id === session.accountId && account.emailVerified)) fail(403, "Sign in with a verified artist account.");
+    if (route === "settings" && method === "GET") {
+      const releases = (store.releases || []).filter((release) => release.artistId === session.artistId && release.releaseType === "Beat / Instrumental");
+      const records = await beats.find({ artistId: session.artistId }).toArray();
+      return sendJson(response, 200, { tiers: TIERS, releases: releases.map(({ id, title }) => ({ id, title })),
+        records: records.map((record) => ({ releaseId: record._id, bpm: record.bpm, musicalKey: record.musicalKey,
+          sold: !!record.sold, licenses: record.licenses, files: Object.keys(record.files || {}) })) });
+    }
+    if (method !== "POST") fail(405, "Method unavailable.");
+    const release = findBeat(store, id);
+    if (!release || release.artistId !== session.artistId) fail(404, "Beat not found.");
+    await beats.updateOne({ _id: id }, { $setOnInsert: { artistId: session.artistId, revision: crypto.randomUUID() } }, { upsert: true });
+    let config = await beats.findOne({ _id: id, artistId: session.artistId });
+    if (config?.pending && stripe) {
+      await settlePending(config, collections);
+      config = await beats.findOne({ _id: id, artistId: session.artistId });
+    }
+    if (!config || config.sold || config.pending) fail(409, "This beat is sold or has an active checkout.");
+    if (route === "upload") return upload(request, response, beats, config, release, url.searchParams.get("kind"));
+    const next = settings(await json(request));
+    if (!config.activatedAt && offers({ ...config, ...next }).length) {
+      next.activatedAt = new Date();
+      if (release.audioUrl && !String(release.audioUrl).startsWith("/api/beats/preview?")) {
+        next.legacyCheckoutUntil = new Date(Date.now() + 24 * 3600000);
+      }
+    }
+    const saved = await beats.updateOne({ _id: id, revision: config.revision, pending: { $exists: false }, sold: { $ne: true } },
+      { $set: { ...next, revision: crypto.randomUUID() } });
+    if (!saved.modifiedCount) fail(409, "Settings changed. Reload and try again.");
+    return sendJson(response, 200, { ok: true });
+  }
+
+  const handle = async (request, response, url) => {
+    try { await route(request, response, url); }
+    catch (error) {
+      if (response.headersSent) return response.destroy();
+      if (!error.beatStatus) console.error("Beat licensing error:", error.name);
+      sendJson(response, error.beatStatus || 503, { error: error.beatStatus ? error.message : "Beat licensing is temporarily unavailable." });
+    }
+  };
+  async function activeSettings(id) {
+    const db = await database();
+    return db && db.collection("beatLicenseSettings").findOne({ _id: id, activatedAt: { $exists: true } });
+  }
+
+  return {
+    handle,
+    usesLicenses: async (id) => Boolean(await activeSettings(id)),
+    canPublish: async (id) => {
+      const config = await activeSettings(id);
+      return Boolean(config?.sold || offers(config).length);
+    },
+  };
+}
+
+module.exports = { createBeatLicenses, offers, settings, licensePdf, TIERS, OVERALL_TERMS };

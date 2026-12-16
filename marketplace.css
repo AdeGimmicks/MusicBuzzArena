@@ -84,3 +84,26 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 }
 
 [data-more] { margin-top: 1rem; }
+
+.beat-genre { display: flex; gap: .65rem; align-items: center; margin: 1rem 0; }
+.beat-genre select, .beat-dialog input:not([type="radio"]):not([type="checkbox"]) {
+  padding: .6rem; border: 1px solid var(--market-line); border-radius: .5rem; font: inherit;
+}
+.market-beat-list .market-beat { padding-block: .8rem; border-bottom: 1px solid var(--market-line); }
+.market-beat .beat-price { color: inherit; font-weight: 700; }
+.beat-dialog { width: min(37rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto;
+  color: #151617; background: #f8f6ef; border: 1px solid var(--market-line); border-radius: 1rem; padding: clamp(1rem, 3vw, 1.8rem); }
+.beat-dialog::backdrop { background: #17181cbb; }
+.beat-dialog > button { float: right; }
+.beat-dialog h2 { margin: .4rem 0 .7rem; }
+.beat-dialog form, .beat-dialog fieldset { display: grid; gap: .7rem; }
+.beat-dialog fieldset { border: 0; padding: 0; margin: 0; }
+.beat-dialog legend { margin-bottom: .7rem; }
+.beat-license-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem;
+  padding: .8rem; border: 1px solid var(--market-line); border-radius: .6rem; }
+.beat-license-option:has(:checked) { border-color: #8a6300; background: #fff4cf; }
+.beat-license-option span { display: block; overflow-wrap: anywhere; }
+.beat-license-option span span { color: var(--market-muted); margin-top: .25rem; }
+.beat-dialog input { accent-color: #986900; }
+.beat-dialog input:not([type="radio"]):not([type="checkbox"]) { display: block; width: 100%; margin-top: .3rem; }
+.beat-dialog a { display: flex; margin: .6rem 0; }

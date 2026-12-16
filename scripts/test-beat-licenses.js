@@ -1,0 +1,149 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { Readable, PassThrough } = require("node:stream");
+const { mkdtemp, rm, writeFile } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const path = require("node:path");
+const { createBeatLicenses, offers, settings, TIERS } = require("../beat-licenses");
+
+function collection() {
+  const rows = new Map();
+  const matches = (row, query) => row && Object.entries(query).every(([key, expected]) => {
+    const value = key.split(".").reduce((item, field) => item?.[field], row);
+    if (expected && typeof expected === "object") {
+      if ("$exists" in expected) return (value !== undefined) === expected.$exists;
+      if ("$ne" in expected) return value !== expected.$ne;
+      if ("$in" in expected) return expected.$in.includes(value);
+    }
+    return value === expected;
+  });
+  function update(query, changes) {
+    const row = rows.get(query._id);
+    if (!matches(row, query)) return null;
+    Object.assign(row, changes.$set);
+    for (const key of Object.keys(changes.$unset || {})) delete row[key];
+    return structuredClone(row);
+  }
+  return {
+    rows,
+    findOne: async (query) => structuredClone([...rows.values()].find((row) => matches(row, query))),
+    find: (query) => ({ toArray: async () => structuredClone([...rows.values()].filter((row) => matches(row, query))) }),
+    insertOne: async (row) => rows.set(row._id, structuredClone(row)),
+    updateOne: async (query, changes) => ({ modifiedCount: update(query, changes) ? 1 : 0 }),
+    findOneAndUpdate: async (query, changes) => update(query, changes),
+  };
+}
+
+test("Beat No 1 offers use producer prices and only promise available formats", () => {
+  const config = { files: { preview: {}, mp3: {}, wav: {} }, ...settings({
+    bpm: 100, musicalKey: "A minor",
+    licenses: Object.fromEntries(Object.keys(TIERS).map((key) => [key, { enabled: true }])),
+  }) };
+  assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999, 7999, 29999]);
+  assert.deepEqual(offers(config).find(({ key }) => key === "unlimited").kinds, ["mp3", "wav"]);
+  config.files.stems = {};
+  assert.deepEqual(offers(config).find(({ key }) => key === "unlimited").kinds, ["mp3", "wav", "stems"]);
+  delete config.files.wav;
+  config.licenses.basic.enabled = false;
+  assert.deepEqual(offers(config).map(({ key }) => key), ["exclusive"]);
+  assert.deepEqual(offers({ ...config, sold: true }), []);
+  assert.throws(() => settings({ bpm: 900 }), /BPM/);
+  assert.throws(() => settings({ licenses: { basic: { cents: 1 } } }), /prices/);
+});
+
+test("Beat No 1 checkout uses saved prices, serializes sales, and honors older receipts after exclusive", async () => {
+  const previousSecret = process.env.STRIPE_BEAT_WEBHOOK_SECRET;
+  process.env.STRIPE_BEAT_WEBHOOK_SECRET = "whsec_test_fixture";
+  const privateDir = await mkdtemp(path.join(tmpdir(), "mba-beat-test-"));
+  try {
+    const beats = collection();
+    const orders = collection();
+    const sessionById = new Map();
+    const sales = new Set();
+    const release = { id: "beat-no-1", title: "Beat No 1", releaseType: "Beat / Instrumental", status: "approved", artistId: "producer-a" };
+    const originalId = "12345678-1234-1234-1234-123456789abc";
+    await writeFile(path.join(privateDir, originalId + ".mp3"), "ID3 sample audio");
+    beats.rows.set(release.id, {
+      _id: release.id, artistId: release.artistId, revision: "r1", activatedAt: new Date("2025-01-01"),
+      files: { preview: { id: "preview" }, mp3: { id: originalId }, wav: { id: "wav" } },
+      licenses: { basic: { enabled: true, cents: 1999, terms: "Test basic terms" }, exclusive: { enabled: true, cents: 29999, terms: "Test exclusive terms" } },
+    });
+    const site = "https://musicbusinessarena.com";
+    const service = createBeatLicenses({
+      database: async () => ({ collection: (name) => name === "beatLicenseSettings" ? beats : orders }),
+      readStore: async () => ({ releases: [release], artists: [{ id: release.artistId, name: "CrownBeatz" }],
+        artistAccounts: [{ id: "verified", emailVerified: true }] }),
+      artistSession: (request) => request.headers.owner ? { session: { artistId: release.artistId, accountId: "verified" } } : null,
+      origin: () => site, privateDir, payout: () => ({}),
+      recordSale: async (_, session) => { sales.add(session.id); },
+      sendJson: (response, status, body) => Object.assign(response, { status, body }),
+      stripe: { checkout: { sessions: {
+        create: async (params) => {
+          const id = "test_" + (sessionById.size + 1);
+          sessionById.set(id, { id, metadata: params.metadata, amount_total: params.line_items[0].price_data.unit_amount,
+            currency: "usd", status: "open", payment_status: "unpaid", success: new URL(params.success_url) });
+          return { id, url: "https://checkout.stripe.com/" + id };
+        },
+        retrieve: async (id) => ({...sessionById.get(id)}),
+      } } },
+    });
+    const call = async (route, body, headers = {}) => {
+      const req = Readable.from(body ? [JSON.stringify(body)] : []);
+      Object.assign(req, { headers, method: body ? "POST" : "GET" });
+      const res = {};
+      await service.handle(req, res, new URL("/api/beats/" + route, site));
+      return res;
+    };
+    const saved = await call("settings?release=" + release.id, { bpm: 92, musicalKey: "A minor", licenses: {
+      basic: { enabled: true, cents: 2400, terms: "Producer-supplied terms" },
+      exclusive: { enabled: true, cents: 29999, terms: "Test exclusive terms" },
+    } }, { owner: true });
+    assert.equal(saved.status, 200);
+    const catalog = (await call("catalog")).body.beats[0];
+    assert.equal(catalog.bpm, 92);
+    assert.equal(catalog.key, "A minor");
+    assert.equal(catalog.offers[0].cents, 2400);
+    assert.equal(catalog.offers[0].terms, "Producer-supplied terms");
+    const checkout = (license) => call("checkout", { releaseId: release.id, revision: catalog.revision, license, buyer: "Fixture Buyer", accepted: true, cents: 1 });
+    const receipt = (id, access) => {
+      const session = sessionById.get(id);
+      return call("receipt?" + new URLSearchParams({ order: session.metadata.orderId, access: access || session.success.hash.slice(1), session_id: id }));
+    };
+    const complete = (session) => Object.assign(session, { status: "complete", payment_status: "paid", customer_details: { email: "buyer@example.com" } });
+    assert.equal((await call("settings")).status, 403);
+    assert.equal((await checkout("basic")).status, 200);
+    assert.equal(sessionById.get("test_1").amount_total, 2400);
+    assert.equal((await checkout("exclusive")).status, 409);
+    assert.equal((await receipt("test_1")).status, 403);
+    assert.equal((await receipt("test_1", "f".repeat(64))).status, 404);
+    complete(sessionById.get("test_1"));
+    assert.deepEqual((await receipt("test_1")).body.kinds, ["mp3"]);
+    const attempts = await Promise.all([checkout("exclusive"), checkout("exclusive")]);
+    assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
+    complete(sessionById.get("test_2"));
+    assert.equal((await receipt("test_2")).status, 200);
+    assert.equal((await checkout("basic")).status, 409);
+    assert.deepEqual((await receipt("test_1")).body.kinds, ["mp3"]);
+    const first = sessionById.get("test_1");
+    async function download(kind) {
+      const request = Object.assign(Readable.from([]), { headers: {}, method: "GET" });
+      const output = new PassThrough();
+      output.writeHead = (status) => { output.status = status; output.headersSent = true; };
+      const bytes = [];
+      output.on("data", (chunk) => bytes.push(chunk));
+      const finished = new Promise((resolve) => output.on("end", resolve));
+      const query = new URLSearchParams({ order: first.metadata.orderId, access: first.success.hash.slice(1), kind });
+      await service.handle(request, output, new URL("/api/beats/file?" + query, site));
+      await finished;
+      assert.equal(output.status, 200);
+      return Buffer.concat(bytes);
+    }
+    assert.equal((await download("mp3")).toString(), "ID3 sample audio");
+    assert.equal((await download("pdf")).subarray(0, 5).toString(), "%PDF-");
+    assert.equal(sales.size, 2);
+  } finally {
+    await rm(privateDir, { recursive: true, force: true });
+    if (previousSecret === undefined) delete process.env.STRIPE_BEAT_WEBHOOK_SECRET;
+    else process.env.STRIPE_BEAT_WEBHOOK_SECRET = previousSecret;
+  }
+});

@@ -1,5 +1,7 @@
 (() => {
   const category = document.body.dataset.musicHubCategory || "discover";
+  let beatCatalog = null;
+  let genre = new URLSearchParams(location.search).get("genre") || "";
   const sections = [...document.querySelectorAll("[data-section]")];
   const results = document.getElementById("market-results");
   const search = document.getElementById("market-search");
@@ -100,16 +102,31 @@
     const details = element("div");
     const title = element("h3");
     title.append(link(release.title, target));
-    const tempo = Number(release.bpm);
-    details.append(title, element("p", [release.genre, tempo > 0 ? tempo + " BPM" : "", artist.name].filter(Boolean).join(" · ")));
+    const config = beatCatalog?.get(release.id);
+    const tempo = Number(config?.bpm || release.bpm);
+    details.append(title, element("p", [release.genre, tempo > 0 ? tempo + " BPM" : "", config?.key, artist.name].filter(Boolean).join(" · ")));
     const actions = element("div", "", "market-beat-actions");
-    if (release.audioUrl) {
+    if (config?.preview) {
+      const preview = element("button", "Preview", "market-button outline");
+      preview.type = "button";
+      preview.onclick = () => window.MBABeatStore.preview(release, preview);
+      actions.append(preview);
+    } else if (release.audioUrl && !config) {
       const preview = link("", target + "#previewButton", "market-preview");
       preview.setAttribute("aria-label", "Open preview for " + release.title);
       preview.append(icon("play"));
       actions.append(preview);
     }
-    actions.append(link("Buy Beat", target, "market-button primary"));
+    if (config?.sold) actions.append(element("span", "Exclusive sold"));
+    else if (config?.offers.length) {
+      const prices = config.offers.filter((offer) => !offer.waiting).map((offer) => offer.cents);
+      if (prices.length) details.append(element("p", "From " + window.MBABeatStore.currency(Math.min(...prices)), "beat-price"));
+      const buy = element("button", "Buy Beat", "market-button primary");
+      buy.type = "button";
+      buy.onclick = () => window.MBABeatStore.open(release, artist, config);
+      actions.append(buy);
+    } else if (config) actions.append(element("span", "No licenses available"));
+    else actions.append(link("View Beat", target, "market-button outline"));
     row.append(artwork(release.cover || artist.photo, "beat", ["#72501d", "#483568", "#2b564b"][index % 3],
       profileUrl(artist), `View ${artist.name || "producer"} profile`), details, actions);
     return row;
@@ -173,6 +190,7 @@
   function categoryHref(category, query) {
     const params = new URLSearchParams();
     if (query) params.set("q", query);
+    if (category === "beats" && genre) params.set("genre", genre);
     const pathname = category === "discover" ? "/" : "/marketplace/" + category;
     return pathname + (params.size ? "?" + params : "");
   }
@@ -187,7 +205,8 @@
       section.hidden = category !== "discover" && category !== key;
       if (section.hidden) continue;
       const items = listings[key].filter((item) => {
-        const text = item.keywords.join(" ").toLowerCase();
+        if (category === "beats" && genre && item.release.genre !== genre) return false;
+        const text = [...item.keywords, beatCatalog?.get(item.release?.id)?.key].join(" ").toLowerCase();
         return terms.every((term) => text.includes(term));
       });
       const preview = category === "discover" && !query;
@@ -248,16 +267,49 @@
   });
   window.addEventListener("popstate", () => {
     state = readQuery();
+    genre = new URLSearchParams(location.search).get("genre") || "";
+    if (genreSelect) genreSelect.value = genre;
     search.value = state.query;
     visibleCount = 24;
     render();
   });
 
+  let genreSelect;
+  function setupGenreFilter() {
+    const label = element("label", "Genre", "beat-genre");
+    genreSelect = element("select");
+    genreSelect.append(new Option("All Genres", ""));
+    const genres = [...new Set(listings.beats.map(({ release }) => release.genre).filter(Boolean))].sort();
+    for (const name of genres) genreSelect.append(new Option(name, name));
+    if (!genres.includes(genre)) genre = "";
+    genreSelect.value = genre;
+    genreSelect.onchange = () => {
+      genre = genreSelect.value;
+      navigate(category, search.value, false);
+    };
+    label.append(genreSelect);
+    document.querySelector(".market-search").after(label);
+  }
+
   async function init() {
     try {
       const embedded = window.MBA.readInitialCatalog();
       listings = publicListings(embedded || await window.MBA.loadStore());
+      if (category === "beats") setupGenreFilter();
       render();
+      if ((category === "beats" || category === "discover") && listings.beats.length) {
+        window.MBABeatStore.load().then((data) => {
+          beatCatalog = data;
+          const direct = category === "beats" && new URLSearchParams(location.search).get("beat");
+          const listing = direct && listings.beats.find(({ release }) => release.id === direct);
+          if (listing) {
+            state.query = search.value = listing.release.title;
+            const config = data.get(direct);
+            if (config?.offers.length) window.MBABeatStore.open(listing.release, listing.artist, config);
+          }
+          render();
+        }).catch(() => {});
+      }
       if (location.hash === "#market-results") results.scrollIntoView({ block: "start" });
       void window.MBA.trackVisitorEvent({ eventType: "page_view", activity: "Viewed MBA Music Hub", pageType: "marketplace" });
     } catch {
