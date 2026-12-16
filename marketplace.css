@@ -121,7 +121,8 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 }
 
 .market-license-panel form,
-.market-license-panel fieldset {
+.market-license-panel .beat-license-options,
+.market-license-panel .beat-license-checkout {
   display: grid;
   gap: .55rem;
 }
@@ -181,3 +182,37 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 
 .market-beat-toggle { cursor: pointer; }
 .market-beat-toggle .market-license-panel { cursor: auto; }
+
+@media (min-width: 960px) {
+  .market-license-panel {
+    width: 100%;
+    max-width: 84rem;
+    justify-self: start;
+    padding: .8rem 1rem;
+  }
+
+  .market-license-panel form {
+    grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+    align-items: start;
+    gap: 1rem;
+  }
+
+  .market-license-panel .beat-license-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .market-license-panel .beat-license-checkout {
+    min-width: 0;
+    padding-left: 1rem;
+    border-left: 1px solid var(--market-line);
+  }
+
+  .market-license-panel .beat-license-option {
+    align-content: start;
+  }
+
+  .market-license-panel .beat-license-collapse {
+    margin-top: -.2rem;
+    margin-bottom: .25rem;
+  }
+}

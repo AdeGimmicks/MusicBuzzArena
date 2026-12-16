@@ -49,14 +49,18 @@
     const form = node("form", "", container);
     const list = node("fieldset", "", form);
     node("legend", "Select your license", list);
+    const options = node("div", "", list);
+    options.className = "beat-license-options";
+    const checkout = node("div", "", form);
+    checkout.className = "beat-license-checkout";
     let current;
-    const price = node("strong", "", form);
-    const terms = node("details", "", form);
+    const price = node("strong", "", checkout);
+    const terms = node("details", "", checkout);
     node("summary", "Full license terms", terms);
     const fullTerms = node("p", "", terms);
     for (const offer of config.licenseOptions || config.offers) {
       const selectable = !offer.waiting && !offer.unavailable;
-      const card = node("label", "", list);
+      const card = node("label", "", options);
       card.className = "beat-license-option";
       const input = node("input", "", card);
       Object.assign(input, { type: "radio", name: "license", value: offer.key, required: true, disabled: !selectable });
@@ -79,18 +83,18 @@
       };
       if (!current && selectable) { input.checked = true; input.onchange(); }
     }
-    const name = node("label", "Name on license", form);
+    const name = node("label", "Name on license", checkout);
     const buyer = node("input", "", name);
     Object.assign(buyer, { required: true, maxLength: 120, autocomplete: "name" });
-    const consent = node("label", "", form);
+    const consent = node("label", "", checkout);
     consent.className = "beat-accept";
     const accepted = node("input", "", consent);
     Object.assign(accepted, { type: "checkbox", required: true });
     consent.append(" I accept the selected license terms.");
     node("p", "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.", terms);
-    const message = node("p", "", form);
+    const message = node("p", "", checkout);
     message.setAttribute("role", "status");
-    const submit = node("button", "Proceed to Checkout", form);
+    const submit = node("button", "Proceed to Checkout", checkout);
     submit.className = buttonClass;
     submit.disabled = !current;
     form.onsubmit = async (event) => {

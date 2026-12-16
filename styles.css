@@ -7306,7 +7306,8 @@ select:focus {
 }
 
 .beat-license-panel form,
-.beat-license-panel fieldset {
+.beat-license-panel .beat-license-options,
+.beat-license-panel .beat-license-checkout {
   display: grid;
   gap: .45rem;
 }
