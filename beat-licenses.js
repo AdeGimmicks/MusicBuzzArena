@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pipeline } = require("node:stream/promises");
+const { makeBeatPreview } = require("./beat-preview");
 
 const TIERS = {
   basic: { name: "Basic License", cents: 1999, required: ["mp3"], terms: "Non-exclusive use in one original song, up to 50,000 streams." },
@@ -20,9 +21,13 @@ function text(value, length) {
   return typeof value === "string" ? value.trim().slice(0, length) : "";
 }
 
+function hasPreview(files) {
+  return Boolean(files?.preview || files?.mp3);
+}
+
 function offers(config) {
   const files = config?.files || {};
-  if (config?.sold || !files.preview) return [];
+  if (config?.sold || !hasPreview(files)) return [];
   return Object.entries(TIERS).flatMap(([key, tier]) => {
     const setting = config.licenses?.[key];
     if (!setting?.enabled || !tier.required.every((kind) => files[kind])) return [];
@@ -237,6 +242,9 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
         : kind === "wav" ? header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WAVE"
         : header.toString("ascii", 0, 3) === "ID3" || (header[0] === 255 && (header[1] & 224) === 224);
       if (!valid || bytes !== size) fail(400, "The file does not match the required format.");
+      if (kind === "mp3" && !await makeBeatPreview(destination)) {
+        fail(400, "The original MP3 could not be read. Export it again as an MP3 and retry.");
+      }
       const digest = await fileHash(destination);
       if (kind !== "preview" && config.files?.preview?.digest === digest) fail(400, "Upload a different file for the original audio.");
       if (uploadDir && ["mp3", "wav"].includes(kind)) {
@@ -264,6 +272,14 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     const digest = crypto.createHash("sha256");
     for await (const chunk of fs.createReadStream(file)) digest.update(chunk);
     return digest.digest("hex");
+  }
+
+  async function originalPreview(files) {
+    if (!/^[a-f0-9-]{36}$/.test(files?.mp3?.id || "")) return null;
+    return makeBeatPreview(filename(files.mp3.id, "mp3")).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
   }
 
   async function streamFile(response, file, kind, name) {
@@ -352,7 +368,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
       const records = await beats.find({ _id: { $in: ids }, activatedAt: { $exists: true } }).toArray();
       return sendJson(response, 200, { beats: records.map((config) => ({
         releaseId: config._id, bpm: config.bpm, key: config.musicalKey, sold: !!config.sold,
-        preview: !!config.files?.preview, licenseOptions: config.sold ? [] : licenseOptions(config),
+        preview: hasPreview(config.files), licenseOptions: config.sold ? [] : licenseOptions(config),
         offers: offers(config).map((offer) => ({
           ...offer, waiting: offer.key === "exclusive" && config.legacyCheckoutUntil > new Date(),
         })), revision: config.revision,
@@ -361,7 +377,13 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     const id = url.searchParams.get("release");
     if (route === "preview" && method === "GET") {
       publicBeat(store, id);
-      return streamFile(response, (await beats.findOne({ _id: id }))?.files?.preview, "preview");
+      const files = (await activeSettings(id))?.files;
+      if (files?.preview) return streamFile(response, files.preview, "preview");
+      const clip = await originalPreview(files);
+      if (!clip) fail(404, "Preview not found.");
+      response.writeHead(200, { "Content-Type": "audio/mpeg", "Content-Length": clip.length,
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" });
+      return response.end(clip);
     }
     if (route !== "settings" && route !== "upload") fail(404, "Beat endpoint not found.");
     const session = artistSession(request)?.session;
@@ -386,6 +408,9 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     if (route === "upload") return upload(request, response, beats, config, release, url.searchParams.get("kind"));
     const next = settings(await json(request));
     if (!config.activatedAt && offers({ ...config, ...next }).length) {
+      if (!config.files.preview && !await originalPreview(config.files)) {
+        fail(400, "The original MP3 could not be used for a preview. Re-upload it or add a custom MP3 preview.");
+      }
       next.activatedAt = new Date();
       if (release.audioUrl && !String(release.audioUrl).startsWith("/api/beats/preview?")) {
         next.legacyCheckoutUntil = new Date(Date.now() + 24 * 3600000);

@@ -11,6 +11,7 @@
   let uploadContext = null;
   let loading;
   let busy = false;
+  const uploaders = new WeakMap();
   const releasePicker = document.getElementById("producerLicenseRelease");
   const formatNames = { mp3: "MP3", wav: "WAV", stems: "Stems" };
 
@@ -97,14 +98,14 @@
       group.disabled = !!record?.sold;
       fields.append(group);
     }
-    updateAvailability();
     for (const [kind, label, accept] of [
-      ["preview", "Separate preview clip (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
+      ["preview", "Custom preview (optional MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
       ["wav", "Original WAV", ".wav"], ["stems", "Optional stems (ZIP)", ".zip"],
     ]) {
       const box = document.createElement("div");
       const caption = record?.files.includes(kind) ? label + " · uploaded" : label;
       const input = field(box, caption, "file", { accept, disabled: !!record?.sold });
+      input.dataset.beatFile = kind;
       const button = document.createElement("button");
       button.textContent = kind === "stems"
         ? record?.files.includes(kind) ? "Replace stems ZIP" : "Upload stems ZIP"
@@ -112,7 +113,8 @@
       button.type = "button";
       button.className = "secondary-button";
       button.disabled = !!record?.sold;
-      button.onclick = async () => {
+      input.addEventListener("change", updateAvailability);
+      const upload = async () => {
         const file = input.files[0];
         if (!file) { status.textContent = "Choose a file first."; return; }
         button.disabled = true;
@@ -131,26 +133,35 @@
           });
         } catch (error) {
           status.textContent = error.message;
+          throw error;
         } finally {
           button.disabled = false;
         }
       };
+      uploaders.set(input, upload);
+      button.onclick = () => void upload().catch(() => {});
       box.append(button);
       files.append(box);
     }
+    updateAvailability();
+  }
+
+  function selectedFiles() {
+    return [...files.querySelectorAll("[data-beat-file]")].filter((input) => input.files.length);
   }
 
   function updateAvailability() {
-    const uploaded = selectedRecord()?.files || [];
+    const uploaded = [...(selectedRecord()?.files || []), ...selectedFiles().map((input) => input.dataset.beatFile)];
     for (const [key, tier] of Object.entries(data.tiers)) {
       const note = fields.querySelector(`[data-license-availability="${key}"]`);
-      const missing = ["preview", ...tier.required].filter((kind) => !uploaded.includes(kind));
+      const missing = tier.required.filter((kind) => !uploaded.includes(kind));
+      if (key === "exclusive" && !uploaded.includes("mp3") && !uploaded.includes("preview")) missing.push("preview");
       if (key === "exclusive" && !uploaded.includes("mp3") && !uploaded.includes("wav")) {
         missing.push("original MP3 or WAV");
       }
       const enabled = form.elements[key + "-enabled"].checked;
       note.textContent = enabled && missing.length
-        ? "Needed before this tier can be sold: " + missing.map((kind) => kind === "preview" ? "MP3 preview" : formatNames[kind] || kind).join(", ")
+        ? "Needed before this tier can be sold: " + missing.map((kind) => kind === "preview" ? "original MP3 or custom preview" : formatNames[kind] || kind).join(", ")
         : "";
     }
   }
@@ -232,12 +243,15 @@
       const record = selectedRecord();
       if (record?.sold) return;
       if (!form.reportValidity()) throw new Error("Complete the beat license prices and terms.");
-      const uploaded = record?.files || [];
+      const pendingFiles = selectedFiles();
+      const uploaded = [...(record?.files || []), ...pendingFiles.map((input) => input.dataset.beatFile)];
       const usable = Object.entries(data.tiers).some(([key, tier]) =>
         form.elements[key + "-enabled"].checked && tier.required.every((kind) => uploaded.includes(kind)));
-      if (!usable || !uploaded.includes("preview") || !["mp3", "wav"].some((kind) => uploaded.includes(kind))) {
-        throw new Error("Upload a separate MP3 preview and the files required for at least one enabled license.");
+      if (!uploaded.includes("mp3") && !(uploaded.includes("wav") && uploaded.includes("preview"))) {
+        throw new Error("Add an original MP3, or add an original WAV and a custom MP3 preview.");
       }
+      if (!usable) throw new Error("Enable at least one license that matches the files you added.");
+      for (const input of pendingFiles) await uploaders.get(input)();
       await save();
     },
   };

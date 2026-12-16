@@ -84,10 +84,13 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     const sales = new Set();
     const release = { id: "beat-no-1", title: "Beat No 1", releaseType: "Beat / Instrumental", status: "approved", artistId: "producer-a" };
     const originalId = "12345678-1234-1234-1234-123456789abc";
-    await writeFile(path.join(privateDir, originalId + ".mp3"), "ID3 sample audio");
+    const frame = Buffer.alloc(417);
+    frame.writeUInt32BE(0xfffb9000);
+    const original = Buffer.concat(Array(1600).fill(frame));
+    await writeFile(path.join(privateDir, originalId + ".mp3"), original);
     beats.rows.set(release.id, {
-      _id: release.id, artistId: release.artistId, revision: "r1", activatedAt: new Date("2025-01-01"),
-      files: { preview: { id: "preview" }, mp3: { id: originalId }, wav: { id: "wav" } },
+      _id: release.id, artistId: release.artistId, revision: "r1",
+      files: { mp3: { id: originalId }, wav: { id: "wav" } },
       licenses: { basic: { enabled: true, cents: 1999, terms: "Test basic terms" }, exclusive: { enabled: true, cents: 29999, terms: "Test exclusive terms" } },
     });
     const site = "https://musicbusinessarena.com";
@@ -114,7 +117,10 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
       const req = Readable.from(body ? [raw ? body : JSON.stringify(body)] : []);
       Object.assign(req, { headers: raw ? { ...headers, "content-length": body.length } : headers,
         method: body ? "POST" : "GET" });
-      const res = {};
+      const res = {
+        writeHead(status, headers) { Object.assign(this, { status, headers }); },
+        end(body) { this.body = body; },
+      };
       await service.handle(req, res, new URL("/api/beats/" + route, site));
       return res;
     };
@@ -132,6 +138,12 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
       exclusive: { enabled: true, cents: 33000, terms: "Test exclusive terms" },
     } }, { owner: true });
     assert.equal(saved.status, 200);
+    assert.equal(await service.canPublish(release.id), true);
+    const preview = await call("preview?release=" + release.id);
+    assert.equal(preview.status, 200);
+    assert.equal(preview.headers["Content-Type"], "audio/mpeg");
+    const framesInThirtySeconds = Math.floor(44100 * 30 / 1152);
+    assert.deepEqual(preview.body, original.subarray(0, framesInThirtySeconds * frame.length));
     const beatConfig = beats.rows.get(release.id);
     const wav = beatConfig.files.wav;
     delete beatConfig.files.wav;
@@ -186,7 +198,7 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
       assert.equal(output.status, 200);
       return Buffer.concat(bytes);
     }
-    assert.equal((await download("mp3")).toString(), "ID3 sample audio");
+    assert.deepEqual(await download("mp3"), original);
     assert.equal((await download("pdf")).subarray(0, 5).toString(), "%PDF-");
     assert.deepEqual(await download("stems", sessionById.get("test_2")), stemsZip);
     assert.equal(sales.size, 2);
