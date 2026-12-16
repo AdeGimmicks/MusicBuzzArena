@@ -749,4 +749,61 @@
     }
     void window.MBA.trackVisitorEvent({
       eventType: "page_view",
-      activity: "Viewed download page
+      activity: "Viewed download page",
+      pageType: "download_page",
+      artistId: artist.id,
+      artistName: artist.name,
+      releaseId: release.id,
+      releaseTitle: release.title,
+    });
+  }
+
+  async function updateSupportStatus(artist, release) {
+    const status = document.getElementById("supportStatus");
+    if (!status || supportState !== "success" || !supportSessionId) return;
+    try {
+      const payment = await loadSupportState();
+      const name = artist.name || release.artistName || "Independent Artist";
+      status.textContent = `Thank you for supporting ${name} with ${money(payment.amount, payment.currency)}.`;
+      status.className = "download-support-status is-success";
+    } catch (error) {
+      status.textContent = error.message || "Unable to verify this support payment.";
+      status.className = "download-support-status is-error";
+    }
+  }
+
+  async function init() {
+    try {
+      const embedded = document.getElementById("downloadReleaseData");
+      const store = embedded ? null : await window.MBA.loadStore({ force: true });
+      const data = embedded ? JSON.parse(embedded.textContent) : null;
+      const release = data ? data.release : selectedRelease(store);
+      if (!release) {
+        renderEmpty();
+        return;
+      }
+      const artist = data ? data.artist : selectedArtist(store, release);
+      if (artist.id) window.MBAPublicContext?.applyPublicArtistNavigation(artist);
+
+      if (checkoutState === "success" && checkoutSessionId) {
+        recordDownloadVisit(artist, release);
+        const downloadState = await loadDownloadState(release.id);
+        renderPage(release, artist, downloadState);
+      } else {
+        renderPage(release, artist);
+        recordDownloadVisit(artist, release);
+      }
+      void updateSupportStatus(artist, release);
+    } catch (error) {
+      page.innerHTML = `
+        <div class="download-empty">
+          <p class="download-eyebrow">Download</p>
+          <h1>Unable to load this release</h1>
+          <p>${escapeHtml(error.message || "Please try again.")}</p>
+        </div>
+      `;
+    }
+  }
+
+  init();
+})();

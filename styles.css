@@ -7289,3 +7289,71 @@ select:focus {
 .legal-container h2 {
     margin-top: 50px;
 }
+
+.beat-license-panel {
+  margin-top: 1rem;
+  padding: clamp(.8rem, 2vw, 1.2rem);
+  border: 1px solid #ddd9ce;
+  border-radius: .75rem;
+}
+
+.beat-license-panel form,
+.beat-license-panel fieldset {
+  display: grid;
+  gap: .8rem;
+}
+
+.beat-license-panel fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.beat-license-panel legend {
+  margin-bottom: .7rem;
+  font-weight: 700;
+}
+
+.beat-license-panel .beat-license-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .6rem;
+  padding: .65rem;
+  border: 1px solid #ddd9ce;
+  border-radius: .5rem;
+}
+
+.beat-license-panel .beat-license-option:has(:checked) {
+  border-color: #997400;
+  background: #fff4cf;
+}
+
+.beat-license-panel .beat-license-option span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.beat-license-panel input {
+  accent-color: #997400;
+}
+
+.beat-license-panel input[autocomplete="name"] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: .3rem;
+  padding: .6rem;
+  border: 1px solid #ddd9ce;
+  border-radius: .5rem;
+  font: inherit;
+}
+
+.beat-license-panel p {
+  margin: 0;
+}
+
+.beat-license-panel [role="status"]:empty {
+  display: none;
+}
