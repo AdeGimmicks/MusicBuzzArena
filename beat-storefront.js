@@ -35,10 +35,8 @@
     return dialog;
   }
 
-  function open(release, artist, config) {
-    const dialog = modal(release.title);
-    node("p", "Produced by " + artist.name, dialog);
-    const form = node("form", "", dialog);
+  function renderLicenseForm(container, release, config, buttonClass) {
+    const form = node("form", "", container);
     const list = node("fieldset", "", form);
     node("legend", "Select your license", list);
     let current;
@@ -69,7 +67,7 @@
     const message = node("p", "", form);
     message.setAttribute("role", "status");
     const submit = node("button", "Proceed to Checkout", form);
-    submit.className = "market-button primary";
+    submit.className = buttonClass;
     submit.disabled = !current;
     form.onsubmit = async (event) => {
       event.preventDefault();
@@ -85,6 +83,12 @@
         submit.disabled = false;
       }
     };
+  }
+
+  function open(release, artist, config) {
+    const dialog = modal(release.title);
+    node("p", "Produced by " + artist.name, dialog);
+    renderLicenseForm(dialog, release, config, "market-button primary");
     dialog.showModal();
   }
 
@@ -119,10 +123,15 @@
 
   window.MBABeatStore = {
     load() {
-      catalog ??= request("catalog").then((data) => new Map(data.beats.map((beat) => [beat.releaseId, beat])));
+      catalog ??= request("catalog")
+        .then((data) => new Map(data.beats.map((beat) => [beat.releaseId, beat])))
+        .catch((error) => {
+          catalog = undefined;
+          throw error;
+        });
       return catalog;
     },
-    currency, open,
+    currency, open, renderLicenseForm,
     preview(release, button) {
       if (player?.button === button && !player.audio.paused) { player.audio.pause(); return; }
       player?.audio.pause();

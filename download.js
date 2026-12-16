@@ -178,7 +178,7 @@
 
   function renderDownloadAction(release, isSuccess, downloadState, price) {
     if (!isSuccess && release.licensedBeat) {
-      return `<a class="pay-now-button" href="/marketplace/beats?beat=${encodeURIComponent(release.id)}">Choose Beat License</a>`;
+      return `<button class="pay-now-button" id="chooseBeatLicense" type="button" aria-expanded="false" aria-controls="beatLicensePanel">Choose Beat License</button>`;
     }
     if (!isSuccess) {
       return `<button class="pay-now-button" id="payNowButton" type="button"><span class="download-button-icon" aria-hidden="true">&#8595;</span> Buy &amp; Download — ${escapeHtml(price)}</button>`;
@@ -258,19 +258,22 @@
                 <h1>${escapeHtml(release.title || "Untitled Song")}</h1>
                 <p class="download-subtitle">${escapeHtml(artistName)} · ${escapeHtml(releaseDateLabel(release))}</p>
               </div>
-              <p class="download-price">${price}</p>
+              <p class="download-price" id="downloadPrice">${release.licensedBeat ? "" : price}</p>
             </div>
             ${renderPreview(release)}
             <div class="download-notice">
               <span aria-hidden="true">i</span>
-              <p>This preview stops after 30 seconds. Buy and download the song to hear it in full, or listen on a streaming platform below.</p>
+              <p>${release.licensedBeat
+                ? "Choose a license to download the full beat in the included formats."
+                : "This preview stops after 30 seconds. Buy and download the song to hear it in full, or listen on a streaming platform below."}</p>
             </div>
             <div class="download-actions">
               ${renderDownloadAction(release, isSuccess, downloadState, price)}
               <button class="download-secondary-link" id="supportScrollButton" type="button"><span aria-hidden="true">&#9829;</span> Support ${escapeHtml(artistName)}</button>
             </div>
+            ${release.licensedBeat && !isSuccess ? '<section class="beat-license-panel" id="beatLicensePanel" aria-label="Beat licenses" hidden></section>' : ""}
             <p class="download-status ${isSuccess ? "is-success" : isCancelled ? "is-error" : ""}" id="downloadStatus">
-              ${downloadStatusText(isSuccess, isCancelled, downloadState)}
+              ${release.licensedBeat && !isSuccess ? "" : downloadStatusText(isSuccess, isCancelled, downloadState)}
             </p>
           </div>
         </article>
@@ -309,11 +312,55 @@
     `;
 
     setupPreview(release);
+    setupBeatLicenses(release);
     setupCheckout(release);
     setupPaidDownload(release);
     setupSupport(release);
     setupSupportScroll();
     setupStreamingTracking(release, artist);
+  }
+
+  function setupBeatLicenses(release) {
+    const button = page.querySelector("#chooseBeatLicense");
+    if (!button) return;
+    const panel = page.querySelector("#beatLicensePanel");
+    const price = page.querySelector("#downloadPrice");
+    const store = window.MBABeatStore;
+    let rendered = false;
+
+    const loadOptions = () => store.load().then((catalog) => catalog.get(release.id));
+    void loadOptions().then((config) => {
+      const available = config?.offers.filter((offer) => !offer.waiting) || [];
+      if (available.length) {
+        price.textContent = "From " + store.currency(Math.min(...available.map((offer) => offer.cents)));
+      }
+    }).catch(() => {});
+
+    button.addEventListener("click", async () => {
+      panel.hidden = !panel.hidden;
+      button.setAttribute("aria-expanded", String(!panel.hidden));
+      if (panel.hidden || rendered) return;
+
+      const status = document.createElement("p");
+      status.setAttribute("role", "status");
+      status.textContent = "Getting license options…";
+      panel.replaceChildren(status);
+
+      try {
+        const config = await loadOptions();
+        if (panel.firstChild !== status) return;
+        if (!config?.offers.length) {
+          status.textContent = config?.sold ? "The exclusive license has been sold." : "No licenses are currently available.";
+          return;
+        }
+
+        panel.replaceChildren();
+        store.renderLicenseForm(panel, release, config, "pay-now-button");
+        rendered = true;
+      } catch {
+        status.textContent = "License options could not be loaded. Close and reopen to try again.";
+      }
+    });
   }
 
   /* ===================================================
@@ -702,61 +749,4 @@
     }
     void window.MBA.trackVisitorEvent({
       eventType: "page_view",
-      activity: "Viewed download page",
-      pageType: "download_page",
-      artistId: artist.id,
-      artistName: artist.name,
-      releaseId: release.id,
-      releaseTitle: release.title,
-    });
-  }
-
-  async function updateSupportStatus(artist, release) {
-    const status = document.getElementById("supportStatus");
-    if (!status || supportState !== "success" || !supportSessionId) return;
-    try {
-      const payment = await loadSupportState();
-      const name = artist.name || release.artistName || "Independent Artist";
-      status.textContent = `Thank you for supporting ${name} with ${money(payment.amount, payment.currency)}.`;
-      status.className = "download-support-status is-success";
-    } catch (error) {
-      status.textContent = error.message || "Unable to verify this support payment.";
-      status.className = "download-support-status is-error";
-    }
-  }
-
-  async function init() {
-    try {
-      const embedded = document.getElementById("downloadReleaseData");
-      const store = embedded ? null : await window.MBA.loadStore({ force: true });
-      const data = embedded ? JSON.parse(embedded.textContent) : null;
-      const release = data ? data.release : selectedRelease(store);
-      if (!release) {
-        renderEmpty();
-        return;
-      }
-      const artist = data ? data.artist : selectedArtist(store, release);
-      if (artist.id) window.MBAPublicContext?.applyPublicArtistNavigation(artist);
-
-      if (checkoutState === "success" && checkoutSessionId) {
-        recordDownloadVisit(artist, release);
-        const downloadState = await loadDownloadState(release.id);
-        renderPage(release, artist, downloadState);
-      } else {
-        renderPage(release, artist);
-        recordDownloadVisit(artist, release);
-      }
-      void updateSupportStatus(artist, release);
-    } catch (error) {
-      page.innerHTML = `
-        <div class="download-empty">
-          <p class="download-eyebrow">Download</p>
-          <h1>Unable to load this release</h1>
-          <p>${escapeHtml(error.message || "Please try again.")}</p>
-        </div>
-      `;
-    }
-  }
-
-  init();
-})();
+      activity: "Viewed download page
