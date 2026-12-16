@@ -349,7 +349,7 @@
       try {
         const config = await loadOptions();
         if (panel.firstChild !== status) return;
-        if (!config?.offers.length) {
+        if (!(config?.licenseOptions || config?.offers)?.length) {
           status.textContent = config?.sold ? "The exclusive license has been sold." : "No licenses are currently available.";
           return;
         }

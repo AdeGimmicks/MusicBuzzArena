@@ -33,6 +33,25 @@ function offers(config) {
   });
 }
 
+function licenseOptions(config) {
+  const available = new Map(offers(config).map((offer) => [offer.key, offer]));
+  return Object.entries(TIERS).map(([key, tier]) => {
+    const offer = available.get(key);
+    if (offer) return { ...offer, waiting: key === "exclusive" && config.legacyCheckoutUntil > new Date() };
+
+    const saved = config.licenses?.[key];
+    const missing = tier.required.filter((kind) => !config.files?.[kind]);
+    const missingFormats = missing.map((kind) => kind.toUpperCase()).join(" + ");
+    const unavailable = !saved?.enabled ? "This license is not offered for this beat."
+      : missingFormats ? `${missingFormats} not available for this beat yet.`
+      : "This license is currently unavailable.";
+    return {
+      key, name: tier.name, cents: saved?.cents ?? tier.cents, terms: saved?.terms || tier.terms,
+      kinds: tier.required, unavailable,
+    };
+  });
+}
+
 function settings(body) {
   const bpm = Number(body.bpm);
   if (body.bpm && (!Number.isInteger(bpm) || bpm < 1 || bpm > 400)) fail(400, "BPM must be a whole number between 1 and 400.");
@@ -333,7 +352,8 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
       const records = await beats.find({ _id: { $in: ids }, activatedAt: { $exists: true } }).toArray();
       return sendJson(response, 200, { beats: records.map((config) => ({
         releaseId: config._id, bpm: config.bpm, key: config.musicalKey, sold: !!config.sold,
-        preview: !!config.files?.preview, offers: offers(config).map((offer) => ({
+        preview: !!config.files?.preview, licenseOptions: config.sold ? [] : licenseOptions(config),
+        offers: offers(config).map((offer) => ({
           ...offer, waiting: offer.key === "exclusive" && config.legacyCheckoutUntil > new Date(),
         })), revision: config.revision,
       })) });

@@ -1,6 +1,7 @@
 (() => {
   const category = document.body.dataset.musicHubCategory || "discover";
   let beatCatalog = null;
+  let expandedBeatId = "";
   let genre = new URLSearchParams(location.search).get("genre") || "";
   const sections = [...document.querySelectorAll("[data-section]")];
   const results = document.getElementById("market-results");
@@ -117,18 +118,40 @@
       preview.append(icon("play"));
       actions.append(preview);
     }
+    let picker;
     if (config?.sold) actions.append(element("span", "Exclusive sold"));
-    else if (config?.offers.length) {
+    else if ((config?.licenseOptions || config?.offers)?.length) {
       const prices = config.offers.filter((offer) => !offer.waiting).map((offer) => offer.cents);
       if (prices.length) details.append(element("p", "From " + window.MBABeatStore.currency(Math.min(...prices)), "beat-price"));
       const buy = element("button", "Buy Beat", "market-button primary");
       buy.type = "button";
-      buy.onclick = () => window.MBABeatStore.open(release, artist, config);
+      picker = element("section", "", "market-license-panel");
+      picker.id = "beat-licenses-" + index;
+      picker.setAttribute("aria-label", release.title + " licenses");
+      buy.setAttribute("aria-controls", picker.id);
+      picker.hidden = release.id !== expandedBeatId;
+      buy.setAttribute("aria-expanded", String(!picker.hidden));
+      if (!picker.hidden) window.MBABeatStore.renderLicenseForm(picker, release, config, "market-button primary");
+      buy.onclick = () => {
+        const open = picker.hidden;
+        if (open) {
+          const previous = row.closest("[data-items]").querySelector('.market-beat-actions button[aria-expanded="true"]');
+          if (previous) {
+            previous.setAttribute("aria-expanded", "false");
+            document.getElementById(previous.getAttribute("aria-controls")).hidden = true;
+          }
+          if (!picker.firstChild) window.MBABeatStore.renderLicenseForm(picker, release, config, "market-button primary");
+        }
+        expandedBeatId = open ? release.id : "";
+        picker.hidden = !open;
+        buy.setAttribute("aria-expanded", String(open));
+      };
       actions.append(buy);
     } else if (config) actions.append(element("span", "No licenses available"));
     else actions.append(link("View Beat", target, "market-button outline"));
     row.append(artwork(release.cover || artist.photo, "beat", ["#72501d", "#483568", "#2b564b"][index % 3],
       profileUrl(artist), `View ${artist.name || "producer"} profile`), details, actions);
+    if (picker) row.append(picker);
     return row;
   }
 
@@ -305,7 +328,7 @@
           if (listing) {
             state.query = search.value = listing.release.title;
             const config = data.get(direct);
-            if (config?.offers.length) window.MBABeatStore.open(listing.release, listing.artist, config);
+            if ((config?.licenseOptions || config?.offers)?.length) expandedBeatId = direct;
           }
           render();
         }).catch(() => {});

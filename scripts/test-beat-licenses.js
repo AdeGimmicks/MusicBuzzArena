@@ -116,6 +116,19 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
       exclusive: { enabled: true, cents: 29999, terms: "Test exclusive terms" },
     } }, { owner: true });
     assert.equal(saved.status, 200);
+    const beatConfig = beats.rows.get(release.id);
+    beatConfig.licenses.premium = { enabled: true, cents: 3999, terms: TIERS.premium.terms };
+    const wav = beatConfig.files.wav;
+    delete beatConfig.files.wav;
+    const mp3Only = (await call("catalog")).body.beats[0];
+    assert.deepEqual(mp3Only.licenseOptions.map(({ key }) => key), ["basic", "premium", "unlimited", "exclusive"]);
+    assert.deepEqual(mp3Only.offers.map(({ key }) => key), ["basic", "exclusive"]);
+    assert.match(mp3Only.licenseOptions[1].unavailable, /WAV not available/);
+    assert.match(mp3Only.licenseOptions[2].unavailable, /not offered/);
+    assert.equal((await call("checkout", {
+      releaseId: release.id, revision: mp3Only.revision, license: "premium", buyer: "Fixture Buyer", accepted: true,
+    })).status, 409);
+    beatConfig.files.wav = wav;
     const catalog = (await call("catalog")).body.beats[0];
     assert.equal(catalog.bpm, 92);
     assert.equal(catalog.key, "A minor");

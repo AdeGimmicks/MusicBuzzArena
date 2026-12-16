@@ -107,3 +107,49 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 .beat-dialog input { accent-color: #986900; }
 .beat-dialog input:not([type="radio"]):not([type="checkbox"]) { display: block; width: 100%; margin-top: .3rem; }
 .beat-dialog a { display: flex; margin: .6rem 0; }
+
+.market-license-panel {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  width: min(100%, 34rem);
+  justify-self: end;
+  padding: .85rem;
+  background: #f8f6ef;
+  border: 1px solid var(--market-line);
+  border-radius: .65rem;
+  font-size: .95rem;
+}
+
+.market-license-panel form,
+.market-license-panel fieldset {
+  display: grid;
+  gap: .55rem;
+}
+
+.market-license-panel fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.market-license-panel legend {
+  margin-bottom: .5rem;
+  font-weight: 700;
+}
+
+.market-license-panel .beat-license-option { padding: .55rem; }
+.market-license-panel input { accent-color: #986900; }
+
+.market-license-panel input[autocomplete="name"] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: .25rem;
+  padding: .5rem;
+  border: 1px solid var(--market-line);
+  border-radius: .5rem;
+  font: inherit;
+}
+
+.market-license-panel [role="status"]:empty { display: none; }

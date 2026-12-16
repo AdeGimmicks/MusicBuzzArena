@@ -5,6 +5,12 @@
   const currency = (cents) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const formats = { mp3: "MP3", wav: "WAV", stems: "Stems (ZIP)", pdf: "License agreement (PDF)" };
 
+  const tierDescriptions = {
+    "Non-exclusive use in one original song, up to 50,000 streams.": "Up to 50,000 streams",
+    "Non-exclusive use in one original song, up to 250,000 streams.": "Up to 250,000 streams",
+    "Non-exclusive use in one original song, with unlimited streams.": "Unlimited streams",
+  };
+
   async function request(route, params, body) {
     const response = await fetch(endpoint(route, params), body === undefined ? {} : {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -41,19 +47,32 @@
     node("legend", "Select your license", list);
     let current;
     const price = node("strong", "", form);
-    for (const offer of config.offers) {
+    const terms = node("details", "", form);
+    terms.hidden = true;
+    node("summary", "Full license terms", terms);
+    const fullTerms = node("p", "", terms);
+    for (const offer of config.licenseOptions || config.offers) {
+      const selectable = !offer.waiting && !offer.unavailable;
       const card = node("label", "", list);
       card.className = "beat-license-option";
       const input = node("input", "", card);
-      Object.assign(input, { type: "radio", name: "license", value: offer.key, required: true, disabled: !!offer.waiting });
+      Object.assign(input, { type: "radio", name: "license", value: offer.key, required: true, disabled: !selectable });
       const details = node("span", "", card);
       node("strong", offer.name, details);
-      node("span", offer.kinds.map((kind) => formats[kind]).join(" + "), details);
-      node("span", offer.terms, details);
+      const included = offer.kinds.map((kind) => formats[kind]).join(" + ");
+      node("span", offer.key === "exclusive" && offer.unavailable ? "All available files" : included, details);
+      node("span", Object.hasOwn(tierDescriptions, offer.terms) ? tierDescriptions[offer.terms] : offer.terms, details);
       if (offer.waiting) node("small", "Available after earlier checkout links expire.", details);
+      if (offer.unavailable) node("small", offer.unavailable, details);
       node("strong", currency(offer.cents), card);
-      input.onchange = () => { current = offer; price.textContent = "Total " + currency(offer.cents); };
-      if (!current && !offer.waiting) { input.checked = true; input.onchange(); }
+      input.onchange = () => {
+        current = offer;
+        price.textContent = "Total " + currency(offer.cents);
+        terms.hidden = !Object.hasOwn(tierDescriptions, offer.terms);
+        terms.open = false;
+        fullTerms.textContent = terms.hidden ? "" : offer.terms;
+      };
+      if (!current && selectable) { input.checked = true; input.onchange(); }
     }
     const name = node("label", "Name on license", form);
     const buyer = node("input", "", name);
@@ -83,13 +102,6 @@
         submit.disabled = false;
       }
     };
-  }
-
-  function open(release, artist, config) {
-    const dialog = modal(release.title);
-    node("p", "Produced by " + artist.name, dialog);
-    renderLicenseForm(dialog, release, config, "market-button primary");
-    dialog.showModal();
   }
 
   async function receipt() {
@@ -131,7 +143,7 @@
         });
       return catalog;
     },
-    currency, open, renderLicenseForm,
+    currency, renderLicenseForm,
     preview(release, button) {
       if (player?.button === button && !player.audio.paused) { player.audio.pause(); return; }
       player?.audio.pause();
