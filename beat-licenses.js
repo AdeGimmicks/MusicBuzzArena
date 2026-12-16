@@ -105,8 +105,8 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
       || await orders.findOne({ _id: id });
     const update = { $unset: { pending: "" } };
     if (order.offer.key === "exclusive") update.$set = { sold: true };
-    await beats.updateOne({ _id: order.releaseId, "pending.id": id }, update);
     await recordSale(saved, session);
+    await beats.updateOne({ _id: order.releaseId, "pending.id": id }, update);
     return saved;
   }
 
@@ -123,8 +123,21 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     await beats.updateOne({ _id: config._id, "pending.id": id }, { $unset: { pending: "" } });
   }
 
+  async function reconcilePending() {
+    if (!stripe) return;
+    const collections = await storage();
+    const pending = collections.beats.find({ pending: { $exists: true } });
+    for await (const config of pending) {
+      try {
+        await settlePending(config, collections);
+      } catch (error) {
+        console.error("Could not reconcile beat checkout:", error.name);
+      }
+    }
+  }
+
   async function checkout(request, response, collections, store) {
-    if (!stripe || !process.env.STRIPE_BEAT_WEBHOOK_SECRET) fail(503, "Beat checkout is not configured.");
+    if (!stripe) fail(503, "Beat checkout is not configured.");
     const body = await json(request);
     const { release, artist } = publicBeat(store, body.releaseId);
     const buyer = text(body.buyer, 120);
@@ -379,6 +392,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
 
   return {
     handle,
+    reconcilePending,
     usesLicenses: async (id) => Boolean(await activeSettings(id)),
     canPublish: async (id) => {
       const config = await activeSettings(id);

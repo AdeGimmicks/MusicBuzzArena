@@ -4446,6 +4446,18 @@ async function handleRequest(request, response) {
 ensureStorage().then(() => {
   http.createServer(handleRequest).listen(PORT, HOST, () => {
     console.log(`MusicBusiness Arena running at http://${HOST}:${PORT}`);
+    if (MONGODB_URI && hasValidStripeSecretKey) {
+      const reconcile = async () => {
+        try {
+          await beatLicenses.reconcilePending();
+        } catch (error) {
+          console.error("Beat checkout reconciliation failed:", error.name);
+        } finally {
+          setTimeout(reconcile, 60_000).unref();
+        }
+      };
+      void reconcile();
+    }
   });
 });
 

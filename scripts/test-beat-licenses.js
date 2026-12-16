@@ -27,7 +27,13 @@ function collection() {
   return {
     rows,
     findOne: async (query) => structuredClone([...rows.values()].find((row) => matches(row, query))),
-    find: (query) => ({ toArray: async () => structuredClone([...rows.values()].filter((row) => matches(row, query))) }),
+    find: (query) => {
+      const results = () => structuredClone([...rows.values()].filter((row) => matches(row, query)));
+      return {
+        toArray: async () => results(),
+        async *[Symbol.asyncIterator]() { yield* results(); },
+      };
+    },
     insertOne: async (row) => rows.set(row._id, structuredClone(row)),
     updateOne: async (query, changes) => ({ modifiedCount: update(query, changes) ? 1 : 0 }),
     findOneAndUpdate: async (query, changes) => update(query, changes),
@@ -53,7 +59,7 @@ test("Beat No 1 offers use producer prices and only promise available formats", 
 
 test("Beat No 1 checkout uses saved prices, serializes sales, and honors older receipts after exclusive", async () => {
   const previousSecret = process.env.STRIPE_BEAT_WEBHOOK_SECRET;
-  process.env.STRIPE_BEAT_WEBHOOK_SECRET = "whsec_test_fixture";
+  delete process.env.STRIPE_BEAT_WEBHOOK_SECRET;
   const privateDir = await mkdtemp(path.join(tmpdir(), "mba-beat-test-"));
   try {
     const beats = collection();
@@ -121,8 +127,10 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     const attempts = await Promise.all([checkout("exclusive"), checkout("exclusive")]);
     assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
     complete(sessionById.get("test_2"));
-    assert.equal((await receipt("test_2")).status, 200);
+    await service.reconcilePending();
+    assert.equal(beats.rows.get(release.id).sold, true);
     assert.equal((await checkout("basic")).status, 409);
+    assert.equal((await receipt("test_2")).status, 200);
     assert.deepEqual((await receipt("test_1")).body.kinds, ["mp3"]);
     const first = sessionById.get("test_1");
     async function download(kind) {

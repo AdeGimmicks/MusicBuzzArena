@@ -144,9 +144,10 @@ For now, MongoDB Atlas plus Render persistent disk is enough for your first vers
 
 ### Beat licenses
 
-Create a Stripe webhook endpoint at `https://musicbusinessarena.com/api/beats/webhook` with
-`checkout.session.completed` and `checkout.session.expired` enabled. Set its signing secret as
-`STRIPE_BEAT_WEBHOOK_SECRET` in Render, using the same Stripe mode as `STRIPE_SECRET_KEY`.
+Beat Checkout uses the existing Stripe secret key. The server verifies Stripe payment when buyers
+return and checks pending beat orders in the background. For immediate payment notifications,
+optionally configure `/api/beats/webhook` with `checkout.session.completed` and
+`checkout.session.expired`, then set `STRIPE_BEAT_WEBHOOK_SECRET` for the same Stripe mode.
 Beat license settings and orders use MongoDB. Include `UPLOAD_DIR/.beat-private` in persistent
 disk backups so previously purchased files remain available.
 
