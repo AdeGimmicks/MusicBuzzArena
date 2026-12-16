@@ -6,8 +6,8 @@ const { pipeline } = require("node:stream/promises");
 const TIERS = {
   basic: { name: "Basic License", cents: 1999, required: ["mp3"], terms: "Non-exclusive use in one original song, up to 50,000 streams." },
   premium: { name: "Premium License", cents: 3999, required: ["mp3", "wav"], terms: "Non-exclusive use in one original song, up to 250,000 streams." },
-  unlimited: { name: "Unlimited License", cents: 7999, required: ["mp3", "wav", "stems"], terms: "Non-exclusive use in one original song, with unlimited streams." },
-  exclusive: { name: "Exclusive License", cents: 29999, required: ["mp3", "wav", "stems"], terms: "Exclusive licensing for future sales. Previously granted licenses remain valid." },
+  unlimited: { name: "Unlimited License", cents: 7999, required: ["mp3", "wav"], terms: "Non-exclusive use in one original song, with unlimited streams." },
+  exclusive: { name: "Exclusive License", cents: 29999, required: [], terms: "Exclusive licensing for future sales. Previously granted licenses remain valid." },
 };
 const EXTENSIONS = { preview: "mp3", mp3: "mp3", wav: "wav", stems: "zip" };
 const OVERALL_TERMS = "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.";
@@ -26,7 +26,10 @@ function offers(config) {
   return Object.entries(TIERS).flatMap(([key, tier]) => {
     const setting = config.licenses?.[key];
     if (!setting?.enabled || !tier.required.every((kind) => files[kind])) return [];
-    return [{ key, name: tier.name, cents: setting.cents, terms: setting.terms, kinds: tier.required }];
+    const kinds = key === "exclusive" ? ["mp3", "wav", "stems"].filter((kind) => files[kind])
+      : [...tier.required, ...(key === "unlimited" && files.stems ? ["stems"] : [])];
+    if (!kinds.some((kind) => kind === "mp3" || kind === "wav")) return [];
+    return [{ key, name: tier.name, cents: setting.cents, terms: setting.terms, kinds }];
   });
 }
 

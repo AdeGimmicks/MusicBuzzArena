@@ -45,7 +45,10 @@ test("Beat No 1 offers use producer prices and only promise available formats", 
     bpm: 100, musicalKey: "A minor",
     licenses: Object.fromEntries(Object.keys(TIERS).map((key) => [key, { enabled: true }])),
   }) };
-  assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999]);
+  assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999, 7999, 29999]);
+  for (const key of ["unlimited", "exclusive"]) {
+    assert.deepEqual(offers(config).find((offer) => offer.key === key).kinds, ["mp3", "wav"]);
+  }
   config.files.stems = {};
   assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999, 7999, 29999]);
   for (const key of ["unlimited", "exclusive"]) {
@@ -53,6 +56,12 @@ test("Beat No 1 offers use producer prices and only promise available formats", 
   }
   delete config.files.wav;
   config.licenses.basic.enabled = false;
+  assert.deepEqual(offers(config).map(({ key, kinds }) => ({ key, kinds })), [
+    { key: "exclusive", kinds: ["mp3", "stems"] },
+  ]);
+  delete config.files.stems;
+  assert.deepEqual(offers(config)[0].kinds, ["mp3"]);
+  delete config.files.mp3;
   assert.deepEqual(offers(config), []);
   assert.deepEqual(offers({ ...config, sold: true }), []);
   assert.throws(() => settings({ bpm: 900 }), /BPM/);

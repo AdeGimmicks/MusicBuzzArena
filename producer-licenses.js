@@ -81,7 +81,9 @@
       title.textContent = tier.name;
       group.append(title);
       const formats = document.createElement("p");
-      formats.textContent = tier.required.map((kind) => formatNames[kind]).join(" + ");
+      const requiredFormats = tier.required.map((kind) => formatNames[kind]).join(" + ");
+      formats.textContent = key === "exclusive" ? "All available files" :
+        key === "unlimited" ? requiredFormats + " + available stems" : requiredFormats;
       group.append(formats);
       const availability = document.createElement("p");
       availability.dataset.licenseAvailability = key;
@@ -98,7 +100,7 @@
     updateAvailability();
     for (const [kind, label, accept] of [
       ["preview", "Separate preview clip (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
-      ["wav", "Original WAV", ".wav"], ["stems", "Stems (ZIP)", ".zip"],
+      ["wav", "Original WAV", ".wav"], ["stems", "Optional stems (ZIP)", ".zip"],
     ]) {
       const box = document.createElement("div");
       const caption = record?.files.includes(kind) ? label + " · uploaded" : label;
@@ -140,9 +142,12 @@
     for (const [key, tier] of Object.entries(data.tiers)) {
       const note = fields.querySelector(`[data-license-availability="${key}"]`);
       const missing = ["preview", ...tier.required].filter((kind) => !uploaded.includes(kind));
+      if (key === "exclusive" && !uploaded.includes("mp3") && !uploaded.includes("wav")) {
+        missing.push("original MP3 or WAV");
+      }
       const enabled = form.elements[key + "-enabled"].checked;
       note.textContent = enabled && missing.length
-        ? "Needed before this tier can be sold: " + missing.map((kind) => formatNames[kind] || "MP3 preview").join(", ")
+        ? "Needed before this tier can be sold: " + missing.map((kind) => kind === "preview" ? "MP3 preview" : formatNames[kind] || kind).join(", ")
         : "";
     }
   }
@@ -227,7 +232,7 @@
       const uploaded = record?.files || [];
       const usable = Object.entries(data.tiers).some(([key, tier]) =>
         form.elements[key + "-enabled"].checked && tier.required.every((kind) => uploaded.includes(kind)));
-      if (!usable || !uploaded.includes("preview")) {
+      if (!usable || !uploaded.includes("preview") || !["mp3", "wav"].some((kind) => uploaded.includes(kind))) {
         throw new Error("Upload a separate MP3 preview and the files required for at least one enabled license.");
       }
       await save();
