@@ -7357,3 +7357,13 @@ select:focus {
 .beat-license-panel [role="status"]:empty {
   display: none;
 }
+
+
+#producerLicenses form[hidden],
+#producerLicenseRelease[hidden] {
+  display: none;
+}
+
+#producerLicenses fieldset {
+  min-width: 0;
+}

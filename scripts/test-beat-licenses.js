@@ -45,13 +45,15 @@ test("Beat No 1 offers use producer prices and only promise available formats", 
     bpm: 100, musicalKey: "A minor",
     licenses: Object.fromEntries(Object.keys(TIERS).map((key) => [key, { enabled: true }])),
   }) };
-  assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999, 7999, 29999]);
-  assert.deepEqual(offers(config).find(({ key }) => key === "unlimited").kinds, ["mp3", "wav"]);
+  assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999]);
   config.files.stems = {};
-  assert.deepEqual(offers(config).find(({ key }) => key === "unlimited").kinds, ["mp3", "wav", "stems"]);
+  assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999, 7999, 29999]);
+  for (const key of ["unlimited", "exclusive"]) {
+    assert.deepEqual(offers(config).find((offer) => offer.key === key).kinds, ["mp3", "wav", "stems"]);
+  }
   delete config.files.wav;
   config.licenses.basic.enabled = false;
-  assert.deepEqual(offers(config).map(({ key }) => key), ["exclusive"]);
+  assert.deepEqual(offers(config), []);
   assert.deepEqual(offers({ ...config, sold: true }), []);
   assert.throws(() => settings({ bpm: 900 }), /BPM/);
   assert.throws(() => settings({ licenses: { basic: { cents: 1 } } }), /prices/);
@@ -71,7 +73,7 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     await writeFile(path.join(privateDir, originalId + ".mp3"), "ID3 sample audio");
     beats.rows.set(release.id, {
       _id: release.id, artistId: release.artistId, revision: "r1", activatedAt: new Date("2025-01-01"),
-      files: { preview: { id: "preview" }, mp3: { id: originalId }, wav: { id: "wav" } },
+      files: { preview: { id: "preview" }, mp3: { id: originalId }, wav: { id: "wav" }, stems: { id: "stems" } },
       licenses: { basic: { enabled: true, cents: 1999, terms: "Test basic terms" }, exclusive: { enabled: true, cents: 29999, terms: "Test exclusive terms" } },
     });
     const site = "https://musicbusinessarena.com";
@@ -130,7 +132,7 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     await service.reconcilePending();
     assert.equal(beats.rows.get(release.id).sold, true);
     assert.equal((await checkout("basic")).status, 409);
-    assert.equal((await receipt("test_2")).status, 200);
+    assert.deepEqual((await receipt("test_2")).body.kinds, ["mp3", "wav", "stems"]);
     assert.deepEqual((await receipt("test_1")).body.kinds, ["mp3"]);
     const first = sessionById.get("test_1");
     async function download(kind) {

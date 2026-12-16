@@ -217,6 +217,8 @@ function showDashboardSection(sectionId) {
   dashboardNavLinks.forEach((link) => {
     link.classList.toggle("is-active", link.dataset.dashboardSection === sectionId);
   });
+  if (sectionId === "songEditorSection") updateBeatUploadGuidance();
+  else window.MBAProducerLicenses?.restore();
 }
 
 function artistReleases() {
@@ -684,12 +686,17 @@ function updateBeatUploadGuidance() {
   input.closest("label").style.display = isBeat ? "none" : "";
   releaseForm.elements.price.closest("label").style.display = isBeat ? "none" : "";
   document.getElementById("releasePriceHeading").textContent = isBeat ? "Preview settings" : "Price and preview settings";
-  const button = document.getElementById("reviewBeatLicenses");
-  if (button) {
-    button.hidden = !isBeat;
-    button.style.display = isBeat ? "" : "none";
+  if (isBeat && uploadWizardStep > 1) {
+    window.MBAProducerLicenses?.showInUpload({
+      getId: () => releaseForm.editingId.value,
+      ensureDraft: async () => {
+        if (!releaseForm.editingId.value) await autoSaveReleaseDraft();
+        return releaseForm.editingId.value;
+      },
+    });
+  } else {
+    window.MBAProducerLicenses?.restore();
   }
-  if (!isBeat || uploadWizardStep !== 6) window.MBAProducerLicenses?.restore();
 }
 
 function setupUploadWizard() {
@@ -723,7 +730,13 @@ function validateUploadWizardStep(step) {
   return false;
 }
 
-async function autoSaveReleaseDraft() {
+let pendingReleaseDraft;
+function autoSaveReleaseDraft() {
+  pendingReleaseDraft ??= saveReleaseDraft().finally(() => { pendingReleaseDraft = null; });
+  return pendingReleaseDraft;
+}
+
+async function saveReleaseDraft() {
   const artist = primaryArtist();
   const type = releaseTypeValue();
   const editingId = releaseForm.editingId.value;
@@ -1200,6 +1213,7 @@ function populateCountrySelect(selectedValue = "") {
    - Upload Song section
 =================================================== */
 function fillReleaseForm(release) {
+  window.MBAProducerLicenses?.restore();
   releaseForm.editingId.value = release.id;
   const releaseType = RELEASE_TYPES.has(release.releaseType) ? release.releaseType : "Single";
   showReleaseForm(releaseType);
@@ -2049,6 +2063,7 @@ releaseForm.releaseType.addEventListener("change", () => {
     option.classList.toggle("is-selected", option.dataset.startRelease === releaseTypeValue());
   });
   applyReleaseTypeMode();
+  updateBeatUploadGuidance();
 });
 
 releaseForm.audio.addEventListener("change", () => {
@@ -2130,13 +2145,6 @@ uploadWizardProgress?.addEventListener("keydown", (event) => {
    This section changes saved data only when the artist clicks
    the related save/publish/delete action.
 =================================================== */
-document.getElementById("reviewBeatLicenses")?.addEventListener("click", async () => {
-  try {
-    if (!releaseForm.editingId.value) await autoSaveReleaseDraft();
-    await window.MBAProducerLicenses.editDuringUpload(releaseForm.editingId.value);
-  } catch (error) { message(releaseMessage, error.message, "error"); }
-});
-
 function publishReleaseFromWizard(status = "approved") {
   for (const step of [2, 3]) {
     if (!validateUploadWizardStep(step)) {
@@ -2176,8 +2184,7 @@ releaseForm.addEventListener("submit", async (event) => {
     const type = releaseTypeValue();
     if (!validateTrackList(type)) return;
     if (type === "Beat / Instrumental" && saveStatus === "approved") {
-      if (!releaseForm.editingId.value) await autoSaveReleaseDraft();
-      await window.MBAProducerLicenses.preparePublish(releaseForm.editingId.value);
+      await window.MBAProducerLicenses.preparePublish();
     }
 
     const editingId = releaseForm.editingId.value;

@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=20261108-song-order" />
+    <link rel="stylesheet" href="styles.css?v=beat-upload-4" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -128,9 +128,10 @@
         <section class="artist-dashboard-section" id="songsSection" data-section-title="Audio">
           <div id="producerLicenseHome"><details class="artist-console-card" id="producerLicenses">
             <summary>Beat Licenses &amp; Files</summary>
-            <p>Upload a short MP3 preview for listeners. Use the original file fields for the audio and stems included in paid licenses.</p>
-            <label>Beat <select><option>Choose a beat</option></select></label>
+            <p>Upload a short MP3 preview for listeners and the original files for buyers. Unlimited and Exclusive each require MP3, WAV, and a stems ZIP.</p>
+            <label id="producerLicenseRelease">Beat <select><option>Choose a beat</option></select></label>
             <p role="status"></p>
+            <div class="creator-form" data-license-files></div>
             <form class="creator-form" hidden>
               <div class="form-row">
                 <label>BPM <input name="bpm" type="number" min="1" max="400" step="1"></label>
@@ -139,7 +140,6 @@
               <div data-license-fields></div>
               <button class="primary-button" type="submit">Save Beat Licenses</button>
             </form>
-            <div class="creator-form" data-license-files></div>
           </details></div>
           <div class="artist-section-heading">
             <div>
@@ -274,7 +274,7 @@
           <section class="artist-console-card upload-song-card" id="songUpload">
             <form id="releaseForm" class="creator-form">
               <input name="editingId" type="hidden" />
-              <p id="beatUploadGuidance" hidden>Upload the artwork here. Add your preview, original files and license prices in Review &amp; Publish.</p>
+              <p id="beatUploadGuidance" hidden>Add the artwork here and use Beat Licenses &amp; Files below to upload audio and set your prices.</p>
               <div class="upload-workflow-shell">
                 <div class="upload-workflow-main">
                   <div class="upload-workflow-title">
@@ -531,9 +531,6 @@
                     <div class="link-fields compact-link-fields" id="streamingEmbedFields"></div>
                   </section>
                     </section>
-                  </div>
-                  <div id="beatLicenseUploadStep" class="upload-wizard-panel" data-upload-step="6">
-                    <button class="secondary-button" id="reviewBeatLicenses" type="button" hidden>Set Beat License Prices &amp; Files</button>
                   </div>
                   <div class="upload-form-footer upload-form-group upload-wizard-panel" data-upload-step="6">
                     <div>
@@ -941,7 +938,7 @@
     <script src="mba-storage.js?v=20261107-upload-fix"></script>
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
-    <script src="artist-dashboard.js?v=beat-licenses-3"></script>
-    <script src="/producer-licenses.js?v=2"></script>
+    <script src="/producer-licenses.js?v=beat-upload-4"></script>
+    <script src="artist-dashboard.js?v=beat-upload-4"></script>
   </body>
 </html>

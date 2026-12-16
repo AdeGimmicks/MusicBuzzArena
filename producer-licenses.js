@@ -8,7 +8,41 @@
   const artist = new URLSearchParams(location.search).get("artist");
   const headers = artist ? { "X-MBA-Artist-Id": artist } : {};
   let data;
-  let wizardBeat = "";
+  let uploadContext = null;
+  let loading;
+  let busy = false;
+  const releasePicker = document.getElementById("producerLicenseRelease");
+  const formatNames = { mp3: "MP3", wav: "WAV", stems: "Stems" };
+
+  const selectedId = () => uploadContext ? uploadContext.getId() : release.value;
+
+  function ensureRelease() {
+    if (!uploadContext) return Promise.resolve(release.value);
+    return uploadContext.ensureDraft();
+  }
+
+  function selectedRecord() {
+    return data.records.find((item) => item.releaseId === selectedId());
+  }
+
+  function getOrCreateRecord(id) {
+    let record = data.records.find((item) => item.releaseId === id);
+    if (!record) {
+      record = { releaseId: id, files: [] };
+      data.records.push(record);
+    }
+    return record;
+  }
+
+  async function withEditorAction(action) {
+    if (busy) throw new Error("Wait for the current beat file or settings to finish saving.");
+    busy = true;
+    try {
+      return await action();
+    } finally {
+      busy = false;
+    }
+  }
 
   async function request(route, query, options = {}) {
     const response = await fetch("/api/beats/" + route + (query ? "?" + new URLSearchParams(query) : ""), {
@@ -33,10 +67,11 @@
   function render() {
     fields.replaceChildren();
     files.replaceChildren();
-    const record = data.records.find((item) => item.releaseId === release.value);
-    form.hidden = !release.value;
-    form.querySelector('button[type="submit"]').disabled = !release.value || !!record?.sold;
-    if (!release.value) return;
+    const record = selectedRecord();
+    const showFields = Boolean(uploadContext || release.value);
+    form.hidden = !showFields;
+    form.querySelector('button[type="submit"]').disabled = !showFields || !!record?.sold;
+    if (!showFields) return;
     form.elements.bpm.value = record?.bpm || "";
     form.elements.musicalKey.value = record?.musicalKey || "";
     form.elements.bpm.disabled = form.elements.musicalKey.disabled = !!record?.sold;
@@ -45,16 +80,25 @@
       const title = document.createElement("legend");
       title.textContent = tier.name;
       group.append(title);
+      const formats = document.createElement("p");
+      formats.textContent = tier.required.map((kind) => formatNames[kind]).join(" + ");
+      group.append(formats);
+      const availability = document.createElement("p");
+      availability.dataset.licenseAvailability = key;
+      availability.className = "field-note";
+      group.append(availability);
       const saved = record?.licenses?.[key];
-      field(group, "Enable license", "checkbox", { name: key + "-enabled", checked: saved?.enabled ?? true });
+      const enabled = field(group, "Enable license", "checkbox", { name: key + "-enabled", checked: saved?.enabled ?? true });
+      enabled.addEventListener("change", updateAvailability);
       field(group, "Price (USD)", "number", { name: key + "-price", min: ".50", max: "99999.99", step: ".01", required: true, value: ((saved?.cents ?? tier.cents) / 100).toFixed(2) });
       field(group, "License terms", "textarea", { name: key + "-terms", maxLength: 2400, required: true, value: saved?.terms || tier.terms });
       group.disabled = !!record?.sold;
       fields.append(group);
     }
+    updateAvailability();
     for (const [kind, label, accept] of [
       ["preview", "Separate preview clip (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
-      ["wav", "Original WAV", ".wav"], ["stems", "Optional stems (ZIP)", ".zip"],
+      ["wav", "Original WAV", ".wav"], ["stems", "Stems (ZIP)", ".zip"],
     ]) {
       const box = document.createElement("div");
       const caption = record?.files.includes(kind) ? label + " · uploaded" : label;
@@ -70,78 +114,121 @@
         button.disabled = true;
         status.textContent = "Uploading " + label + "…";
         try {
-          await request("upload", { release: release.value, kind }, { method: "POST", body: file });
-          const inputs = [...form.querySelectorAll("input, textarea")].map((control) => ({
-            name: control.name, value: control.value, checked: control.checked,
-          }));
-          await load();
-          for (const item of inputs) {
-            const control = form.elements[item.name];
-            if (control) { control.value = item.value; control.checked = item.checked; }
-          }
-          status.textContent = label + " saved. Save the license settings when your files are ready.";
-        } catch (error) { status.textContent = error.message; button.disabled = false; }
+          await withEditorAction(async () => {
+            const id = await ensureRelease();
+            await request("upload", { release: id, kind }, { method: "POST", body: file });
+            const saved = getOrCreateRecord(id);
+            if (!saved.files.includes(kind)) saved.files.push(kind);
+            input.parentElement.firstChild.textContent = label + " · uploaded";
+            input.value = "";
+            if (selectedId() === id) updateAvailability();
+            status.textContent = label + " saved.";
+          });
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
       };
       box.append(button);
       files.append(box);
     }
   }
 
-  async function load() {
-    const before = wizardBeat || release.value;
-    data = await request("settings");
-    release.replaceChildren(new Option("Choose a beat", ""), ...data.releases.map((item) => new Option(item.title, item.id)));
-    if (before) release.value = before;
-    release.disabled = Boolean(wizardBeat);
-    render();
+  function updateAvailability() {
+    const uploaded = selectedRecord()?.files || [];
+    for (const [key, tier] of Object.entries(data.tiers)) {
+      const note = fields.querySelector(`[data-license-availability="${key}"]`);
+      const missing = ["preview", ...tier.required].filter((kind) => !uploaded.includes(kind));
+      const enabled = form.elements[key + "-enabled"].checked;
+      note.textContent = enabled && missing.length
+        ? "Needed before this tier can be sold: " + missing.map((kind) => formatNames[kind] || "MP3 preview").join(", ")
+        : "";
+    }
+  }
+
+  function load() {
+    loading ??= request("settings").then((result) => {
+      const before = release.value;
+      data = result;
+      release.replaceChildren(new Option("Choose a beat", ""), ...data.releases.map((item) => new Option(item.title || "Untitled beat", item.id)));
+      if (before) release.value = before;
+    }).finally(() => { loading = null; });
+    return loading;
+  }
+
+  async function loadAndRender() {
+    status.textContent = "Getting beat licenses…";
+    try {
+      await load();
+      render();
+      status.textContent = "";
+    } catch (error) { status.textContent = error.message; }
   }
 
   panel.addEventListener("toggle", () => {
-    if (panel.open && !wizardBeat) void load().catch((error) => { status.textContent = error.message; });
+    if (panel.open && (!uploadContext || (form.hidden && !loading))) void loadAndRender();
   });
   release.onchange = () => { status.textContent = ""; render(); };
+
   async function save() {
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
-      const licenses = Object.fromEntries(Object.keys(data.tiers).map((key) => [key, {
-        enabled: form.elements[key + "-enabled"].checked,
-        cents: Math.round(Number(form.elements[key + "-price"].value) * 100),
-        terms: form.elements[key + "-terms"].value,
-      }]));
-      await request("settings", { release: release.value }, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bpm: form.elements.bpm.value, musicalKey: form.elements.musicalKey.value, licenses }) });
-      await load();
-      status.textContent = "Beat license settings saved.";
-    } catch (error) { status.textContent = error.message; button.disabled = false; throw error; }
+      await withEditorAction(async () => {
+        const licenses = Object.fromEntries(Object.keys(data.tiers).map((key) => [key, {
+          enabled: form.elements[key + "-enabled"].checked,
+          cents: Math.round(Number(form.elements[key + "-price"].value) * 100),
+          terms: form.elements[key + "-terms"].value,
+        }]));
+        const bpm = form.elements.bpm.value;
+        const musicalKey = form.elements.musicalKey.value;
+        const id = await ensureRelease();
+        await request("settings", { release: id }, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bpm, musicalKey, licenses }) });
+        Object.assign(getOrCreateRecord(id), { bpm, musicalKey, licenses });
+        status.textContent = "Beat license settings saved.";
+      });
+    } catch (error) {
+      status.textContent = error.message;
+      throw error;
+    } finally {
+      button.disabled = false;
+    }
   }
 
   form.onsubmit = (event) => { event.preventDefault(); void save().catch(() => {}); };
   window.MBAProducerLicenses = {
-    async editDuringUpload(id) {
-      wizardBeat = id;
+    showInUpload(context) {
+      if (uploadContext) return;
+      uploadContext = context;
       document.getElementById("producerLicenseWizard").append(panel);
+      releasePicker.hidden = true;
+      form.hidden = true;
+      files.replaceChildren();
       panel.open = true;
-      await load();
-      panel.scrollIntoView({ block: "start" });
+      void loadAndRender();
     },
     restore() {
-      if (!wizardBeat) return;
-      wizardBeat = "";
+      if (!uploadContext) return;
+      uploadContext = null;
       panel.open = false;
-      release.disabled = false;
+      releasePicker.hidden = false;
       document.getElementById("producerLicenseHome").append(panel);
     },
-    async preparePublish(id) {
-      if (wizardBeat !== id || !data) await this.editDuringUpload(id);
-      const record = data.records.find((item) => item.releaseId === id);
+    async preparePublish() {
+      if (!uploadContext) throw new Error("Open the beat upload to set up its licenses.");
+      if (busy) throw new Error("Wait for the current beat file or settings to finish saving.");
+      if (loading) await loading;
+      if (form.hidden) throw new Error("Beat licensing is unavailable. Reopen the beat and try again.");
+      const record = selectedRecord();
       if (record?.sold) return;
       if (!form.reportValidity()) throw new Error("Complete the beat license prices and terms.");
       const uploaded = record?.files || [];
       const usable = Object.entries(data.tiers).some(([key, tier]) =>
         form.elements[key + "-enabled"].checked && tier.required.every((kind) => uploaded.includes(kind)));
-      if (!usable || !uploaded.includes("preview") || !["mp3", "wav"].some((kind) => uploaded.includes(kind))) {
-        throw new Error("Upload a separate preview and the original files needed for at least one enabled license.");
+      if (!usable || !uploaded.includes("preview")) {
+        throw new Error("Upload a separate MP3 preview and the files required for at least one enabled license.");
       }
       await save();
     },
