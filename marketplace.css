@@ -56,6 +56,14 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid 
 .market-beat-list { display: grid; gap: .9rem; }
 .market-beat { display: grid; align-items: center; grid-template-columns: clamp(3.4rem, 8vw, 5rem) minmax(0, 1fr) auto; gap: .85rem; }
 .market-beat h3, .market-beat p { margin: 0 0 .2rem; }
+.market-producer-home {
+  display: inline-block;
+  padding-block: .2rem;
+  color: var(--market-muted);
+  font-size: .9rem;
+  text-underline-offset: .16em;
+}
+.market-producer-home:hover { color: inherit; }
 .market-beat-actions { display: flex; gap: .6rem; align-items: center; }
 .market-preview { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; }
 .market-preview:hover { background: #e4e1d5; }

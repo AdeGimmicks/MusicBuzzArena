@@ -163,6 +163,9 @@
       });
     } else if (config) actions.append(element("span", "No licenses available"));
     else actions.append(link("View Beat", target, "market-button outline"));
+    const producerHome = link("Visit Producer Homepage", profileUrl(artist), "market-producer-home");
+    if (artist.name) producerHome.setAttribute("aria-label", `Visit Producer Homepage for ${artist.name}`);
+    details.append(producerHome);
     row.append(artwork(release.cover || artist.photo, "beat", ["#72501d", "#483568", "#2b564b"][index % 3],
       hasPicker ? null : profileUrl(artist), hasPicker ? "" : `View ${artist.name || "producer"} profile`), details, actions);
     if (picker) row.append(picker);
