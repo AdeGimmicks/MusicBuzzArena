@@ -2198,7 +2198,16 @@ async function showStemTools(release) {
   };
   actions.replaceChildren();
   message(status, "Checking saved beat files…", "pending");
-  await refresh().catch((error) => message(status, error.message, "error"));
+  await refresh().catch((error) => {
+    message(status, error.message, "error");
+    if (error.message === "Store Manager login required.") {
+      const signIn = document.createElement("a");
+      signIn.className = "secondary-button";
+      signIn.textContent = "Sign in to manage stems";
+      signIn.href = "/store-manager-login?purpose=beat-stems";
+      actions.append(signIn);
+    }
+  });
 }
 
 function openArtistMessage(artistId) {

@@ -31,6 +31,7 @@ function showLoginMessage(text, type = "pending") {
 }
 
 async function redirectIfAuthenticated() {
+  if (new URLSearchParams(location.search).get("purpose") === "beat-stems") return;
   const response = await fetch("/api/admin/session", { cache: "no-store", credentials: "same-origin" }).catch(() => null);
   const session = response?.ok ? await response.json() : null;
   if (session?.authenticated) window.location.replace("/store-manager");
@@ -62,7 +63,7 @@ async function submitStoreManagerLogin() {
 
   if (response.ok) {
     showLoginMessage("Access confirmed. Opening Store Manager...", "success");
-    window.location.assign("/store-manager");
+    window.location.assign(new URLSearchParams(location.search).get("purpose") === "beat-stems" ? "/store-manager#managerSongs" : "/store-manager");
     return;
   }
 

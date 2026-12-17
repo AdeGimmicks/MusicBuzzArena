@@ -4177,8 +4177,8 @@ async function handleRequest(request, response) {
   try {
     if (await trafficMonitor.handle(request, response, url)) return;
     if (
-      url.pathname === "/store-manager-login" ||
-      url.pathname === "/store-manager-login.html" ||
+      ((url.pathname === "/store-manager-login" || url.pathname === "/store-manager-login.html") &&
+        url.searchParams.get("purpose") !== "beat-stems") ||
       url.pathname === "/store-manager-forgot-password" ||
       url.pathname === "/store-manager-forgot-password.html" ||
       url.pathname === "/store-manager-reset-password" ||
