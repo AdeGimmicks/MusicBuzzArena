@@ -166,7 +166,7 @@ download the saved WAV and attach a separately generated ZIP on any host.
 
 To enable automatic separation, install FFmpeg on a host sized for Demucs
 and create a Python environment with matching CPU versions of PyTorch and
-Torchaudio (tested with 2.8.0) and `demucs==4.0.1`. Set `STEM_PYTHON` to
+Torchaudio (tested with 2.8.0) and `demucs==4.0.1` with `soundfile` for FLAC output. Set `STEM_PYTHON` to
 that environment's Python executable. Set `TORCH_HOME` to a persistent model
 cache if available. Run on a host with enough free memory for the application
 and separator together. Keep automatic separation off on the 512 MB starter
