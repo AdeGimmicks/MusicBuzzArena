@@ -155,3 +155,21 @@ For an existing beat such as Beat No 1, the producer can open **Audio → Beat L
 in the Artist Dashboard to add a separate MP3 preview, originals and any stems, then save the
 license prices and terms. Exclusive checkout becomes available 24 hours after activation, when
 earlier checkout links have expired. Test fulfillment in Stripe test mode before using live mode.
+
+
+## Store Manager stem generation
+
+The Releases table has a **Generate Stems from WAV** action for beats. The
+server reads the private original WAV and attaches a ZIP of four lossless FLAC
+estimates. Existing stems and exclusive sales are protected. Managers can
+download the saved WAV and attach a separately generated ZIP on any host.
+
+To enable automatic separation, install FFmpeg on a host sized for Demucs
+and create a Python environment with matching CPU versions of PyTorch and
+Torchaudio (tested with 2.8.0) and `demucs==4.0.1`. Set `STEM_PYTHON` to
+that environment's Python executable. Set `TORCH_HOME` to a persistent model
+cache if available. Run on a host with enough free memory for the application
+and separator together. Keep automatic separation off on the 512 MB starter
+instance. A manager can generate the archive locally with
+`python scripts/generate-beat-stems.py original.wav stems.zip` and attach it
+from the same dialog.

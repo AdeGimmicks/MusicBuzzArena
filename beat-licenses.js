@@ -97,7 +97,7 @@ function licensePdf(order, response) {
   doc.end();
 }
 
-function createBeatLicenses({ database, readStore, artistSession, stripe, origin, privateDir, uploadDir, payout, recordSale, sendJson }) {
+function createBeatLicenses({ database, readStore, artistSession, adminSession, stripe, origin, privateDir, uploadDir, payout, recordSale, sendJson }) {
   const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
   const storage = async () => {
     const db = await database();
@@ -391,6 +391,59 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     await pipeline(fs.createReadStream(target), response);
   }
 
+  let stemJob;
+  async function manageStems(request, response, url, beats) {
+    if (!adminSession?.(request)) fail(403, "Store Manager login required.");
+    const release = findBeat(await readStore(), url.searchParams.get("release"));
+    if (!release) fail(404, "Beat not found.");
+    const config = await beats.findOne({ _id: release.id, artistId: release.artistId });
+    const action = url.pathname.split("/").pop();
+    const name = String(release.title || "").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "beat";
+    if (request.method === "GET") {
+      if (action === "wav") return streamFile(response, config?.files?.wav, "wav", name);
+      if (action === "zip") return streamFile(response, config?.files?.stems, "stems", name + "-stems");
+      if (action !== "stems") fail(404, "Unknown stems action.");
+      return sendJson(response, 200, {
+        wav: Boolean(config?.files?.wav), stems: Boolean(config?.files?.stems),
+        sold: Boolean(config?.sold), limit: STEM_LIMIT, chunkSize: STEM_CHUNK, available: Boolean(process.env.STEM_PYTHON),
+        job: stemJob?.releaseId === release.id ? stemJob.state : null,
+      });
+    }
+    if (request.method !== "POST" || !["stems", "attach"].includes(action)) fail(405, "Method unavailable.");
+    if (!config?.files?.wav) fail(400, "This beat has no saved original WAV.");
+    if (config.files.stems) fail(409, "This beat already has a stems ZIP.");
+    if (config.sold || config.pending) fail(409, "This beat is sold or has an active checkout.");
+    if (action === "attach") {
+      return uploadStemPart(request, response, beats, config, release, url.searchParams);
+    }
+    if (!process.env.STEM_PYTHON) fail(503, "Server separation is unavailable. Download the WAV and attach a generated ZIP.");
+    if (stemJob?.state === "running") fail(409, "A stems job is already running.");
+    const job = stemJob = { releaseId: release.id, state: "running" };
+    void (async () => {
+      const id = crypto.randomUUID();
+      const destination = filename(id, "stems");
+      try {
+        await runEncoder(process.env.STEM_PYTHON, [
+          path.join(__dirname, "scripts", "generate-beat-stems.py"), filename(config.files.wav.id, "wav"), destination,
+        ], { timeout: 20 * 60 * 1000, maxBuffer: MiB });
+        const { size } = await fs.promises.stat(destination);
+        if (size < 4 || size > STEM_LIMIT) throw new Error("Generated ZIP exceeds the upload limit.");
+        await fs.promises.chmod(destination, 0o600);
+        const current = await beats.findOne({ _id: config._id, artistId: config.artistId });
+        if (!current || current.files?.wav?.id !== config.files.wav.id || current.files.stems) {
+          throw new Error("The source or stems changed during generation.");
+        }
+        await saveFile(beats, current, "stems", { id, digest: await fileHash(destination), name: name + "-generated-stems.zip" });
+        job.state = "ready";
+      } catch (error) {
+        job.state = "failed";
+        await fs.promises.rm(destination, { force: true }).catch(() => {});
+        console.error("Store Manager stem generation failed:", error.code || error.name);
+      }
+    })();
+    return sendJson(response, 202, { ok: true });
+  }
+
   async function route(request, response, url) {
     const route = url.pathname.slice("/api/beats/".length);
     const method = request.method;
@@ -402,6 +455,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     }
     const collections = await storage();
     const { beats, orders } = collections;
+    if (["manager/stems", "manager/attach", "manager/wav", "manager/zip"].includes(route)) return manageStems(request, response, url, beats);
     if (route === "webhook" && method === "POST") {
       const secret = process.env.STRIPE_BEAT_WEBHOOK_SECRET;
       if (!secret || !stripe) fail(503, "Stripe webhook is not configured.");

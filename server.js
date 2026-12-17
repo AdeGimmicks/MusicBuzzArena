@@ -3293,7 +3293,7 @@ async function createArtistStripeAccountLink(request, response) {
 
 const beatLicenses = createBeatLicenses({
   database: async () => await connectMongo() ? mongoClient.db(MONGODB_DB_NAME) : null,
-  readStore, artistSession: getArtistSession, stripe: hasValidStripeSecretKey ? stripe : null,
+  readStore, artistSession: getArtistSession, adminSession: getAdminSession, stripe: hasValidStripeSecretKey ? stripe : null,
   origin: requestOrigin, privateDir: path.join(UPLOAD_DIR, ".beat-private"), uploadDir: UPLOAD_DIR,
   async payout(artist, cents) {
     if (!artist.stripeAccountId) return {};

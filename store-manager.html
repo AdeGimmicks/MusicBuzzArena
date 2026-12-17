@@ -249,7 +249,7 @@
         <section class="manager-dashboard-section" id="managerDownloads" data-section-title="Downloads">
           <div class="manager-section-heading">
             <div><p class="eyebrow">Purchases</p><h2>Downloads Management</h2></div>
-            <div class="manager-topbar-actions"><button class="secondary-button" id="exportDownloadsCsv" type="button">Export CSV</button><button class="secondary-button" type="button">Export Excel</button></div>
+            <div class="manager-topbar-actions"><button class="secondary-button" id="exportDownloadsCsv" type="button">Export CSV for Excel</button></div>
           </div>
           <section class="manager-console-card">
             <div class="manager-tools">
@@ -618,6 +618,12 @@
 
     <script src="mba-storage.js"></script>
     <script src="platform-config.js"></script>
-    <script src="store-manager.js?v=20261108-listening-clicks"></script>
+    <dialog id="managerStemDialog" class="manager-console-card" aria-labelledby="managerStemTitle">
+      <h3 id="managerStemTitle">Beat stems</h3>
+      <p class="form-message" role="status"></p>
+      <div class="manager-topbar-actions" data-stem-actions></div>
+      <form method="dialog"><button class="secondary-button">Close</button></form>
+    </dialog>
+    <script src="store-manager.js?v=manager-stems"></script>
   </body>
 </html>

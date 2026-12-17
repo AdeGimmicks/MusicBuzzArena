@@ -844,7 +844,7 @@ function renderArtists() {
           <mark>${escapeText(artist.status || "approved")}</mark>
           <div class="manager-row-actions">
             <a href="${escapeAttr(artistCatalogPath(artist))}" target="_blank" rel="noreferrer">View Artist</a>
-            <a href="/upload" target="_blank" rel="noreferrer">Open Dashboard</a>
+            <a href="/artist-dashboard?artist=${encodeURIComponent(artist.id)}" target="_blank" rel="noreferrer">Open Dashboard</a>
             <button type="button" data-artist-analytics="${artist.id}">Analytics</button>
             <button type="button" data-edit-artist="${artist.id}">Edit Artist</button>
             <button type="button" data-artist-status="suspended">Suspend Artist</button>
@@ -902,6 +902,7 @@ function renderSongs() {
             <a href="${escapeAttr(releaseCatalogPath(release))}" target="_blank" rel="noreferrer">View</a>
             <button type="button" data-release-analytics="${release.id}">Analytics</button>
             <button type="button" data-edit-song="${release.id}">Edit</button>
+            ${release.releaseType === "Beat / Instrumental" ? '<button type="button" data-generate-stems>Generate Stems from WAV</button>' : ""}
             <button type="button" data-song-status="approved">Approve</button>
             <button type="button" data-song-status="unpublished">Unpublish</button>
             <button type="button" data-song-status="denied">Reject</button>
@@ -2112,6 +2113,104 @@ siteForm.addEventListener("submit", async (event) => {
   message(siteMessage, `${saveLabel} saved.`);
 });
 
+const stemDialog = document.querySelector("#managerStemDialog");
+let stemDialogRequest = 0;
+
+async function showStemTools(release) {
+  const generation = ++stemDialogRequest;
+  const status = stemDialog.querySelector("[role=status]");
+  const actions = stemDialog.querySelector("[data-stem-actions]");
+  const endpoint = (action, query = {}) =>
+    "/api/beats/manager/" + action + "?" + new URLSearchParams({ release: release.id, ...query });
+  const request = async (action, options, query) => {
+    const response = await fetch(endpoint(action, query), options);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "The stems request failed.");
+    return payload;
+  };
+  const button = (label, run) => {
+    const control = document.createElement("button");
+    control.className = "secondary-button";
+    control.type = "button";
+    control.textContent = label;
+    control.onclick = async () => {
+      control.disabled = true;
+      try { await run(); }
+      catch (error) { message(status, error.message, "error"); }
+      finally { control.disabled = false; }
+    };
+    actions.append(control);
+  };
+  const link = (label, action) => {
+    const control = document.createElement("a");
+    control.className = "secondary-button";
+    control.textContent = label;
+    control.href = endpoint(action);
+    actions.append(control);
+  };
+
+  stemDialog.querySelector("h3").textContent = "Stems for " + release.title;
+  if (!stemDialog.open) stemDialog.showModal();
+  const refresh = async () => {
+    const state = await request("stems");
+    if (!stemDialog.open || generation !== stemDialogRequest) return;
+    actions.replaceChildren();
+    if (state.stems) {
+      message(status, "Stems ZIP attached. It appears in the producer’s beat files and is included in eligible new purchases.");
+      link("Download stems ZIP", "zip");
+      return;
+    }
+    if (!state.wav || state.sold) {
+      message(status, state.sold ? "This beat has already sold exclusively." : "This beat has no saved original WAV.", "error");
+      return;
+    }
+    if (state.job === "running") {
+      message(status, "Separating drums, bass, vocals, and other instruments…", "pending");
+      window.setTimeout(() => {
+        if (stemDialog.open && generation === stemDialogRequest) refresh().catch((error) => message(status, error.message, "error"));
+      }, 4000);
+      return;
+    }
+    message(status, state.job === "failed" ? "Generation failed. Try again or attach a ZIP."
+      : state.available ? "Generate estimated stems from the saved WAV."
+      : "Server separation is unavailable on this host. You can download the saved WAV and attach a stems ZIP.");
+    if (state.available) button("Generate and attach ZIP", async () => {
+      await request("stems", { method: "POST" });
+      await refresh();
+    });
+    link("Download original WAV", "wav");
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = ".zip";
+    picker.setAttribute("aria-label", "Stems ZIP to attach");
+    actions.append(picker);
+    button("Attach stems ZIP", async () => {
+      const file = picker.files[0];
+      if (!file || file.size > state.limit) throw new Error("Choose a stems ZIP up to 500 MB.");
+      const token = crypto.randomUUID();
+      for (let offset = 0; offset < file.size; offset += state.chunkSize) {
+        message(status, `Uploading stems ZIP… ${Math.floor(100 * offset / file.size)}%`, "pending");
+        await request("attach", { method: "POST", body: file.slice(offset, offset + state.chunkSize) },
+          { token, offset, total: file.size, name: file.name });
+      }
+      await refresh();
+    });
+  };
+  actions.replaceChildren();
+  message(status, "Checking saved beat files…", "pending");
+  await refresh().catch((error) => message(status, error.message, "error"));
+}
+
+function openArtistMessage(artistId) {
+  showManagerSection("managerSubscribers");
+  if (subscriberArtistSelect) subscriberArtistSelect.value = artistId;
+  if (subscriberMessageForm?.artistId) subscriberMessageForm.artistId.value = artistId;
+  updateSubscriberReleaseOptions();
+  updateSubscriberRecipientPreview();
+  subscriberMessageForm.scrollIntoView({ behavior: "smooth", block: "start" });
+  subscriberMessageForm.subject.focus({ preventScroll: true });
+}
+
 managerArtistTable?.addEventListener("click", async (event) => {
   const row = event.target.closest("[data-id]");
   if (!row) return;
@@ -2119,10 +2218,13 @@ managerArtistTable?.addEventListener("click", async (event) => {
   if (!artist) return;
 
   if (event.target.closest("[data-edit-artist]")) {
-    managerArtistForm.id.value = artist.id;
+    managerArtistForm.elements.namedItem("id").value = artist.id;
     managerArtistForm.name.value = artist.name || "";
     managerArtistForm.bio.value = artist.bio || "";
     managerArtistForm.status.value = artist.status || "approved";
+    message(managerArtistMessage, "Editing " + (artist.name || "artist") + ".", "pending");
+    managerArtistForm.scrollIntoView({ behavior: "smooth", block: "start" });
+    managerArtistForm.elements.namedItem("name").focus({ preventScroll: true });
   }
 
   if (event.target.closest("[data-artist-analytics]")) {
@@ -2145,13 +2247,13 @@ managerArtistTable?.addEventListener("click", async (event) => {
   }
 
   if (event.target.closest("[data-message-artist]")) {
-    message(managerArtistMessage, `Message workflow selected for ${artist.name || "artist"}.`, "pending");
+    openArtistMessage(artist.id);
   }
 });
 
 managerArtistForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const artist = currentStore.artists.find((item) => item.id === managerArtistForm.id.value);
+  const artist = currentStore.artists.find((item) => item.id === managerArtistForm.elements.namedItem("id").value);
   if (!artist) {
     message(managerArtistMessage, "Choose an artist to edit first.", "error");
     return;
@@ -2159,8 +2261,12 @@ managerArtistForm?.addEventListener("submit", async (event) => {
   artist.name = managerArtistForm.name.value.trim();
   artist.bio = managerArtistForm.bio.value.trim();
   artist.status = managerArtistForm.status.value;
-  await saveAndRender();
-  message(managerArtistMessage, "Artist saved.");
+  try {
+    await saveAndRender();
+    message(managerArtistMessage, "Artist saved.");
+  } catch (error) {
+    message(managerArtistMessage, error.message, "error");
+  }
 });
 
 managerSongTable?.addEventListener("click", async (event) => {
@@ -2169,8 +2275,13 @@ managerSongTable?.addEventListener("click", async (event) => {
   const release = currentStore.releases.find((item) => item.id === row.dataset.id);
   if (!release) return;
 
+  if (event.target.closest("[data-generate-stems]")) {
+    await showStemTools(release);
+    return;
+  }
+
   if (event.target.closest("[data-edit-song]")) {
-    managerSongForm.id.value = release.id;
+    managerSongForm.elements.namedItem("id").value = release.id;
     managerSongForm.title.value = release.title || "";
     managerSongForm.artistName.value = release.artistName || "";
     managerSongForm.genre.value = release.genre || "";
@@ -2213,7 +2324,7 @@ managerSongTable?.addEventListener("click", async (event) => {
 
 managerSongForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const release = currentStore.releases.find((item) => item.id === managerSongForm.id.value);
+  const release = currentStore.releases.find((item) => item.id === managerSongForm.elements.namedItem("id").value);
   if (!release) {
     message(managerSongMessage, "Choose a release to edit first.", "error");
     return;
@@ -2233,8 +2344,12 @@ managerSongForm?.addEventListener("submit", async (event) => {
     if (embedInput) release.streamingEmbeds[key] = normalizeLink(embedInput.value);
   });
   release.updatedAt = new Date().toISOString();
-  await saveAndRender();
-  message(managerSongMessage, "Release saved.");
+  try {
+    await saveAndRender();
+    message(managerSongMessage, "Release saved.");
+  } catch (error) {
+    message(managerSongMessage, error.message, "error");
+  }
 });
 
 managerPayoutTable?.addEventListener("click", async (event) => {
@@ -2311,12 +2426,7 @@ subscriberTemplateList?.addEventListener("click", async (event) => {
 managerSubscriberTable?.addEventListener("click", async (event) => {
   const messageButton = event.target.closest("[data-message-subscriber-artist]");
   if (messageButton) {
-    const artistId = messageButton.dataset.messageSubscriberArtist;
-    showManagerSection("managerSubscribers");
-    if (subscriberArtistSelect) subscriberArtistSelect.value = artistId;
-    if (subscriberMessageForm?.artistId) subscriberMessageForm.artistId.value = artistId;
-    renderSubscribers();
-    subscriberMessageForm?.subject?.focus();
+    openArtistMessage(messageButton.dataset.messageSubscriberArtist);
     return;
   }
 
