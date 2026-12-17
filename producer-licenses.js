@@ -101,7 +101,7 @@
       fields.append(group);
     }
     for (const [kind, label, accept] of [
-      ["preview", "Custom preview (optional MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
+      ["preview", "Preview clip for WAV-only beats (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
       ["wav", "Original WAV", ".wav"], ["stems", "Optional stems (ZIP)", ".zip"],
     ]) {
       const box = document.createElement("div");

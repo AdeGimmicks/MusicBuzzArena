@@ -476,8 +476,8 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     if (route === "preview" && method === "GET") {
       publicBeat(store, id);
       const files = (await activeSettings(id))?.files;
-      if (files?.preview) return streamFile(response, files.preview, "preview");
       const clip = await originalPreview(files);
+      if (!clip && files?.preview) return streamFile(response, files.preview, "preview");
       if (!clip) fail(404, "Preview not found.");
       response.writeHead(200, { "Content-Type": "audio/mpeg", "Content-Length": clip.length,
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" });

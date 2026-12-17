@@ -684,8 +684,9 @@ function updateBeatUploadGuidance() {
   note.hidden = !isBeat || uploadWizardStep !== 2;
   input.disabled = isBeat;
   input.closest("label").style.display = isBeat ? "none" : "";
-  releaseForm.elements.price.closest("label").style.display = isBeat ? "none" : "";
-  document.getElementById("releasePriceHeading").textContent = isBeat ? "Preview settings" : "Price and preview settings";
+  const previewSettings = document.getElementById("releasePreviewSettings");
+  previewSettings.classList.toggle("is-hidden", isBeat);
+  previewSettings.querySelectorAll("input").forEach((field) => { field.disabled = isBeat; });
   if (isBeat && uploadWizardStep > 1) {
     window.MBAProducerLicenses?.showInUpload({
       getId: () => releaseForm.editingId.value,
@@ -774,12 +775,14 @@ async function saveReleaseDraft() {
   release.mood = [releaseForm.moodPrimary.value, releaseForm.moodSecondary.value].filter(Boolean);
   const price = Number(releaseForm.price.value);
   if (Number.isFinite(price)) release.price = price;
-  const previewStart = parsePreviewTime(releaseForm.previewStart.value, DEFAULT_PREVIEW_START);
-  const previewEnd = parsePreviewTime(releaseForm.previewEnd.value, DEFAULT_PREVIEW_END);
-  if (Number.isFinite(previewStart) && Number.isFinite(previewEnd) && previewEnd > previewStart) {
-    release.previewStart = previewStart;
-    release.previewEnd = previewEnd;
-    release.previewDuration = previewEnd - previewStart;
+  if (type !== "Beat / Instrumental") {
+    const previewStart = parsePreviewTime(releaseForm.previewStart.value, DEFAULT_PREVIEW_START);
+    const previewEnd = parsePreviewTime(releaseForm.previewEnd.value, DEFAULT_PREVIEW_END);
+    if (Number.isFinite(previewStart) && Number.isFinite(previewEnd) && previewEnd > previewStart) {
+      release.previewStart = previewStart;
+      release.previewEnd = previewEnd;
+      release.previewDuration = previewEnd - previewStart;
+    }
   }
   release.location = [release.cityState, release.country].filter(Boolean).join(", ");
   release.streaming = formLinks(releaseForm, STREAMING_LINKS);
@@ -2218,17 +2221,19 @@ releaseForm.addEventListener("submit", async (event) => {
     release.cityState = releaseForm.cityState.value.trim();
     release.location = [release.cityState, release.country].filter(Boolean).join(", ");
     release.price = Number(releaseForm.price.value || 0);
-    const previewStart = parsePreviewTime(releaseForm.previewStart.value, DEFAULT_PREVIEW_START);
-    const requestedPreviewEnd = parsePreviewTime(releaseForm.previewEnd.value, DEFAULT_PREVIEW_END);
-    if (!Number.isFinite(previewStart) || !Number.isFinite(requestedPreviewEnd) || requestedPreviewEnd <= previewStart) {
-      message(releaseMessage, "Enter preview times like 0:30 and 1:30. Preview stop must be after preview start.", "error");
-      return;
+    if (type !== "Beat / Instrumental") {
+      const previewStart = parsePreviewTime(releaseForm.previewStart.value, DEFAULT_PREVIEW_START);
+      const requestedPreviewEnd = parsePreviewTime(releaseForm.previewEnd.value, DEFAULT_PREVIEW_END);
+      if (!Number.isFinite(previewStart) || !Number.isFinite(requestedPreviewEnd) || requestedPreviewEnd <= previewStart) {
+        message(releaseMessage, "Enter preview times like 0:30 and 1:30. Preview stop must be after preview start.", "error");
+        return;
+      }
+      release.previewStart = previewStart;
+      release.previewEnd = requestedPreviewEnd;
+      release.previewDuration = release.previewEnd - release.previewStart;
+      releaseForm.previewStart.value = formatPreviewTime(previewStart);
+      releaseForm.previewEnd.value = formatPreviewTime(requestedPreviewEnd);
     }
-    release.previewStart = previewStart;
-    release.previewEnd = requestedPreviewEnd;
-    release.previewDuration = release.previewEnd - release.previewStart;
-    releaseForm.previewStart.value = formatPreviewTime(previewStart);
-    releaseForm.previewEnd.value = formatPreviewTime(requestedPreviewEnd);
     release.donationAmount = 0;
     release.donationLink = "";
     release.streaming = formLinks(releaseForm, STREAMING_LINKS);

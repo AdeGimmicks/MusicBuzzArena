@@ -166,12 +166,15 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     } }, { owner: true });
     assert.equal(saved.status, 200);
     assert.equal(await service.canPublish(release.id), true);
+    const beatConfig = beats.rows.get(release.id);
+    // An older custom preview must not override the beginning of the original MP3.
+    beatConfig.files.preview = { id: "unused-custom-preview" };
     const preview = await call("preview?release=" + release.id);
     assert.equal(preview.status, 200);
     assert.equal(preview.headers["Content-Type"], "audio/mpeg");
     const framesInThirtySeconds = Math.floor(44100 * 30 / 1152);
     assert.deepEqual(preview.body, original.subarray(0, framesInThirtySeconds * frame.length));
-    const beatConfig = beats.rows.get(release.id);
+    delete beatConfig.files.preview;
     const wav = beatConfig.files.wav;
     delete beatConfig.files.wav;
     const mp3Only = (await call("catalog")).body.beats[0];

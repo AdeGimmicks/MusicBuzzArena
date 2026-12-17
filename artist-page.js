@@ -1013,9 +1013,10 @@ function linkHubPage(release, artist) {
     const progress = wrap.querySelector(".cover-progress span");
     const skipBack = wrap.querySelector(".cover-skip-back");
     const skipForward = wrap.querySelector(".cover-skip-forward");
-    const previewStart = Math.max(0, Number(release.previewStart || 0));
+    const isBeat = release.releaseType === "Beat / Instrumental";
+    const previewStart = isBeat ? 0 : Math.max(0, Number(release.previewStart || 0));
     const requestedPreviewEnd = Number(release.previewEnd || previewStart + Number(release.previewDuration || 60));
-    const configuredPreviewEnd = requestedPreviewEnd > previewStart ? requestedPreviewEnd : previewStart + 60;
+    const configuredPreviewEnd = isBeat ? 30 : (requestedPreviewEnd > previewStart ? requestedPreviewEnd : previewStart + 60);
     const previewEnd = () =>
       Number.isFinite(audio.duration) ? Math.min(configuredPreviewEnd, audio.duration) : configuredPreviewEnd;
     let playCounted = false;

@@ -2922,6 +2922,11 @@ async function saveArtistStore(request, response) {
       return sendJson(response, 409, { error: "A release with beat licenses must remain a Beat / Instrumental." });
     }
     const wasPublishedBeat = previous?.status === "approved" && previous.releaseType === "Beat / Instrumental";
+    if (isBeat) {
+      release.previewStart = 0;
+      release.previewEnd = release.previewDuration = 30;
+      release.allowComplimentaryFullListen = false;
+    }
     if (isBeat && release.status === "approved" && !wasPublishedBeat) {
       if (!await beatLicenses.canPublish(release.id)) {
         return sendJson(response, 409, { error: `“${release.title || "Untitled beat"}” needs one enabled license with its original audio files before it can go live. An original MP3 also provides the preview.` });
@@ -4111,10 +4116,10 @@ async function serveStatic(request, response) {
       const routePath = requestedPath === "/download.html" ? "/download" : requestedPath;
       context = await releaseSocialContextForPath(request, routePath, isDownload ? url.searchParams.get("release") || "" : "", getPageStore);
       if (isDownload && context?.download?.release.releaseType === "Beat / Instrumental") {
+        context.download.release.previewStart = 0;
         context.download.release.licensedBeat = await beatLicenses.usesLicenses(context.releaseId);
         if (context.download.release.licensedBeat) {
           context.download.release.audioUrl = `/api/beats/preview?release=${encodeURIComponent(context.releaseId)}`;
-          context.download.release.previewStart = 0;
         }
       }
       const html = applyReleaseSocialMetadata(file.toString("utf8"), context);

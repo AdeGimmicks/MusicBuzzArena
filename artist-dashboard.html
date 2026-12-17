@@ -128,7 +128,7 @@
         <section class="artist-dashboard-section" id="songsSection" data-section-title="Audio">
           <div id="producerLicenseHome"><details class="artist-console-card" id="producerLicenses">
             <summary>Beat Licenses &amp; Files</summary>
-            <p>Upload an original MP3 to automatically preview up to 30 seconds from the start, or add a custom MP3 preview. Generate an MP3 from your WAV if you need one. Add a stems ZIP up to 500 MB for Unlimited and Exclusive buyers. Edit any license price and select Save Beat Licenses to update a published beat.</p>
+            <p>Beat previews automatically play up to 30 seconds from the start of the original MP3. For a WAV-only release, you can upload an MP3 clip from the start of the beat. Generate an MP3 from your WAV if you need one. Add a stems ZIP up to 500 MB for Unlimited and Exclusive buyers. Edit any license price and select Save Beat Licenses to update a published beat.</p>
             <label id="producerLicenseRelease">Beat <select><option>Choose a beat</option></select></label>
             <p role="status"></p>
             <div class="creator-form" data-license-files></div>
@@ -494,10 +494,10 @@
                     </div>
                   </section>
 
-                  <section class="upload-form-group upload-wizard-panel" data-upload-step="3">
+                  <section id="releasePreviewSettings" class="upload-form-group upload-wizard-panel" data-upload-step="3">
                     <div class="artist-card-heading">
                       <p class="eyebrow">Release settings</p>
-                      <h3 id="releasePriceHeading">Price and preview settings</h3>
+                      <h3>Price and preview settings</h3>
                     </div>
                     <div class="form-row">
                       <label>
@@ -938,7 +938,7 @@
     <script src="mba-storage.js?v=20261107-upload-fix"></script>
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
-    <script src="/producer-licenses.js?v=wav-mp3-stems"></script>
-    <script src="artist-dashboard.js?v=beat-release-save"></script>
+    <script src="/producer-licenses.js?v=automatic-preview-start"></script>
+    <script src="artist-dashboard.js?v=automatic-preview-start"></script>
   </body>
 </html>
