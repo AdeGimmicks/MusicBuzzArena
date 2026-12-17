@@ -2924,7 +2924,7 @@ async function saveArtistStore(request, response) {
     const wasPublishedBeat = previous?.status === "approved" && previous.releaseType === "Beat / Instrumental";
     if (isBeat && release.status === "approved" && !wasPublishedBeat) {
       if (!await beatLicenses.canPublish(release.id)) {
-        return sendJson(response, 409, { error: "Set up at least one beat license and upload its files in Review & Publish before publishing." });
+        return sendJson(response, 409, { error: `“${release.title || "Untitled beat"}” needs one enabled license with its original audio files before it can go live. An original MP3 also provides the preview.` });
       }
       release.audioUrl ||= `/api/beats/preview?release=${encodeURIComponent(release.id)}`;
     }

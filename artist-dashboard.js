@@ -742,7 +742,7 @@ async function saveReleaseDraft() {
   const editingId = releaseForm.editingId.value;
   const existingIndex = currentStore.releases.findIndex((item) => item.id === editingId);
   const existing = existingIndex >= 0 ? currentStore.releases[existingIndex] : null;
-  const release = existing || {
+  const release = existing ? { ...existing } : {
     id: window.MBA.uid("release"),
     artistId: artist.id,
     downloads: 0,
@@ -802,9 +802,7 @@ async function saveReleaseDraft() {
     release.audioName = releaseForm.audio.files[0].name;
   }
   release.updatedAt = new Date().toISOString();
-  if (existingIndex >= 0) currentStore.releases[existingIndex] = release;
-  else currentStore.releases.unshift(release);
-  currentStore = await window.MBA.saveStore(currentStore, {
+  currentStore = await window.MBA.saveStore({ releases: [release] }, {
     clears: [
       { collection: "releases", id: release.id, fields: ["streaming", "streamingEmbeds", "mood", "tracks"], value: null },
       { collection: "releases", id: release.id, fields: ["streaming"], value: release.streaming },
@@ -2184,7 +2182,9 @@ releaseForm.addEventListener("submit", async (event) => {
     const type = releaseTypeValue();
     if (!validateTrackList(type)) return;
     if (type === "Beat / Instrumental" && saveStatus === "approved") {
-      await window.MBAProducerLicenses.preparePublish();
+      const published = currentStore.releases.some((item) => item.id === releaseForm.editingId.value &&
+        item.status === "approved" && item.releaseType === type);
+      await window.MBAProducerLicenses.preparePublish({ published });
     }
 
     const editingId = releaseForm.editingId.value;
@@ -2193,7 +2193,7 @@ releaseForm.addEventListener("submit", async (event) => {
     const cover = await uploadArtistMedia(releaseForm.cover.files[0], "image");
     const audioUrl = isMultiTrackRelease(type) || type === "Beat / Instrumental" ? "" : await uploadArtistMedia(releaseForm.audio.files[0], "audio");
 
-    const release = existing || {
+    const release = existing ? { ...existing } : {
       id: window.MBA.uid("release"),
       artistId: artist.id,
       downloads: 0,
@@ -2251,17 +2251,9 @@ releaseForm.addEventListener("submit", async (event) => {
       release.audioName = releaseForm.audio.files[0].name;
     }
     release.updatedAt = new Date().toISOString();
-    if (existingIndex >= 0) {
-      currentStore.releases[existingIndex] = release;
-    } else {
-      currentStore.releases.unshift(release);
-    }
-    if (release.status !== "approved" && artist.featuredReleaseId === release.id) {
-      artist.featuredReleaseId = "";
-      artist.bannerReleaseId = "";
-    }
-
-    currentStore = await window.MBA.saveStore(currentStore, {
+    const artistUpdate = release.status !== "approved" && artist.featuredReleaseId === release.id
+      ? [{ ...artist, featuredReleaseId: "", bannerReleaseId: "" }] : [];
+    currentStore = await window.MBA.saveStore({ releases: [release], artists: artistUpdate }, {
       clears: [
         { collection: "releases", id: release.id, fields: ["streaming"], value: release.streaming },
         { collection: "releases", id: release.id, fields: ["streamingEmbeds"], value: release.streamingEmbeds },
@@ -2296,14 +2288,18 @@ async function setReleasePublicationStatus(releaseId, status) {
       return;
     }
   }
-  release.status = status;
-  release.updatedAt = new Date().toISOString();
+  const updated = { ...release, status, updatedAt: new Date().toISOString() };
   const artist = primaryArtist();
-  if (status !== "approved" && artist.featuredReleaseId === release.id) {
-    artist.featuredReleaseId = "";
-    artist.bannerReleaseId = "";
+  const artists = status !== "approved" && artist.featuredReleaseId === release.id
+    ? [{ ...artist, featuredReleaseId: "", bannerReleaseId: "" }] : [];
+  try {
+    currentStore = await window.MBA.saveStore({ releases: [updated], artists });
+  } catch (error) {
+    fillReleaseForm(release);
+    showDashboardSection("songEditorSection");
+    message(releaseMessage, error.message, "error");
+    return;
   }
-  currentStore = await window.MBA.saveStore(currentStore);
   renderDashboardReleases();
   message(
     releaseMessage,

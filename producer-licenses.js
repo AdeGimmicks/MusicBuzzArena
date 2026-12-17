@@ -235,7 +235,7 @@
       releasePicker.hidden = false;
       document.getElementById("producerLicenseHome").append(panel);
     },
-    async preparePublish() {
+    async preparePublish({ published = false } = {}) {
       if (!uploadContext) throw new Error("Open the beat upload to set up its licenses.");
       if (busy) throw new Error("Wait for the current beat file or settings to finish saving.");
       if (loading) await loading;
@@ -247,10 +247,10 @@
       const uploaded = [...(record?.files || []), ...pendingFiles.map((input) => input.dataset.beatFile)];
       const usable = Object.entries(data.tiers).some(([key, tier]) =>
         form.elements[key + "-enabled"].checked && tier.required.every((kind) => uploaded.includes(kind)));
-      if (!uploaded.includes("mp3") && !(uploaded.includes("wav") && uploaded.includes("preview"))) {
+      if (!published && !uploaded.includes("mp3") && !(uploaded.includes("wav") && uploaded.includes("preview"))) {
         throw new Error("Add an original MP3, or add an original WAV and a custom MP3 preview.");
       }
-      if (!usable) throw new Error("Enable at least one license that matches the files you added.");
+      if (!published && !usable) throw new Error("Enable at least one license that matches the files you added.");
       for (const input of pendingFiles) await uploaders.get(input)();
       await save();
     },
