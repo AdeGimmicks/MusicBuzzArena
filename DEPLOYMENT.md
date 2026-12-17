@@ -173,3 +173,10 @@ and separator together. Keep automatic separation off on the 512 MB starter
 instance. A manager can generate the archive locally with
 `python scripts/generate-beat-stems.py original.wav stems.zip` and attach it
 from the same dialog.
+
+For Render on the 2 GB plan or above, use
+`npm ci && npm run build && sh scripts/install-stem-runtime.sh` as the build
+command and set `STEM_PYTHON=.stem-venv/bin/python` and
+`TORCH_HOME=/var/data/stem-models` in the service environment. Keep the
+existing upload disk attached. An authenticated manager can verify the
+setup by generating stems for a beat with a saved WAV and no existing ZIP.

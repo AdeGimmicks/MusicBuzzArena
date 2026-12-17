@@ -14,7 +14,12 @@ def generate(source, destination):
         subprocess.run(
             [sys.executable, "-m", "demucs", "-n", "htdemucs", "-d", "cpu",
              "--segment", "4", "--shifts", "0", "--flac", "-o", str(work), str(source)],
-            env={**os.environ, "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2"},
+            env={
+                **os.environ,
+                "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""),
+                "OMP_NUM_THREADS": "2",
+                "MKL_NUM_THREADS": "2",
+            },
             check=True,
         )
         separated = work / "htdemucs" / source.stem

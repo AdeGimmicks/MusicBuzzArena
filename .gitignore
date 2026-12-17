@@ -11,3 +11,5 @@ data/musicbusiness-arena.json
 
 # Uploaded audio/images are user content. Use a Render persistent disk or external object storage in production.
 uploads/
+
+.stem-venv/
