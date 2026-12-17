@@ -128,7 +128,7 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     const uploadRoute = "upload?release=" + release.id + "&kind=stems";
     assert.equal((await call(uploadRoute, stemsZip)).status, 403);
     assert.equal((await call(uploadRoute, stemsZip, { owner: true })).status, 200);
-    const stemPart = `stem-part?release=${release.id}&token=${originalId}&offset=0&total=${stemsZip.length}`;
+    const stemPart = `stem-part?release=${release.id}&token=${originalId}&offset=0&total=${stemsZip.length}&name=original-stems.zip`;
     assert.equal((await call(stemPart, stemsZip, { owner: true })).status, 200);
 
     const config = beats.rows.get(release.id);
@@ -157,6 +157,8 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
 
     const ownerSettings = await call("settings", undefined, { owner: true });
     assert.ok(ownerSettings.body.records[0].files.includes("stems"));
+    assert.equal(ownerSettings.body.records[0].fileNames.stems, "original-stems.zip");
+    assert.equal((await call("saved-preview?release=" + release.id)).status, 403);
 
     const saved = await call("settings?release=" + release.id, { bpm: 92, musicalKey: "A minor", licenses: {
       basic: { enabled: true, cents: 2400, terms: "Producer-supplied terms" },

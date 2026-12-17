@@ -101,17 +101,42 @@
       fields.append(group);
     }
     for (const [kind, label, accept] of [
-      ["preview", "Preview clip for WAV-only beats (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
+      ["preview", "Custom preview (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
       ["wav", "Original WAV", ".wav"], ["stems", "Optional stems (ZIP)", ".zip"],
     ]) {
       const box = document.createElement("div");
-      const caption = record?.files.includes(kind) ? label + " · uploaded" : label;
-      const input = field(box, caption, "file", { accept, disabled: !!record?.sold });
+      const attachment = document.createElement("p");
+      const fileStatus = document.createElement("strong");
+      fileStatus.dataset.savedBeatFile = kind;
+      attachment.append(fileStatus);
+      box.append(attachment);
+      if (kind === "preview") {
+        const player = document.createElement("audio");
+        player.controls = true;
+        player.preload = "none";
+        player.setAttribute("aria-label", "Listen to saved custom preview");
+        player.hidden = true;
+        attachment.append(player);
+      }
+      const input = field(box, label, "file", { accept, disabled: !!record?.sold });
       input.dataset.beatFile = kind;
       const button = document.createElement("button");
-      button.textContent = kind === "stems"
-        ? record?.files.includes(kind) ? "Replace stems ZIP" : "Upload stems ZIP"
-        : "Upload file";
+      const showAttachment = (saved) => {
+        const attached = saved?.files.includes(kind);
+        const filename = saved?.fileNames?.[kind];
+        fileStatus.textContent = attached ? `${label} · attached${filename ? " · " + filename : ""}` : label;
+        if (attached) {
+          input.parentElement.firstChild.textContent = "Choose replacement";
+          const player = attachment.querySelector("audio");
+          if (player) {
+            player.src = "/api/beats/saved-preview?" + new URLSearchParams({ release: saved.releaseId, ...(artist ? { artist } : {}) });
+            player.hidden = false;
+          }
+        }
+        button.textContent = attached ? "Replace " + (kind === "stems" ? "stems ZIP" : "file")
+          : kind === "stems" ? "Upload stems ZIP" : "Upload file";
+      };
+      showAttachment(record);
       button.type = "button";
       button.className = "secondary-button";
       button.disabled = !!record?.sold;
@@ -133,13 +158,13 @@
             if (kind === "stems" && data.stemChunkSize && file.size > data.stemChunkSize) {
               await uploadStems(id, file);
             } else {
-              await request("upload", { release: id, kind }, { method: "POST", body: file });
+              await request("upload", { release: id, kind, name: file.name }, { method: "POST", body: file });
             }
             const saved = getOrCreateRecord(id);
             if (!saved.files.includes(kind)) saved.files.push(kind);
-            input.parentElement.firstChild.textContent = label + " · uploaded";
+            (saved.fileNames ??= {})[kind] = file.name;
+            showAttachment(saved);
             input.value = "";
-            if (kind === "stems") button.textContent = "Replace stems ZIP";
             if (selectedId() === id) updateAvailability();
             status.textContent = label + " saved.";
             if (kind === "wav" && shouldGenerateMp3()) await generateMp3(id);
@@ -182,7 +207,7 @@
     for (let offset = 0; offset < file.size; offset += data.stemChunkSize) {
       const end = Math.min(offset + data.stemChunkSize, file.size);
       status.textContent = `Uploading stems ZIP… ${Math.floor(100 * offset / file.size)}%`;
-      await request("stem-part", { release: id, token, offset, total: file.size },
+      await request("stem-part", { release: id, token, offset, total: file.size, name: file.name },
         { method: "POST", body: file.slice(offset, end) });
     }
   }
@@ -197,7 +222,11 @@
     await request("generate-mp3", { release: id }, { method: "POST" });
     const saved = getOrCreateRecord(id);
     if (!saved.files.includes("mp3")) saved.files.push("mp3");
-    files.querySelector('[data-beat-file="mp3"]').parentElement.firstChild.textContent = "Original MP3 · generated";
+    (saved.fileNames ??= {}).mp3 = "Generated from WAV.mp3";
+    const mp3Input = files.querySelector('[data-beat-file="mp3"]');
+    mp3Input.parentElement.firstChild.textContent = "Choose replacement";
+    mp3Input.parentElement.nextElementSibling.textContent = "Replace file";
+    files.querySelector('[data-saved-beat-file="mp3"]').textContent = "Original MP3 · attached · Generated from WAV.mp3";
     files.querySelector("[data-beat-conversion]").hidden = true;
     updateAvailability();
     status.textContent = "MP3 generated from your WAV and saved.";

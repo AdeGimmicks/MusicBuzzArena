@@ -225,7 +225,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     return order;
   }
 
-  async function upload(source, response, collection, config, release, kind, size) {
+  async function upload(source, response, collection, config, release, kind, size, originalName) {
     if (!Object.hasOwn(EXTENSIONS, kind)) fail(400, "Unknown file format.");
     const limit = kind === "preview" ? 10 * MiB : kind === "stems" ? STEM_LIMIT : 250 * MiB;
     if (!Number.isSafeInteger(size) || size < 4 || size > limit) {
@@ -265,7 +265,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
         }
       }
       if (kind === "preview" && ["mp3", "wav"].some((key) => config.files?.[key]?.digest === digest)) fail(400, "Upload a separate preview file.");
-      await saveFile(collection, config, kind, { id, digest });
+      await saveFile(collection, config, kind, { id, digest, name: text(originalName, 200) });
     } catch (error) {
       await fs.promises.rm(destination, { force: true });
       throw error;
@@ -317,7 +317,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
       }, fs.createWriteStream(target, { flags: offset === 0 ? "w" : "a", mode: 0o600 }));
       if (received !== size) fail(400, "The stems upload part is incomplete.");
       if (offset + size === total) {
-        await upload(fs.createReadStream(target), response, collection, config, release, "stems", total);
+        await upload(fs.createReadStream(target), response, collection, config, release, "stems", total, query.get("name"));
         await fs.promises.rm(target, { force: true });
         await fs.promises.rm(metadata, { force: true });
       } else {
@@ -354,7 +354,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
       await fs.promises.chmod(destination, 0o600);
       const stat = await fs.promises.stat(destination);
       if (stat.size >= 250 * MiB || !await makeBeatPreview(destination)) fail(422, "The WAV could not be converted to a usable MP3.");
-      await saveFile(collection, config, "mp3", { id, digest: await fileHash(destination) });
+      await saveFile(collection, config, "mp3", { id, digest: await fileHash(destination), name: "Generated from WAV.mp3" });
     } catch (error) {
       await fs.promises.rm(destination, { force: true });
       if (error.beatStatus) throw error;
@@ -380,13 +380,13 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     });
   }
 
-  async function streamFile(response, file, kind, name) {
+  async function streamFile(response, file, kind, name, privatePreview = false) {
     if (!file || !/^[a-f0-9-]{36}$/.test(file.id)) fail(404, "File not found.");
     const target = filename(file.id, kind);
     const stat = await fs.promises.stat(target).catch(() => null);
     if (!stat?.isFile()) fail(404, "File not found.");
     response.writeHead(200, { "Content-Type": { preview: "audio/mpeg", mp3: "audio/mpeg", wav: "audio/wav", stems: "application/zip" }[kind],
-      "Content-Length": stat.size, "X-Content-Type-Options": "nosniff", "Cache-Control": kind === "preview" ? "no-cache" : "private, no-store",
+      "Content-Length": stat.size, "X-Content-Type-Options": "nosniff", "Cache-Control": kind === "preview" && !privatePreview ? "no-cache" : "private, no-store",
       ...(name ? { "Content-Disposition": `attachment; filename="${name}.${EXTENSIONS[kind]}"` } : {}) });
     await pipeline(fs.createReadStream(target), response);
   }
@@ -483,7 +483,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" });
       return response.end(clip);
     }
-    if (!["settings", "upload", "stem-part", "generate-mp3"].includes(route)) fail(404, "Beat endpoint not found.");
+    if (!["settings", "upload", "stem-part", "generate-mp3", "saved-preview"].includes(route)) fail(404, "Beat endpoint not found.");
     const session = artistSession(request)?.session;
     if (!session || !store.artistAccounts?.some((account) => account.id === session.accountId && account.emailVerified)) fail(403, "Sign in with a verified artist account.");
     if (route === "settings" && method === "GET") {
@@ -491,11 +491,16 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
       const records = await beats.find({ artistId: session.artistId }).toArray();
       return sendJson(response, 200, { tiers: TIERS, stemLimit: STEM_LIMIT, stemChunkSize: STEM_CHUNK, releases: releases.map(({ id, title }) => ({ id, title })),
         records: records.map((record) => ({ releaseId: record._id, bpm: record.bpm, musicalKey: record.musicalKey,
-          sold: !!record.sold, licenses: record.licenses, files: Object.keys(record.files || {}) })) });
+          sold: !!record.sold, licenses: record.licenses, files: Object.keys(record.files || {}),
+          fileNames: Object.fromEntries(Object.entries(record.files || {}).map(([kind, file]) => [kind, file.name || ""])) })) });
     }
-    if (method !== "POST") fail(405, "Method unavailable.");
     const release = findBeat(store, id);
     if (!release || release.artistId !== session.artistId) fail(404, "Beat not found.");
+    if (route === "saved-preview" && method === "GET") {
+      const config = await beats.findOne({ _id: id, artistId: session.artistId });
+      return streamFile(response, config?.files?.preview, "preview", undefined, true);
+    }
+    if (method !== "POST") fail(405, "Method unavailable.");
     await beats.updateOne({ _id: id }, { $setOnInsert: { artistId: session.artistId, revision: crypto.randomUUID() } }, { upsert: true });
     let config = await beats.findOne({ _id: id, artistId: session.artistId });
     if (config?.pending && stripe) {
@@ -503,7 +508,7 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
       config = await beats.findOne({ _id: id, artistId: session.artistId });
     }
     if (!config || config.sold || config.pending) fail(409, "This beat is sold or has an active checkout.");
-    if (route === "upload") return upload(request, response, beats, config, release, url.searchParams.get("kind"), Number(request.headers["content-length"]));
+    if (route === "upload") return upload(request, response, beats, config, release, url.searchParams.get("kind"), Number(request.headers["content-length"]), url.searchParams.get("name"));
     if (route === "stem-part") return uploadStemPart(request, response, beats, config, release, url.searchParams);
     if (route === "generate-mp3") return generateMp3(response, beats, config);
     const next = settings(await json(request));
