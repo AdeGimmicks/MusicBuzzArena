@@ -2539,11 +2539,14 @@ document.querySelector("#analyticsTrafficSourceBreakdown")?.addEventListener("cl
   renderAnalytics();
 });
 
+function showManagerSectionFromHash() {
+  const requested = window.location.hash.slice(1);
+  showManagerSection(managerSections.some((section) => section.id === requested) ? requested : "managerDashboard");
+}
+
+window.addEventListener("hashchange", showManagerSectionFromHash);
 managerNavLinks.forEach((link) => {
-  link.addEventListener("click", (event) => {
-    event.preventDefault();
-    showManagerSection(link.dataset.managerSection);
-  });
+  link.addEventListener("click", () => showManagerSection(link.dataset.managerSection));
 });
 
 document.querySelector("#exportDownloadsCsv")?.addEventListener("click", () => {
@@ -2610,7 +2613,7 @@ async function initStoreManager() {
   if (!hasSession) return;
   currentStore = await loadAdminStore();
   renderAll();
-  showManagerSection(window.location.hash === "#managerAnalytics" ? "managerAnalytics" : "managerDashboard");
+  showManagerSectionFromHash();
 }
 
 initStoreManager();
