@@ -685,7 +685,7 @@ function updateBeatUploadGuidance() {
   input.disabled = isBeat;
   input.closest("label").style.display = isBeat ? "none" : "";
   const previewSettings = document.getElementById("releasePreviewSettings");
-  previewSettings.classList.toggle("is-hidden", isBeat);
+  previewSettings.classList.toggle("is-active", !isBeat && uploadWizardStep === 3);
   previewSettings.querySelectorAll("input").forEach((field) => { field.disabled = isBeat; });
   if (isBeat && uploadWizardStep > 1) {
     window.MBAProducerLicenses?.showInUpload({
