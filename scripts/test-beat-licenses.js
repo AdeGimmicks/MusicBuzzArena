@@ -128,6 +128,33 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     const uploadRoute = "upload?release=" + release.id + "&kind=stems";
     assert.equal((await call(uploadRoute, stemsZip)).status, 403);
     assert.equal((await call(uploadRoute, stemsZip, { owner: true })).status, 200);
+    const stemPart = `stem-part?release=${release.id}&token=${originalId}&offset=0&total=${stemsZip.length}`;
+    assert.equal((await call(stemPart, stemsZip, { owner: true })).status, 200);
+
+    const config = beats.rows.get(release.id);
+    const savedFiles = { ...config.files };
+    const sourceWav = Buffer.alloc(44 + 44100 * 2);
+    sourceWav.write("RIFF", 0);
+    sourceWav.writeUInt32LE(sourceWav.length - 8, 4);
+    sourceWav.write("WAVEfmt ", 8);
+    sourceWav.writeUInt32LE(16, 16);
+    sourceWav.writeUInt16LE(1, 20);
+    sourceWav.writeUInt16LE(1, 22);
+    sourceWav.writeUInt32LE(44100, 24);
+    sourceWav.writeUInt32LE(88200, 28);
+    sourceWav.writeUInt16LE(2, 32);
+    sourceWav.writeUInt16LE(16, 34);
+    sourceWav.write("data", 36);
+    sourceWav.writeUInt32LE(sourceWav.length - 44, 40);
+    delete config.files.mp3;
+    const wavUpload = await call("upload?release=" + release.id + "&kind=wav", sourceWav, { owner: true });
+    assert.equal(wavUpload.status, 200);
+    const converted = await call("generate-mp3?release=" + release.id, Buffer.alloc(0), { owner: true });
+    assert.equal(converted.status, 200, converted.body?.error);
+    assert.ok(config.files.mp3.id);
+    assert.notEqual(config.files.wav.id, savedFiles.wav.id);
+    config.files = savedFiles;
+
     const ownerSettings = await call("settings", undefined, { owner: true });
     assert.ok(ownerSettings.body.records[0].files.includes("stems"));
 

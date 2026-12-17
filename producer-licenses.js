@@ -12,6 +12,7 @@
   let loading;
   let busy = false;
   const uploaders = new WeakMap();
+  let generateFromWav;
   const releasePicker = document.getElementById("producerLicenseRelease");
   const formatNames = { mp3: "MP3", wav: "WAV", stems: "Stems" };
 
@@ -49,7 +50,7 @@
     const response = await fetch("/api/beats/" + route + (query ? "?" + new URLSearchParams(query) : ""), {
       ...options, headers: { ...headers, ...options.headers },
     });
-    const payload = await response.json();
+    const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "The request could not be completed.");
     return payload;
   }
@@ -68,6 +69,7 @@
   function render() {
     fields.replaceChildren();
     files.replaceChildren();
+    generateFromWav = null;
     const record = selectedRecord();
     const showFields = Boolean(uploadContext || release.value);
     form.hidden = !showFields;
@@ -113,7 +115,13 @@
       button.type = "button";
       button.className = "secondary-button";
       button.disabled = !!record?.sold;
-      input.addEventListener("change", updateAvailability);
+      input.addEventListener("change", () => {
+        updateAvailability();
+        if (kind === "stems" && input.files[0]?.size > data.stemLimit) {
+          input.value = "";
+          status.textContent = "This stems ZIP exceeds 500 MB. Export a smaller ZIP, for example with lossless FLAC stems, or continue with the original audio files.";
+        }
+      });
       const upload = async () => {
         const file = input.files[0];
         if (!file) { status.textContent = "Choose a file first."; return; }
@@ -122,7 +130,11 @@
         try {
           await withEditorAction(async () => {
             const id = await ensureRelease();
-            await request("upload", { release: id, kind }, { method: "POST", body: file });
+            if (kind === "stems" && data.stemChunkSize && file.size > data.stemChunkSize) {
+              await uploadStems(id, file);
+            } else {
+              await request("upload", { release: id, kind }, { method: "POST", body: file });
+            }
             const saved = getOrCreateRecord(id);
             if (!saved.files.includes(kind)) saved.files.push(kind);
             input.parentElement.firstChild.textContent = label + " · uploaded";
@@ -130,6 +142,7 @@
             if (kind === "stems") button.textContent = "Replace stems ZIP";
             if (selectedId() === id) updateAvailability();
             status.textContent = label + " saved.";
+            if (kind === "wav" && shouldGenerateMp3()) await generateMp3(id);
           });
         } catch (error) {
           status.textContent = error.message;
@@ -141,9 +154,59 @@
       uploaders.set(input, upload);
       button.onclick = () => void upload().catch(() => {});
       box.append(button);
+      if (kind === "wav" && !record?.sold) {
+        const conversion = document.createElement("div");
+        conversion.dataset.beatConversion = "";
+        conversion.hidden = Boolean(record?.files.includes("mp3"));
+        generateFromWav = field(conversion, "Generate MP3 from WAV", "checkbox");
+        generateFromWav.addEventListener("change", updateAvailability);
+        const convert = document.createElement("button");
+        convert.type = "button";
+        convert.className = "secondary-button";
+        convert.textContent = "Generate from saved WAV";
+        convert.hidden = !record?.files.includes("wav");
+        convert.onclick = () => void withEditorAction(async () => {
+          await generateMp3(await ensureRelease());
+        }).catch((error) => { status.textContent = error.message; });
+        conversion.append(convert);
+        box.append(conversion);
+      }
       files.append(box);
     }
     updateAvailability();
+  }
+
+  async function uploadStems(id, file) {
+    if (file.size > data.stemLimit) throw new Error("Choose a stems ZIP up to 500 MB.");
+    const token = crypto.randomUUID();
+    for (let offset = 0; offset < file.size; offset += data.stemChunkSize) {
+      const end = Math.min(offset + data.stemChunkSize, file.size);
+      status.textContent = `Uploading stems ZIP… ${Math.floor(100 * offset / file.size)}%`;
+      await request("stem-part", { release: id, token, offset, total: file.size },
+        { method: "POST", body: file.slice(offset, end) });
+    }
+  }
+
+  function shouldGenerateMp3() {
+    return generateFromWav?.checked && !selectedRecord()?.files.includes("mp3") &&
+      !files.querySelector('[data-beat-file="mp3"]')?.files.length;
+  }
+
+  async function generateMp3(id) {
+    status.textContent = "Generating MP3 from the saved WAV…";
+    await request("generate-mp3", { release: id }, { method: "POST" });
+    const saved = getOrCreateRecord(id);
+    if (!saved.files.includes("mp3")) saved.files.push("mp3");
+    files.querySelector('[data-beat-file="mp3"]').parentElement.firstChild.textContent = "Original MP3 · generated";
+    files.querySelector("[data-beat-conversion]").hidden = true;
+    updateAvailability();
+    status.textContent = "MP3 generated from your WAV and saved.";
+  }
+
+  function availableFiles() {
+    const uploaded = new Set([...(selectedRecord()?.files || []), ...selectedFiles().map((input) => input.dataset.beatFile)]);
+    if (uploaded.has("wav") && shouldGenerateMp3()) uploaded.add("mp3");
+    return uploaded;
   }
 
   function selectedFiles() {
@@ -151,12 +214,14 @@
   }
 
   function updateAvailability() {
-    const uploaded = [...(selectedRecord()?.files || []), ...selectedFiles().map((input) => input.dataset.beatFile)];
+    const uploaded = availableFiles();
+    const convert = files.querySelector("[data-beat-conversion] button");
+    if (convert) convert.hidden = !selectedRecord()?.files.includes("wav");
     for (const [key, tier] of Object.entries(data.tiers)) {
       const note = fields.querySelector(`[data-license-availability="${key}"]`);
-      const missing = tier.required.filter((kind) => !uploaded.includes(kind));
-      if (key === "exclusive" && !uploaded.includes("mp3") && !uploaded.includes("preview")) missing.push("preview");
-      if (key === "exclusive" && !uploaded.includes("mp3") && !uploaded.includes("wav")) {
+      const missing = tier.required.filter((kind) => !uploaded.has(kind));
+      if (key === "exclusive" && !uploaded.has("mp3") && !uploaded.has("preview")) missing.push("preview");
+      if (key === "exclusive" && !uploaded.has("mp3") && !uploaded.has("wav")) {
         missing.push("original MP3 or WAV");
       }
       const enabled = form.elements[key + "-enabled"].checked;
@@ -244,14 +309,17 @@
       if (record?.sold) return;
       if (!form.reportValidity()) throw new Error("Complete the beat license prices and terms.");
       const pendingFiles = selectedFiles();
-      const uploaded = [...(record?.files || []), ...pendingFiles.map((input) => input.dataset.beatFile)];
+      const uploaded = availableFiles();
       const usable = Object.entries(data.tiers).some(([key, tier]) =>
-        form.elements[key + "-enabled"].checked && tier.required.every((kind) => uploaded.includes(kind)));
-      if (!published && !uploaded.includes("mp3") && !(uploaded.includes("wav") && uploaded.includes("preview"))) {
-        throw new Error("Add an original MP3, or add an original WAV and a custom MP3 preview.");
+        form.elements[key + "-enabled"].checked && tier.required.every((kind) => uploaded.has(kind)));
+      if (!published && !uploaded.has("mp3") && !(uploaded.has("wav") && uploaded.has("preview"))) {
+        throw new Error("Add an original MP3, select Generate MP3 from WAV, or add a WAV and a custom MP3 preview.");
       }
       if (!published && !usable) throw new Error("Enable at least one license that matches the files you added.");
       for (const input of pendingFiles) await uploaders.get(input)();
+      if (shouldGenerateMp3() && selectedRecord()?.files.includes("wav")) {
+        await withEditorAction(async () => generateMp3(await ensureRelease()));
+      }
       await save();
     },
   };

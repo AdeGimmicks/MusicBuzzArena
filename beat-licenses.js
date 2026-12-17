@@ -1,4 +1,6 @@
 const crypto = require("node:crypto");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pipeline } = require("node:stream/promises");
@@ -10,6 +12,10 @@ const TIERS = {
   unlimited: { name: "Unlimited License", cents: 7999, required: ["mp3", "wav"], terms: "Non-exclusive use in one original song, with unlimited streams." },
   exclusive: { name: "Exclusive License", cents: 29999, required: [], terms: "Exclusive licensing for future sales. Previously granted licenses remain valid." },
 };
+const runEncoder = promisify(execFile);
+const MiB = 1024 ** 2;
+const STEM_LIMIT = 500 * MiB;
+const STEM_CHUNK = 25 * MiB;
 const EXTENSIONS = { preview: "mp3", mp3: "mp3", wav: "wav", stems: "zip" };
 const OVERALL_TERMS = "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.";
 
@@ -219,18 +225,19 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
     return order;
   }
 
-  async function upload(request, response, collection, config, release, kind) {
+  async function upload(source, response, collection, config, release, kind, size) {
     if (!Object.hasOwn(EXTENSIONS, kind)) fail(400, "Unknown file format.");
-    const limit = kind === "preview" ? 10 * 1024 ** 2 : 250 * 1024 ** 2;
-    const size = Number(request.headers["content-length"]);
-    if (!Number.isSafeInteger(size) || size < 4 || size > limit) fail(413, "File size is invalid or exceeds the upload limit.");
+    const limit = kind === "preview" ? 10 * MiB : kind === "stems" ? STEM_LIMIT : 250 * MiB;
+    if (!Number.isSafeInteger(size) || size < 4 || size > limit) {
+      fail(413, `Choose a file under ${limit / MiB} MB.`);
+    }
     const id = crypto.randomUUID();
     await fs.promises.mkdir(privateDir, { recursive: true, mode: 0o700 });
     const destination = filename(id, kind);
     try {
       let bytes = 0;
       let header = Buffer.alloc(0);
-      await pipeline(request, async function* (source) {
+      await pipeline(source, async function* (source) {
         for await (const chunk of source) {
           bytes += chunk.length;
           if (bytes > limit || bytes > size) fail(413, "File exceeds the upload limit.");
@@ -258,12 +265,103 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
         }
       }
       if (kind === "preview" && ["mp3", "wav"].some((key) => config.files?.[key]?.digest === digest)) fail(400, "Upload a separate preview file.");
-      const result = await collection.updateOne({ _id: config._id, revision: config.revision, sold: { $ne: true }, pending: { $exists: false } },
-        { $set: { ["files." + kind]: { id, digest }, revision: crypto.randomUUID() } });
-      if (!result.modifiedCount) fail(409, "Settings changed or a checkout is in progress. Try again.");
+      await saveFile(collection, config, kind, { id, digest });
     } catch (error) {
       await fs.promises.rm(destination, { force: true });
       throw error;
+    }
+    sendJson(response, 200, { ok: true });
+  }
+
+  async function saveFile(collection, config, kind, file) {
+    const result = await collection.updateOne({
+      _id: config._id, revision: config.revision, sold: { $ne: true }, pending: { $exists: false },
+    }, { $set: { ["files." + kind]: file, revision: crypto.randomUUID() } });
+    if (!result.modifiedCount) fail(409, "Settings changed or a checkout is in progress. Try again.");
+  }
+
+  const activeStemParts = new Set();
+  async function uploadStemPart(request, response, collection, config, release, query) {
+    const total = Number(query.get("total"));
+    const offset = Number(query.get("offset"));
+    const size = Number(request.headers["content-length"]);
+    const token = query.get("token") || "";
+    if (!Number.isSafeInteger(total) || total < 4 || total > STEM_LIMIT) fail(413, "Choose a stems ZIP up to 500 MB.");
+    if (!/^[a-f0-9-]{36}$/.test(token) || !Number.isSafeInteger(offset) || offset < 0 || offset >= total ||
+        offset % STEM_CHUNK || size !== Math.min(STEM_CHUNK, total - offset)) fail(400, "Invalid stems upload part.");
+
+    const target = path.join(privateDir, `stems-${hash(config._id)}.part`);
+    const metadata = target + ".json";
+    if (activeStemParts.has(target)) fail(409, "A stems upload is already in progress. Try again.");
+    activeStemParts.add(target);
+    let accepted = false;
+    try {
+      if (offset === 0) {
+        await fs.promises.mkdir(privateDir, { recursive: true, mode: 0o700 });
+        await fs.promises.writeFile(metadata, JSON.stringify({ token, total }), { mode: 0o600 });
+      } else {
+        const prior = await fs.promises.readFile(metadata, "utf8").then(JSON.parse).catch(() => null);
+        const stat = await fs.promises.stat(target).catch(() => null);
+        if (prior?.token !== token || prior.total !== total || stat?.size !== offset) {
+          fail(409, "The stems upload was interrupted. Select Upload stems ZIP to retry.");
+        }
+      }
+      accepted = true;
+      let received = 0;
+      await pipeline(request, async function* (parts) {
+        for await (const part of parts) {
+          received += part.length;
+          if (received > size) fail(413, "Stems upload part is too large.");
+          yield part;
+        }
+      }, fs.createWriteStream(target, { flags: offset === 0 ? "w" : "a", mode: 0o600 }));
+      if (received !== size) fail(400, "The stems upload part is incomplete.");
+      if (offset + size === total) {
+        await upload(fs.createReadStream(target), response, collection, config, release, "stems", total);
+        await fs.promises.rm(target, { force: true });
+        await fs.promises.rm(metadata, { force: true });
+      } else {
+        sendJson(response, 200, { ok: true });
+      }
+    } catch (error) {
+      if (accepted) {
+        await fs.promises.rm(target, { force: true });
+        await fs.promises.rm(metadata, { force: true });
+      }
+      throw error;
+    } finally {
+      activeStemParts.delete(target);
+    }
+  }
+
+  let conversions = 0;
+  async function generateMp3(response, collection, config) {
+    if (config.files?.mp3) return sendJson(response, 200, { ok: true });
+    const wav = config.files?.wav;
+    if (!/^[a-f0-9-]{36}$/.test(wav?.id || "")) fail(400, "Upload the original WAV first.");
+    if (conversions >= 2) fail(503, "Other MP3 conversions are in progress. Try again shortly.");
+    const id = crypto.randomUUID();
+    const destination = filename(id, "mp3");
+    conversions += 1;
+    try {
+      const encoder = process.env.FFMPEG_PATH || require("ffmpeg-static");
+      await runEncoder(encoder, [
+        "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
+        "-f", "wav", "-i", filename(wav.id, "wav"), "-map", "0:a:0",
+        "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "320k", "-ac", "2",
+        "-threads", "1", "-fs", String(250 * MiB), "-f", "mp3", "-n", destination,
+      ], { timeout: 90000, maxBuffer: 64 * 1024 });
+      await fs.promises.chmod(destination, 0o600);
+      const stat = await fs.promises.stat(destination);
+      if (stat.size >= 250 * MiB || !await makeBeatPreview(destination)) fail(422, "The WAV could not be converted to a usable MP3.");
+      await saveFile(collection, config, "mp3", { id, digest: await fileHash(destination) });
+    } catch (error) {
+      await fs.promises.rm(destination, { force: true });
+      if (error.beatStatus) throw error;
+      console.error("Beat MP3 conversion error:", error.code || error.name);
+      fail(422, "The WAV is saved, but MP3 conversion failed. Try again or upload an MP3.");
+    } finally {
+      conversions -= 1;
     }
     sendJson(response, 200, { ok: true });
   }
@@ -385,13 +483,13 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" });
       return response.end(clip);
     }
-    if (route !== "settings" && route !== "upload") fail(404, "Beat endpoint not found.");
+    if (!["settings", "upload", "stem-part", "generate-mp3"].includes(route)) fail(404, "Beat endpoint not found.");
     const session = artistSession(request)?.session;
     if (!session || !store.artistAccounts?.some((account) => account.id === session.accountId && account.emailVerified)) fail(403, "Sign in with a verified artist account.");
     if (route === "settings" && method === "GET") {
       const releases = (store.releases || []).filter((release) => release.artistId === session.artistId && release.releaseType === "Beat / Instrumental");
       const records = await beats.find({ artistId: session.artistId }).toArray();
-      return sendJson(response, 200, { tiers: TIERS, releases: releases.map(({ id, title }) => ({ id, title })),
+      return sendJson(response, 200, { tiers: TIERS, stemLimit: STEM_LIMIT, stemChunkSize: STEM_CHUNK, releases: releases.map(({ id, title }) => ({ id, title })),
         records: records.map((record) => ({ releaseId: record._id, bpm: record.bpm, musicalKey: record.musicalKey,
           sold: !!record.sold, licenses: record.licenses, files: Object.keys(record.files || {}) })) });
     }
@@ -405,7 +503,9 @@ function createBeatLicenses({ database, readStore, artistSession, stripe, origin
       config = await beats.findOne({ _id: id, artistId: session.artistId });
     }
     if (!config || config.sold || config.pending) fail(409, "This beat is sold or has an active checkout.");
-    if (route === "upload") return upload(request, response, beats, config, release, url.searchParams.get("kind"));
+    if (route === "upload") return upload(request, response, beats, config, release, url.searchParams.get("kind"), Number(request.headers["content-length"]));
+    if (route === "stem-part") return uploadStemPart(request, response, beats, config, release, url.searchParams);
+    if (route === "generate-mp3") return generateMp3(response, beats, config);
     const next = settings(await json(request));
     if (!config.activatedAt && offers({ ...config, ...next }).length) {
       if (!config.files.preview && !await originalPreview(config.files)) {
