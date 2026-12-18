@@ -432,6 +432,20 @@ h3 {
   overflow: hidden;
 }
 
+.artist-profile-banner {
+  display: block;
+  grid-column: 1 / -1;
+  height: auto;
+  max-height: min(380px, 45vw);
+  object-fit: contain;
+  background: #101116;
+  width: 100%;
+}
+
+.artist-profile-banner[hidden] {
+  display: none;
+}
+
 .feature-visual {
   background:
     radial-gradient(circle at 52% 50%, rgba(244, 196, 48, 0.22), transparent 38%),

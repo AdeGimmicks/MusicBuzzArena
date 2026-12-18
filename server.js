@@ -3962,7 +3962,7 @@ const PUBLIC_CATALOG_PAGES = new Set(["/marketplace.html", "/index.html", "/arti
 
 function embedPublicCatalog(html, store, artistId) {
   const select = (record, fields) => Object.fromEntries(fields.map((field) => [field, record[field]]));
-  const artistFields = ["id", "status", "slug", "handle", "name", "photo", "bio", "socials", "featuredReleaseId", "bannerReleaseId", "followers", "follows"];
+  const artistFields = ["id", "status", "slug", "handle", "name", "photo", "banner", "bio", "socials", "featuredReleaseId", "bannerReleaseId", "followers", "follows"];
   const releaseFields = ["id", "status", "artistId", "artistName", "slug", "title", "cover", "genre", "secondaryGenre", "subGenre",
     "releaseType", "createdAt", "releaseDate", "catalogOrder", "location", "artistLocation", "mood", "moods", "songBio",
     "price", "bpm", "audioName", "audioUrl", "allowComplimentaryFullListen", "downloadOnly", "streaming", "streamingEmbeds",

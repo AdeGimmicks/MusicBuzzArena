@@ -114,6 +114,7 @@ function renderHomeArtist(artist) {
   const name = artist?.name || "Independent Artist";
   const photo = artist?.photo || "Mba Logos/MusicBusiness Logo.png";
   const bio = artist?.bio || "Artist biography will appear here after the artist saves a profile.";
+  const bannerNode = document.querySelector("#homeArtistBanner");
   const photoNode = document.querySelector("#homeArtistPhoto");
   const nameNode = document.querySelector("#homeArtistName");
   const bioNode = document.querySelector("#homeArtistBio");
@@ -122,6 +123,16 @@ function renderHomeArtist(artist) {
   const socialsNode = document.querySelector("#homeSocialLinks");
   const videoLink = document.querySelector("#homeVideoLink");
 
+  const banner = artist?.banner;
+  if (bannerNode && bannerNode.getAttribute("src") !== (banner || null)) {
+    bannerNode.hidden = !banner;
+    if (banner) {
+      bannerNode.onerror = () => { bannerNode.hidden = true; };
+      bannerNode.src = banner;
+    } else {
+      bannerNode.removeAttribute("src");
+    }
+  }
   if (photoNode) {
     photoNode.src = photo;
     photoNode.alt = `${name} profile photo`;

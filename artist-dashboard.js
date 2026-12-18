@@ -43,6 +43,9 @@ const homePreviewMeta = document.querySelector("#homePreviewMeta");
 const homePreviewSong = document.querySelector("#homePreviewSong");
 const homePreviewArtist = document.querySelector("#homePreviewArtist");
 const artistPreviewPhoto = document.querySelector("#artistPreviewPhoto");
+const artistPreviewBanner = document.querySelector("#artistPreviewBanner");
+const artistBannerStatus = document.querySelector("#artistBannerStatus");
+let selectedBannerUrl = "";
 const artistPreviewTitle = document.querySelector("#artistPreviewTitle");
 const artistPreviewBio = document.querySelector("#artistPreviewBio");
 const artistPreviewSocials = document.querySelector("#artistPreviewSocials");
@@ -1171,6 +1174,12 @@ function updateArtistPreview(photoSrc = "") {
     artistPreviewPhoto.src = photoSrc || artist.photo || "Mba Logos/MusicBusiness Logo.png";
     artistPreviewPhoto.alt = `${name} profile photo`;
   }
+  const banner = selectedBannerUrl || artist.banner;
+  if (banner) artistPreviewBanner.src = banner;
+  else artistPreviewBanner.removeAttribute("src");
+  artistPreviewBanner.hidden = !banner;
+  artistBannerStatus.textContent = selectedBannerUrl ? "New banner selected. Save Profile to publish it."
+    : artist.banner ? "Banner saved. Choose an image to replace it." : "";
   renderSocialPreview(artistPreviewSocials, formLinks(artistForm, SOCIAL_LINKS));
 }
 
@@ -2008,6 +2017,13 @@ artistForm.photo.addEventListener("change", async () => {
   updateArtistPreview(photo);
 });
 
+artistForm.banner.addEventListener("change", () => {
+  if (selectedBannerUrl) URL.revokeObjectURL(selectedBannerUrl);
+  const file = artistForm.banner.files[0];
+  selectedBannerUrl = file ? URL.createObjectURL(file) : "";
+  updateArtistPreview();
+});
+
 artistForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   message(artistMessage, "Saving artist profile...", "pending");
@@ -2034,6 +2050,11 @@ artistForm.addEventListener("submit", async (event) => {
     currentStore = await window.MBA.saveStore(currentStore, {
       clears: [{ collection: "artists", id: artist.id, fields: ["socials"], value: artist.socials }],
     });
+    if (banner) {
+      artistForm.banner.value = "";
+      URL.revokeObjectURL(selectedBannerUrl);
+      selectedBannerUrl = "";
+    }
     renderArtistAccountPicker();
     fillArtistForm();
     renderDashboardReleases();

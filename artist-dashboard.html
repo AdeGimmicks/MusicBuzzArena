@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=beat-upload-4" />
+    <link rel="stylesheet" href="styles.css?v=artist-profile-banner" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -582,6 +582,7 @@
           </div>
           <section class="artist-console-card">
             <form id="artistForm" class="creator-form compact-settings-form">
+              <img id="artistPreviewBanner" class="artist-profile-banner" alt="Profile banner preview" hidden />
               <section class="small-profile-preview">
                 <img id="artistPreviewPhoto" src="Mba Logos/MusicBusiness Logo.png" alt="" />
                 <div>
@@ -613,6 +614,7 @@
                 <label>
                   Banner Image
                   <input name="banner" type="file" accept="image/*" />
+                  <span id="artistBannerStatus" class="field-note" role="status"></span>
                 </label>
               </div>
               <div class="form-row">
@@ -939,6 +941,6 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=saved-attachments"></script>
-    <script src="artist-dashboard.js?v=automatic-preview-controls"></script>
+    <script src="artist-dashboard.js?v=artist-profile-banner"></script>
   </body>
 </html>
