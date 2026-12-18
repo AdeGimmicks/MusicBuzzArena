@@ -288,13 +288,15 @@
                         <h3 id="songFilesHeading">Upload files</h3>
                       </div>
                       <label class="audio-picker upload-file-box">
-                        <span>Upload audio file</span>
+                        <span id="audioAttachmentLabel">Upload audio file</span>
+                        <small id="audioAttachmentStatus" class="field-note" role="status"></small>
                         <small id="audioUploadHelp">Supported files: MP3, WAV.</small>
                         <input name="audio" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav" required />
                       </label>
                       <label class="artwork-button upload-dropzone">
                         <img id="homePreviewCover" src="" alt="" />
-                        <span>Upload artwork</span>
+                        <span id="artworkAttachmentLabel">Upload artwork</span>
+                        <small id="artworkAttachmentStatus" class="field-note" role="status"></small>
                         <input name="cover" type="file" accept="image/*" required />
                       </label>
                       <div class="track-manager" id="trackManager" hidden>
@@ -610,6 +612,7 @@
                 <label>
                   Profile Photo
                   <input name="photo" type="file" accept="image/*" />
+                  <span id="artistPhotoStatus" class="field-note" role="status"></span>
                 </label>
                 <label>
                   Banner Image
@@ -941,6 +944,6 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=saved-attachments"></script>
-    <script src="artist-dashboard.js?v=artist-profile-banner"></script>
+    <script src="artist-dashboard.js?v=visible-saved-uploads"></script>
   </body>
 </html>

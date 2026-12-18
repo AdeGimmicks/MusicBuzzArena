@@ -818,6 +818,9 @@ async function saveReleaseDraft() {
     ],
   });
   releaseForm.editingId.value = release.id;
+  releaseForm.cover.value = "";
+  if (audioUrl) releaseForm.audio.value = "";
+  updateHomePreview();
   releaseForm.cover.required = !release.cover;
   releaseForm.audio.required = isMultiTrackRelease(type)
     ? !(release.tracks || []).length
@@ -1065,6 +1068,18 @@ function clearReleaseForm() {
 }
 
 function updateHomePreview(coverSrc = "") {
+  const saved = currentStore.releases.find((release) => release.id === releaseForm.editingId.value);
+  const artwork = saved?.cover;
+  const audio = saved?.audioUrl || saved?.audioData;
+  const coverFile = releaseForm.cover.files[0];
+  const audioFile = releaseForm.audio.files[0];
+  document.getElementById("artworkAttachmentLabel").textContent = artwork ? "Replace artwork" : "Upload artwork";
+  document.getElementById("audioAttachmentLabel").textContent = audio && !isMultiTrackRelease(releaseTypeValue()) ? "Replace audio" : "Upload audio file";
+  document.getElementById("artworkAttachmentStatus").textContent = coverFile ? `Selected: ${coverFile.name}`
+    : artwork ? "Artwork attached" : "";
+  document.getElementById("audioAttachmentStatus").textContent = audioFile ? `Selected: ${audioFile.name}`
+    : audio && !isMultiTrackRelease(releaseTypeValue()) ? `Audio attached${saved.audioName ? " · " + saved.audioName : ""}` : "";
+  coverSrc ||= artwork || "";
   const artist = primaryArtist();
   const releaseType = releaseForm.releaseType.value || "Single";
   const genre = releaseForm.genre.value || "Music";
@@ -1174,12 +1189,15 @@ function updateArtistPreview(photoSrc = "") {
     artistPreviewPhoto.src = photoSrc || artist.photo || "Mba Logos/MusicBusiness Logo.png";
     artistPreviewPhoto.alt = `${name} profile photo`;
   }
+  const photoFile = artistForm.photo.files[0];
+  document.getElementById("artistPhotoStatus").textContent = photoFile ? `Selected: ${photoFile.name}. Save Profile to apply it.`
+    : artist.photo ? "Profile photo attached. Choose an image to replace it." : "";
   const banner = selectedBannerUrl || artist.banner;
   if (banner) artistPreviewBanner.src = banner;
   else artistPreviewBanner.removeAttribute("src");
   artistPreviewBanner.hidden = !banner;
   artistBannerStatus.textContent = selectedBannerUrl ? "New banner selected. Save Profile to publish it."
-    : artist.banner ? "Banner saved. Choose an image to replace it." : "";
+    : artist.banner ? "Banner attached. Choose an image to replace it." : "";
   renderSocialPreview(artistPreviewSocials, formLinks(artistForm, SOCIAL_LINKS));
 }
 
@@ -1224,6 +1242,8 @@ function populateCountrySelect(selectedValue = "") {
 =================================================== */
 function fillReleaseForm(release) {
   window.MBAProducerLicenses?.restore();
+  releaseForm.cover.value = "";
+  releaseForm.audio.value = "";
   releaseForm.editingId.value = release.id;
   const releaseType = RELEASE_TYPES.has(release.releaseType) ? release.releaseType : "Single";
   showReleaseForm(releaseType);
@@ -2050,6 +2070,7 @@ artistForm.addEventListener("submit", async (event) => {
     currentStore = await window.MBA.saveStore(currentStore, {
       clears: [{ collection: "artists", id: artist.id, fields: ["socials"], value: artist.socials }],
     });
+    if (photo) artistForm.photo.value = "";
     if (banner) {
       artistForm.banner.value = "";
       URL.revokeObjectURL(selectedBannerUrl);
