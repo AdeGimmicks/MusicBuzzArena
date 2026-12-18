@@ -13,7 +13,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=profile-banner-layout" />
+    <link rel="stylesheet" href="styles.css?v=compact-profile-layout" />
   </head>
   <body class="site-page-body">
 
@@ -46,33 +46,25 @@
          Contains the artist biography area and artist songs.
     ================================================== -->
     <main>
+      <section class="feature-banner artist-home-profile" aria-labelledby="homeArtistName">
+        <img id="homeArtistBanner" class="artist-profile-banner" alt="" hidden />
+        <div class="feature-visual">
+          <img id="homeArtistPhoto" src="Mba Logos/MusicBusiness Logo.png" alt="" />
+        </div>
+        <div class="feature-copy">
+          <div class="feature-title-row">
+            <h2 id="homeArtistName">Independent Artist</h2>
+            <div class="home-socials icon-links" id="homeSocialLinks" aria-label="Artist social links"></div>
+          </div>
+          <div class="feature-bio-block">
+            <p id="homeArtistBio">Artist biography will appear here after the artist saves a profile.</p>
+            <button class="bio-toggle" id="homeBioToggle" type="button" hidden>More</button>
+          </div>
+
+        </div>
+      </section>
+
       <section class="section-shell artist-home-shell" id="artistHome">
-        
-
-        <!-- ==================================================
-             ARTIST BIOGRAPHY SECTION
-
-             Shows artist image, artist name, social links,
-             biography text, and artist video button.
-        ================================================== -->
-        <section class="feature-banner">
-          <img id="homeArtistBanner" class="artist-profile-banner" alt="" hidden />
-          <div class="feature-visual">
-            <img id="homeArtistPhoto" src="Mba Logos/MusicBusiness Logo.png" alt="" />
-          </div>
-          <div class="feature-copy">
-            <div class="feature-title-row">
-              <h2 id="homeArtistName">Independent Artist</h2>
-              <div class="home-socials icon-links" id="homeSocialLinks" aria-label="Artist social links"></div>
-            </div>
-            <div class="feature-bio-block">
-              <p id="homeArtistBio">Artist biography will appear here after the artist saves a profile.</p>
-              <button class="bio-toggle" id="homeBioToggle" type="button" hidden>More</button>
-            </div>
-
-          </div>
-        </section>
-
         <div class="section-heading">
           <h2 id="homeSongsHeading">Singles by Artist</h2>
         </div>
