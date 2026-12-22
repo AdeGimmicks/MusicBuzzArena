@@ -446,29 +446,58 @@ h3 {
   display: none;
 }
 
+.artist-home-main {
+  padding-block-start: clamp(16px, 2.8vw, 34px);
+}
+
+.artist-home-main,
+.music-showcase {
+  padding-inline: clamp(18px, 4vw, 64px);
+}
+
 .feature-banner.artist-home-profile {
-  border-inline: 0;
-  border-radius: 0;
-  grid-template-columns: clamp(100px, 20vw, 240px) minmax(0, 1fr);
+  grid-template-columns: clamp(84px, 15vw, 174px) minmax(0, 1fr);
   margin: 0;
   min-height: 0;
 }
 
 .artist-home-profile .artist-profile-banner {
   border-bottom: 1px solid rgba(244, 196, 48, 0.45);
-  max-height: min(270px, 21vw);
+  max-height: min(320px, 42vw);
 }
 
 .artist-home-profile .feature-visual {
-  padding: clamp(8px, 1vw, 14px);
+  padding: 8px;
 }
 
 .artist-home-profile .feature-visual img {
-  width: min(100%, 122px);
+  width: min(100%, 96px);
 }
 
 .artist-home-profile .feature-copy {
-  padding-block: clamp(8px, 1vw, 14px);
+  padding: clamp(8px, 1vw, 12px) clamp(12px, 2vw, 22px);
+}
+
+.artist-home-profile .feature-copy h2 {
+  font-size: clamp(1.24rem, 2.5vw, 2.25rem);
+}
+
+.artist-home-profile .feature-title-row {
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.artist-home-profile .home-socials a {
+  width: 30px;
+  height: 30px;
+}
+
+.artist-home-profile .feature-bio-block p {
+  margin-bottom: 0;
+}
+
+.artist-home-profile .bio-toggle {
+  padding-bottom: 0;
 }
 
 .feature-visual {
@@ -608,9 +637,9 @@ h3 {
   margin-top: 22px;
 }
 
-.artist-home-shell .music-shelf {
-  margin-left: calc(50% - 50vw + 14px);
-  margin-right: calc(50% - 50vw + 14px);
+.section-shell.artist-home-shell {
+  max-width: none;
+  padding-inline: 0;
 }
 
 .shelf-heading,
@@ -4255,9 +4284,9 @@ select:focus {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .artist-home-main,
   .music-showcase {
-    padding-left: clamp(18px, 3vw, 34px);
-    padding-right: clamp(18px, 3vw, 34px);
+    padding-inline: clamp(18px, 3vw, 34px);
   }
 
   .music-page-loading,
@@ -5725,11 +5754,6 @@ select:focus {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .artist-home-shell .music-shelf {
-    margin-left: 0;
-    margin-right: 0;
-  }
-
   .release-cover-frame {
     max-width: 156px;
     padding: 4px;
@@ -6100,6 +6124,10 @@ select:focus {
     width: 12px;
   }
 
+  .artist-home-main {
+    padding: 14px 14px 0;
+  }
+
   .music-showcase {
     padding: 14px 14px 46px;
   }
@@ -6361,6 +6389,10 @@ select:focus {
 }
 
 @media (max-width: 420px) {
+  .artist-home-main {
+    padding: 12px 10px 0;
+  }
+
   .music-showcase {
     padding: 12px 10px 40px;
   }
