@@ -1,0 +1,60 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { execFileSync } = require("node:child_process");
+const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const path = require("node:path");
+const { matchFiles, inferGenre, makeStemZip, audioDigests } = require("../bulk-beat-upload");
+
+function file(name, relativePath = "", data = name) {
+  const result = new File([data], name);
+  Object.defineProperty(result, "webkitRelativePath", { value: relativePath });
+  return result;
+}
+
+test("a small batch groups original audio, artwork, and stems without mixing distinct track numbers", () => {
+  const result = matchFiles([
+    file("Afrobeat 17.2.mp3", "Beats/MP3/Afrobeat 17.2.mp3"),
+    file("Afrobeat 17.2 - Master.WAV", "Beats/WAV/Afrobeat 17.2 - Master.WAV"),
+    file("Afrobeat 17.2 - Cover.jpg", "Beats/Artwork/Afrobeat 17.2 - Cover.jpg"),
+    file("Afrobeat 17.2 Preview.mp3"),
+    file("Vocals.wav", "Beats/Afrobeat 17.2/Stems/Vocals.wav"),
+    file("Keys.wav", "Beats/Afrobeat 17.2/Stems/Keys.wav"),
+    file("Afrobeat 1.72.mp3"),
+    file("Original.mp3", "Beats/Melodic Trap 9.1/Original.mp3"),
+    file("Cover.png", "Beats/Melodic Trap 9.1/Cover.png"),
+    file("Melodic Trap 9.1 Trackouts.zip"),
+    file("Unmatched.jpg"),
+    file("Notes.txt"),
+  ]);
+  assert.equal(result.beats.length, 3);
+  assert.deepEqual(Object.keys(result.beats[0].files), ["mp3", "wav", "cover", "preview", "stems"]);
+  assert.equal(result.beats[0].files.stems.tracks.length, 2);
+  assert.equal(result.beats[1].title, "Afrobeat 1.72");
+  assert.equal(result.beats[2].files.stems.name, "Melodic Trap 9.1 Trackouts.zip");
+  assert.equal(result.unmatched[0].value.name, "Unmatched.jpg");
+  assert.equal(result.ignored, 1);
+  assert.deepEqual(inferGenre("Melodic Trap 9.1"), ["Trap Beats", "Melodic Trap Beats"]);
+});
+
+test("loose stems become an intact ZIP and preserve files with identical names", async () => {
+  const zip = await makeStemZip({ name: "stems.zip", tracks: [file("bass.wav", "", "first"), file("bass.wav", "", "second")] }, 5000);
+  const dir = mkdtempSync(path.join(tmpdir(), "mba-beat-zip-"));
+  try {
+    const target = path.join(dir, zip.name);
+    writeFileSync(target, new Uint8Array(await zip.arrayBuffer()));
+    assert.equal(execFileSync("unzip", ["-p", target, "bass.wav"], { encoding: "utf8" }), "first");
+    assert.equal(execFileSync("unzip", ["-p", target, "_bass.wav"], { encoding: "utf8" }), "second");
+    await assert.rejects(() => makeStemZip({ name: "oversize.zip", tracks: [file("bass.wav")] }, 5));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("MP3s with different ID3 tags still match by identical audio in the batch", async () => {
+  const tagged = (tag) => file("beat.mp3", "", new Uint8Array([73, 68, 51, 4, 0, 0, 0, 0, 0, 1, tag, 255, 251, 1, 2]));
+  const a = await audioDigests(tagged(4));
+  const b = await audioDigests(tagged(5));
+  assert.notEqual(a[0], b[0]);
+  assert.equal(a[1], b[1]);
+});

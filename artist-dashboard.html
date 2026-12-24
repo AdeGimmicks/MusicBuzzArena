@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=artist-profile-banner" />
+    <link rel="stylesheet" href="styles.css?v=bulk-beat-upload" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -218,7 +218,7 @@
              uploads. Includes files, track info, streaming links,
              videos, and review/publish.
         ================================================== -->
-        <section class="artist-dashboard-section" id="songEditorSection" data-section-title="Upload Audio">
+        <section class="artist-dashboard-section" id="songEditorSection" data-upload-mode="single" data-section-title="Upload Audio">
           <div class="artist-section-heading">
             <div>
               <p class="eyebrow">Audio upload</p>
@@ -230,6 +230,31 @@
               <button class="secondary-button" type="button" data-clear-release>New Audio</button>
             </div>
           </div>
+
+          <section class="artist-console-card creator-form" id="bulkBeatUpload" aria-labelledby="bulkBeatHeading" hidden>
+            <h3 id="bulkBeatHeading">Bulk beat upload</h3>
+            <p class="field-note">Drop files or folders here, or browse. Use the same name for each beat’s MP3, WAV, stems and artwork. Examples include Night Drive.mp3, Night Drive - Stems.zip, and Night Drive - Cover.jpg.</p>
+            <div class="form-row bulk-beat-file-picker">
+              <label>Select files <input type="file" data-bulk-files multiple accept=".mp3,.wav,.zip,image/*"></label>
+              <label>Select folder <input type="file" data-bulk-files webkitdirectory multiple></label>
+            </div>
+            <details data-bulk-common hidden>
+              <summary>Common settings</summary>
+              <form class="creator-form" data-bulk-defaults></form>
+            </details>
+            <form class="creator-form" data-bulk-review hidden>
+              <div data-bulk-rows></div>
+              <div class="file-editor-actions">
+                <button class="secondary-button" type="button" data-bulk-action="draft">Save Drafts</button>
+                <button class="primary-button" type="button" data-bulk-action="review">Review All Beats</button>
+                <button class="secondary-button" type="button" data-bulk-action="edit" hidden>Back to Editing</button>
+                <button class="primary-button" type="button" data-bulk-action="publish" hidden>Publish Reviewed Beats</button>
+                <button class="secondary-button" type="button" data-bulk-action="retry" hidden>Retry Failed Uploads</button>
+              </div>
+            </form>
+            <p class="form-message" data-bulk-status role="status"></p>
+            <progress data-bulk-progress aria-label="Batch upload progress" hidden></progress>
+          </section>
 
           <nav class="upload-wizard-progress" id="uploadWizardProgress" aria-label="Upload progress">
             <ol>
@@ -268,6 +293,19 @@
                 <strong>Beat / Instrumental</strong>
                 <small>Download-first audio</small>
               </button>
+            </div>
+            <div class="beat-upload-mode" role="group" aria-labelledby="beatUploadModeTitle" hidden>
+              <h3 id="beatUploadModeTitle">Choose beat upload method</h3>
+              <div class="release-type-options">
+                <button class="release-type-option" type="button" data-beat-upload-mode="single">
+                  <strong>Single Beat Upload</strong>
+                  <small>Upload one instrumental</small>
+                </button>
+                <button class="release-type-option" type="button" data-beat-upload-mode="bulk" aria-controls="bulkBeatUpload">
+                  <strong>Bulk Beat Upload</strong>
+                  <small>Upload multiple instrumentals</small>
+                </button>
+              </div>
             </div>
           </section>
 
@@ -944,7 +982,8 @@
     <script src="mba-storage.js?v=20261107-upload-fix"></script>
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
-    <script src="/producer-licenses.js?v=saved-attachments"></script>
-    <script src="artist-dashboard.js?v=visible-saved-uploads"></script>
+    <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
+    <script src="/bulk-beat-upload.js?v=1"></script>
+    <script src="artist-dashboard.js?v=bulk-beat-upload"></script>
   </body>
 </html>

@@ -155,11 +155,9 @@
         try {
           await withEditorAction(async () => {
             const id = await ensureRelease();
-            if (kind === "stems" && data.stemChunkSize && file.size > data.stemChunkSize) {
-              await uploadStems(id, file);
-            } else {
-              await request("upload", { release: id, kind, name: file.name }, { method: "POST", body: file });
-            }
+            await uploadFile(id, kind, file, data, (ratio) => {
+              if (kind === "stems") status.textContent = `Uploading stems ZIP… ${Math.floor(100 * ratio)}%`;
+            });
             const saved = getOrCreateRecord(id);
             if (!saved.files.includes(kind)) saved.files.push(kind);
             (saved.fileNames ??= {})[kind] = file.name;
@@ -201,15 +199,47 @@
     updateAvailability();
   }
 
-  async function uploadStems(id, file) {
-    if (file.size > data.stemLimit) throw new Error("Choose a stems ZIP up to 500 MB.");
-    const token = crypto.randomUUID();
-    for (let offset = 0; offset < file.size; offset += data.stemChunkSize) {
-      const end = Math.min(offset + data.stemChunkSize, file.size);
-      status.textContent = `Uploading stems ZIP… ${Math.floor(100 * offset / file.size)}%`;
-      await request("stem-part", { release: id, token, offset, total: file.size, name: file.name },
-        { method: "POST", body: file.slice(offset, end) });
+  function uploadWithProgress(route, query, file, progress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/beats/" + route + "?" + new URLSearchParams(query));
+      Object.entries(headers).forEach(([key, value]) => xhr.setRequestHeader(key, value));
+      xhr.responseType = "json";
+      xhr.upload.onprogress = ({ loaded, total, lengthComputable }) => {
+        if (lengthComputable) progress(loaded / total);
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.ok) resolve();
+        else reject(new Error(xhr.response?.error || "The file could not be uploaded. Try again."));
+      };
+      xhr.onerror = () => reject(new Error("The upload connection was interrupted. Try again."));
+      xhr.onabort = xhr.onerror;
+      xhr.send(file);
+    });
+  }
+
+  async function uploadFile(id, kind, file, limits, progress = () => {}, liveProgress = false) {
+    const upload = liveProgress ? uploadWithProgress
+      : (route, query, body) => request(route, query, { method: "POST", body });
+    const releaseFile = { release: id, kind, name: file.name };
+    if (kind !== "stems" || !limits.stemChunkSize || file.size <= limits.stemChunkSize) {
+      await upload("upload", releaseFile, file, progress);
+      progress(1);
+      return;
     }
+    if (file.size > limits.stemLimit) throw new Error("Choose a stems ZIP up to 500 MB.");
+    const token = crypto.randomUUID();
+    for (let offset = 0; offset < file.size; offset += limits.stemChunkSize) {
+      const end = Math.min(offset + limits.stemChunkSize, file.size);
+      await upload("stem-part", { ...releaseFile, token, offset, total: file.size }, file.slice(offset, end),
+        (ratio) => progress((offset + ratio * (end - offset)) / file.size));
+      progress(end / file.size);
+    }
+  }
+
+  function saveSettings(id, values) {
+    return request("settings", { release: id }, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values) });
   }
 
   function shouldGenerateMp3() {
@@ -297,8 +327,7 @@
         const bpm = form.elements.bpm.value;
         const musicalKey = form.elements.musicalKey.value;
         const id = await ensureRelease();
-        await request("settings", { release: id }, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ bpm, musicalKey, licenses }) });
+        await saveSettings(id, { bpm, musicalKey, licenses });
         Object.assign(getOrCreateRecord(id), { bpm, musicalKey, licenses });
         status.textContent = "Beat license settings saved.";
       });
@@ -312,6 +341,10 @@
 
   form.onsubmit = (event) => { event.preventDefault(); void save().catch(() => {}); };
   window.MBAProducerLicenses = {
+    loadBulkSettings: () => request("settings", { bulk: "1" }),
+    uploadFile: (id, kind, file, limits, progress) => uploadFile(id, kind, file, limits, progress, true),
+    saveSettings,
+    generateBulkMp3: (id) => request("generate-mp3", { release: id }, { method: "POST" }),
     showInUpload(context) {
       if (uploadContext) return;
       uploadContext = context;

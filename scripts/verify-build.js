@@ -6,6 +6,7 @@ const requiredFiles = [
   "server.js",
   "index.html",
   "artist-dashboard.html",
+  "bulk-beat-upload.js",
   "artist-page.html",
   "artist-page-2.html",
   "videos.html",

@@ -546,6 +546,10 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       return sendJson(response, 200, { tiers: TIERS, stemLimit: STEM_LIMIT, stemChunkSize: STEM_CHUNK, releases: releases.map(({ id, title }) => ({ id, title })),
         records: records.map((record) => ({ releaseId: record._id, bpm: record.bpm, musicalKey: record.musicalKey,
           sold: !!record.sold, licenses: record.licenses, files: Object.keys(record.files || {}),
+          ...(url.searchParams.get("bulk") === "1" ? {
+            audioDigests: Object.fromEntries(["mp3", "wav"].filter((kind) => record.files?.[kind]?.digest)
+              .map((kind) => [kind, record.files[kind].digest])),
+          } : {}),
           fileNames: Object.fromEntries(Object.entries(record.files || {}).map(([kind, file]) => [kind, file.name || ""])) })) });
     }
     const release = findBeat(store, id);
@@ -567,7 +571,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     if (route === "generate-mp3") return generateMp3(response, beats, config);
     const next = settings(await json(request));
     if (!config.activatedAt && offers({ ...config, ...next }).length) {
-      if (!config.files.preview && !await originalPreview(config.files)) {
+      if (!config.files?.preview && !await originalPreview(config.files)) {
         fail(400, "The original MP3 could not be used for a preview. Re-upload it or add a custom MP3 preview.");
       }
       next.activatedAt = new Date();

@@ -7453,3 +7453,78 @@ select:focus {
 }
 
 .beat-license-panel details summary { cursor: pointer; }
+
+/* Bulk beat upload uses the existing Artist Center cards and form controls. */
+.beat-upload-mode { margin-top: 20px; }
+.beat-upload-mode h3 { margin-bottom: 12px; }
+.beat-upload-mode .release-type-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.beat-upload-mode[hidden],
+#bulkBeatUpload [hidden],
+#bulkBeatUpload[hidden],
+#songEditorSection[data-upload-mode="bulk"] > :is(.upload-wizard-progress, .upload-wizard-panel, #songUpload, #releaseMessage, #uploadWizardActions),
+#songEditorSection[data-upload-mode="choose"] #uploadWizardActions { display: none; }
+
+.bulk-beat-file-picker { border: 1px dashed #aeb5c0; border-radius: 10px; padding: 16px; }
+.bulk-beat-table { overflow-x: auto; }
+.bulk-beat-table table { width: 100%; border-collapse: collapse; }
+.bulk-beat-table th, .bulk-beat-table td { border-bottom: 1px solid #dce0e8; padding: 10px; text-align: left; vertical-align: top; }
+.bulk-beat-table td label { display: flex; gap: 6px; align-items: center; }
+.bulk-beat-table td input[type="checkbox"], #bulkBeatUpload input[type="checkbox"] { min-height: auto; width: auto; }
+.bulk-beat-table small { display: block; min-width: 9ch; overflow-wrap: anywhere; }
+#bulkBeatUpload details > summary { cursor: pointer; font-weight: 800; padding-block: 8px; }
+.bulk-beat-editor { display: grid; gap: 12px; padding: 12px 0; }
+.bulk-beat-editor fieldset { border: 1px solid #dce0e8; border-radius: 8px; min-width: 0; padding: 12px; }
+.bulk-beat-editor .form-row { row-gap: 10px; }
+#bulkBeatUpload progress { width: 100%; accent-color: var(--gold); }
+
+#songEditorSection #releaseTypeGate {
+  min-height: auto;
+  place-content: stretch;
+  padding: clamp(14px, 2vw, 26px);
+}
+#songEditorSection .release-type-gate-heading {
+  gap: 4px;
+  justify-items: start;
+  margin-bottom: 14px;
+  text-align: left;
+}
+#songEditorSection .release-type-gate-heading h3 {
+  color: #11141b;
+  font-size: clamp(1.35rem, 2vw, 1.8rem);
+}
+#songEditorSection .release-type-options {
+  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#songEditorSection .beat-upload-mode .release-type-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#songEditorSection .release-type-option {
+  gap: 6px;
+  min-height: 108px;
+  padding: 14px 8px;
+}
+#songEditorSection .release-type-option strong { font-size: clamp(.95rem, 1.6vw, 1.15rem); }
+#songEditorSection .release-type-option small { font-size: .8rem; font-weight: 650; }
+#songEditorSection .release-type-option.is-selected::after { content: none; }
+#songEditorSection .release-type-icon { width: 38px; height: 38px; font-size: 1.25rem; }
+#songEditorSection .upload-workflow-title, #songEditorSection .upload-form-group { padding: clamp(14px, 2vw, 24px); }
+.bulk-beat-licenses { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.bulk-beat-table td img { object-fit: cover; border-radius: 5px; }
+.bulk-beat-table tr + tr > td { padding-block: 4px; }
+.bulk-beat-table td label:has(input[type="checkbox"]) { display: inline-flex; margin-right: 6px; }
+.bulk-beat-table tbody:hover { background: #f7f8fa; }
+.bulk-beat-file-picker:focus-within, .bulk-beat-file-picker.is-dragging { border-color: var(--gold-dark); }
+.bulk-beat-file-picker.is-dragging { background: #fff8df; }
+.bulk-beat-editor audio { width: min(100%, 300px); }
+@media (max-width: 980px) {
+  #songEditorSection .release-type-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .bulk-beat-table table, .bulk-beat-table tbody, .bulk-beat-table tr { display: block; }
+  .bulk-beat-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bulk-beat-table tbody { border: 1px solid #dce0e8; border-radius: 8px; margin-bottom: 10px; }
+  .bulk-beat-table tbody > tr:first-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bulk-beat-table td { display: block; border-bottom: 0; min-width: 0; overflow-wrap: anywhere; }
+  .bulk-beat-table td[data-column]::before { content: attr(data-column); display: block; font-size: .75rem; font-weight: 800; color: #555f70; }
+}

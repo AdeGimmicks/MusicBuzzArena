@@ -641,6 +641,7 @@ function updateWizardReview() {
 }
 
 function setUploadWizardStep(step) {
+  if (songEditorSection.dataset.uploadMode === "bulk") return;
   uploadWizardStep = Math.min(6, Math.max(1, Number(step) || 1));
   const showReleaseShell = [2, 3, 4, 6].includes(uploadWizardStep);
   songUploadSection?.classList.toggle("is-wizard-hidden", !showReleaseShell);
@@ -690,7 +691,7 @@ function updateBeatUploadGuidance() {
   const previewSettings = document.getElementById("releasePreviewSettings");
   previewSettings.classList.toggle("is-active", !isBeat && uploadWizardStep === 3);
   previewSettings.querySelectorAll("input").forEach((field) => { field.disabled = isBeat; });
-  if (isBeat && uploadWizardStep > 1) {
+  if (isBeat && uploadWizardStep > 1 && songEditorSection.dataset.uploadMode !== "bulk") {
     window.MBAProducerLicenses?.showInUpload({
       getId: () => releaseForm.editingId.value,
       ensureDraft: async () => {
@@ -724,6 +725,10 @@ function visibleStepFields(step) {
 function validateUploadWizardStep(step) {
   if (step === 1 && !document.querySelector("[data-start-release].is-selected")) {
     message(releaseMessage, "Choose Single Song, Beat / Instrumental, EP, or Album to continue.", "error");
+    return false;
+  }
+  if (step === 1 && songEditorSection.dataset.uploadMode === "choose") {
+    beatUploadMode.querySelector("button").focus();
     return false;
   }
   if (step === 2 && !validateTrackList()) return false;
@@ -1035,6 +1040,7 @@ function showReleaseTypeChoice() {
 }
 
 function showReleaseForm(releaseType = "Single") {
+  setBeatUploadMode("single");
   const selectedType = RELEASE_TYPES.has(releaseType) ? releaseType : "Single";
   songUploadSection?.classList.remove("is-hidden");
   setSelectValue(releaseForm.releaseType, selectedType);
@@ -1047,6 +1053,7 @@ function showReleaseForm(releaseType = "Single") {
 }
 
 function clearReleaseForm() {
+  setBeatUploadMode("single");
   releaseForm.reset();
   releaseForm.editingId.value = "";
   uploadTracks = [];
@@ -2155,11 +2162,39 @@ clearReleaseButton?.addEventListener("click", () => {
   message(releaseMessage, "Choose a release type to start a new upload.", "pending");
 });
 
+const beatUploadMode = document.querySelector(".beat-upload-mode");
+
+function setBeatUploadMode(mode) {
+  songEditorSection.dataset.uploadMode = mode;
+  beatUploadMode.hidden = mode !== "choose";
+  document.getElementById("bulkBeatUpload").hidden = mode !== "bulk";
+  if (mode === "bulk") window.MBAProducerLicenses.restore();
+}
+
+function chooseBeatUploadMethod() {
+  setBeatUploadMode("choose");
+  setUploadWizardStep(1);
+  message(releaseMessage, "", "pending");
+}
+
+beatUploadMode.addEventListener("click", (event) => {
+  const mode = event.target.closest("[data-beat-upload-mode]")?.dataset.beatUploadMode;
+  if (!mode) return;
+  setBeatUploadMode(mode);
+  if (mode === "single") setUploadWizardStep(2);
+  else document.querySelector("#bulkBeatUpload input").focus();
+});
+
 releaseTypeOptions.forEach((button) => {
   button.addEventListener("click", () => {
     const releaseType = button.dataset.startRelease || "Single";
     setSelectValue(releaseForm.releaseType, releaseType);
     releaseTypeOptions.forEach((option) => option.classList.toggle("is-selected", option === button));
+    if (releaseType === "Beat / Instrumental") {
+      chooseBeatUploadMethod();
+      return;
+    }
+    setBeatUploadMode("single");
     message(releaseMessage, `${releaseType === "Single" ? "Single song" : releaseType} selected. Continue with files.`, "pending");
     setUploadWizardStep(2);
   });
@@ -2684,7 +2719,8 @@ function applyRequestedUploadType() {
   releaseTypeOptions.forEach((option) => option.classList.toggle("is-selected", option === matched));
   applyReleaseTypeMode();
   localStorage.removeItem("mba-pending-upload-type");
-  setUploadWizardStep(2);
+  if (releaseType === "Beat / Instrumental") chooseBeatUploadMethod();
+  else setUploadWizardStep(2);
   return true;
 }
 
@@ -2711,6 +2747,30 @@ async function initDashboard() {
   }
   setupUploadWizard();
   populateCountrySelect();
+  window.MBABulkBeatUpload.init({
+    panel: document.getElementById("bulkBeatUpload"),
+    releaseForm,
+    artist: primaryArtist(),
+    getReleases: () => artistReleases(),
+    refreshReleases: async () => {
+      currentStore = await window.MBA.loadStore({ artist: true, force: true });
+      renderDashboardReleases();
+      return artistReleases();
+    },
+    saveRelease: async (release) => {
+      currentStore = await window.MBA.saveStore({ releases: [release] }, {
+        artist: true,
+        clears: ["secondaryGenre", "writer", "producer", "songBio", "genre", "releaseDate", "cityState", "country", "location", "mood", "streaming", "streamingEmbeds"]
+          .map((key) => ({ collection: "releases", id: release.id, fields: [key], value: release[key] })),
+      });
+      renderDashboardReleases();
+    },
+    uploadArtwork: (file) => uploadArtistMedia(file, "image"),
+    beatFiles: window.MBAProducerLicenses,
+    streamingLinks: STREAMING_LINKS,
+    renderLinkInputs,
+    formLinks,
+  });
   renderArtistAccountPicker();
   fillArtistForm();
   fillVideoForm();
