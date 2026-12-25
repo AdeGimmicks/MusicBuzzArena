@@ -725,14 +725,6 @@ function visibleStepFields(step) {
 }
 
 function validateUploadWizardStep(step, { report = true } = {}) {
-  if (step === 1 && !document.querySelector("[data-start-release].is-selected")) {
-    message(releaseMessage, "Choose Single Song, Beat / Instrumental, EP, or Album to continue.", "error");
-    return false;
-  }
-  if (step === 1 && songEditorSection.dataset.uploadMode === "choose") {
-    beatUploadMode.querySelector("button").focus();
-    return false;
-  }
   if (step === 2 && !validateTrackList()) return false;
   const invalid = visibleStepFields(step).find((field) => !field.disabled && !field.checkValidity());
   if (!invalid) return true;
@@ -871,10 +863,12 @@ async function autoSaveVideoLinks() {
     moreVideosUrl: normalizeLink(videoForm.moreVideosUrl.value),
     moreShortsUrl: normalizeLink(videoForm.moreShortsUrl.value),
   };
-  artist.videos = { ...(artist.videos || {}) };
+  const savedVideos = artist.videos || {};
+  if (Object.entries(nextVideos).every(([key, value]) => (savedVideos[key] || "") === (value || ""))) return;
+  artist.videos = { ...savedVideos };
   Object.entries(nextVideos).forEach(([key, value]) => {
-  artist.videos[key] = value || "";
-});
+    artist.videos[key] = value || "";
+  });
   currentStore = await window.MBA.saveStore(currentStore, {
     clears: [
       { collection: "artists", id: artist.id, fields: ["videos"], value: artist.videos },
@@ -893,7 +887,6 @@ async function advanceUploadWizard() {
     publishReleaseFromWizard();
     return;
   }
-  if (!validateUploadWizardStep(uploadWizardStep)) return;
   await goToUploadWizardStep(uploadWizardStep + 1);
 }
 
@@ -901,11 +894,6 @@ async function goToUploadWizardStep(targetStep) {
   const nextStep = Number(targetStep);
   if (!Number.isInteger(nextStep) || nextStep < 1 || nextStep > 6 ||
       nextStep === uploadWizardStep || uploadWizardProgress.getAttribute("aria-busy") === "true") return;
-  if (nextStep > 1 && !validateUploadWizardStep(1)) {
-    if (songEditorSection.dataset.uploadMode !== "choose") releaseTypeOptions[0]?.focus();
-    return;
-  }
-
   const currentStep = uploadWizardStep;
   const type = releaseTypeValue();
   uploadWizardProgress.setAttribute("aria-busy", "true");
@@ -915,16 +903,17 @@ async function goToUploadWizardStep(targetStep) {
     // Save once the current step is valid, or when leaving the optional Video step.
     const hasDraftContent = releaseForm.editingId.value || releaseForm.title.value.trim() ||
       releaseForm.cover.files.length || releaseForm.audio.files.length || uploadTracks.length;
-    if (currentStep === 5 || (hasDraftContent && currentStep >= 2 && currentStep <= 4 &&
+    const hasReleaseType = [...releaseTypeOptions].some((option) => option.classList.contains("is-selected"));
+    if (currentStep === 5 || (hasReleaseType && hasDraftContent && currentStep >= 2 && currentStep <= 4 &&
         (currentStep !== 2 || !isMultiTrackRelease(type) || uploadTracks.length >= trackLimits(type).min) &&
         visibleStepFields(currentStep).every((field) => field.disabled || field.validity.valid))) {
       await autoSaveCurrentWizardStep();
     }
     message(releaseMessage, "", "pending");
-    setUploadWizardStep(nextStep, { navigate: true });
   } catch (error) {
     message(releaseMessage, error.message || "This step could not be saved. Try again.", "error");
   } finally {
+    setUploadWizardStep(nextStep, { navigate: true });
     uploadWizardProgress.removeAttribute("aria-busy");
     uploadWizardNext.disabled = uploadWizardBack.disabled = false;
   }
@@ -2242,6 +2231,12 @@ uploadWizardProgress?.addEventListener("click", (event) => {
    the related save/publish/delete action.
 =================================================== */
 function publishReleaseFromWizard(status = "approved") {
+  if (![...releaseTypeOptions].some((option) => option.classList.contains("is-selected"))) {
+    setUploadWizardStep(1, { navigate: true });
+    message(releaseMessage, "Choose a release type before saving or publishing.", "error");
+    releaseTypeOptions[0]?.focus({ preventScroll: true });
+    return;
+  }
   for (const step of [2, 3]) {
     if (!validateUploadWizardStep(step, { report: false })) {
       setUploadWizardStep(step, { navigate: true });

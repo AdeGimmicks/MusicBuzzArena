@@ -7461,8 +7461,7 @@ select:focus {
 .beat-upload-mode[hidden],
 #bulkBeatUpload [hidden],
 #bulkBeatUpload[hidden],
-#songEditorSection[data-upload-mode="bulk"] > :is(.upload-wizard-progress, #songUpload, #releaseMessage, #uploadWizardActions),
-#songEditorSection[data-upload-mode="choose"] #uploadWizardActions { display: none; }
+#songEditorSection[data-upload-mode="bulk"] > :is(.upload-wizard-progress, #songUpload, #releaseMessage, #uploadWizardActions) { display: none; }
 
 .bulk-beat-file-picker { border: 1px dashed #aeb5c0; border-radius: 10px; padding: 16px; }
 .bulk-beat-table { overflow-x: auto; }
