@@ -55,7 +55,7 @@
     return `“${name}” is an instrumental${style ? " with " + style + " influences" : ""} for vocal recording and music projects.`;
   }
 
-  function matchFiles(files, expected = "") {
+  function matchFiles(files, expected = "", { zipStemsOnly = false } = {}) {
     const groups = new Map();
     const stemFolders = new Map();
     const unmatched = [];
@@ -64,12 +64,12 @@
     function add(title, kind, value) {
       const id = key(title);
       if (!id) {
-        unmatched.push({ kind, value, title });
+        unmatched.push({ kind, value, title, path: value.webkitRelativePath });
         return;
       }
       if (!groups.has(id)) groups.set(id, { title, files: {} });
       const beat = groups.get(id);
-      if (beat.files[kind]) unmatched.push({ kind, value, title });
+      if (beat.files[kind]) unmatched.push({ kind, value, title, path: value.webkitRelativePath });
       else beat.files[kind] = value;
     }
 
@@ -80,6 +80,10 @@
       const stemDir = parents.findIndex((part) => /(?:^|[\s_-])(?:stems?|track[\s_-]*outs?)(?:$|[\s_-])/i.test(part));
       if ((!expected || expected === "stems") && stemAudio.test(file.name) &&
           (stemDir >= 0 || (expected === "stems" && path.length > 1))) {
+        if (zipStemsOnly) {
+          ignored++;
+          continue;
+        }
         const dir = stemDir >= 0 ? parents[stemDir] : path.at(-2);
         const named = dir.replace(/^[\s_-]*(?:stems?|track[\s_-]*outs?)[\s_-]+|[\s_-]+(?:stems?|track[\s_-]*outs?)$/gi, "");
         const generic = /^(?:stems?|track[\s_-]*outs?)$/i.test(dir);
@@ -108,7 +112,7 @@
     const beats = [];
     for (const beat of groups.values()) {
       if (beat.files.mp3 || beat.files.wav) beats.push(beat);
-      else for (const [kind, value] of Object.entries(beat.files)) unmatched.push({ kind, value, title: beat.title });
+      else for (const [kind, value] of Object.entries(beat.files)) unmatched.push({ kind, value, title: beat.title, path: value.webkitRelativePath });
     }
     return { beats, unmatched, ignored };
   }
@@ -234,6 +238,8 @@
     const rowsElement = panel.querySelector("[data-bulk-rows]");
     const status = panel.querySelector("[data-bulk-status]");
     const progress = panel.querySelector("progress");
+    const folderPicker = panel.querySelector("#bulkBeatFolder");
+    const folderSupported = "webkitdirectory" in folderPicker;
     const pickers = [...panel.querySelectorAll("[data-bulk-files]")];
     const dropzones = panel.querySelectorAll("[data-bulk-zone]");
     const selectionCounts = panel.querySelectorAll("[data-bulk-count]");
@@ -582,7 +588,7 @@
       section.append(node("summary", `Files to match manually (${unmatched.length})`));
       for (const entry of unmatched) {
         const line = fieldRow(section);
-        line.append(node("p", formats[entry.kind] + " · " + entry.value.name));
+        line.append(node("p", formats[entry.kind] + " · " + (entry.path || entry.value.name)));
         const choice = field(line, "Assign to beat", "select");
         choice.append(new Option("Choose a beat", ""), ...rows.filter(editable).map((row) => new Option(row.values.title, row.id)));
         const assign = node("button", "Assign file", { type: "button", className: "secondary-button" });
@@ -666,6 +672,10 @@
       updateSaveActions();
       for (const picker of pickers) picker.disabled = restoring || restoreFailed || busy || review;
       buttons.continue.disabled = restoring || busy;
+      buttons.folder.disabled = folderPicker.disabled || !folderSupported;
+      if (!folderSupported) {
+        panel.querySelector("#bulkBeatFolderHelp").textContent = "Folder selection is unavailable in this browser. Use the file cards above.";
+      }
       void persistBatch();
       for (const count of selectionCounts) {
         const kind = count.dataset.bulkCount;
@@ -678,7 +688,7 @@
       if (openId) rowsElement.querySelector('[aria-expanded="true"].bulk-beat-edit')?.focus();
     }
 
-    async function addSelection(files, expected) {
+    async function addSelection(files, expected, fromFolder = false) {
       if (restoring || restoreFailed || busy || review || !files.length) return;
       capture();
       busy = true;
@@ -689,13 +699,13 @@
           catalog = await beatFiles.loadBulkSettings();
           buildDefaults();
         }
-        const matched = matchFiles(files, expected);
+        const matched = matchFiles(files, expected, { zipStemsOnly: fromFolder });
         for (const beat of matched.beats) {
           const existing = rows.find((row) => editable(row) && key(row.sourceTitle) === key(beat.title));
           if (existing) {
             for (const [kind, value] of Object.entries(beat.files)) {
               if (!existing.files[kind]) existing.files[kind] = value;
-              else unmatched.push({ kind, value, title: beat.title });
+              else unmatched.push({ kind, value, title: beat.title, path: value.webkitRelativePath });
             }
           } else {
             addBeat(beat.title, beat.files);
@@ -709,7 +719,7 @@
           candidates[0].files[entry.kind] = entry.value;
           return false;
         });
-        const notice = matched.ignored ? ` Skipped ${matched.ignored} files that don't match this picker.` : "";
+        const notice = matched.ignored ? ` Skipped ${matched.ignored} unsupported files.` : "";
         status.textContent = `${rows.length} beats detected. ${unmatched.length} files need review.${notice}`;
         resumeStatus.textContent = "";
       } catch (error) {
@@ -738,7 +748,7 @@
     for (const picker of pickers) picker.onchange = () => {
       const files = [...picker.files];
       picker.value = "";
-      void addSelection(files, picker.dataset.bulkFiles);
+      void addSelection(files, picker.dataset.bulkFiles, picker === folderPicker);
     };
     for (const dropzone of dropzones) {
       dropzone.addEventListener("dragover", (event) => {
@@ -974,7 +984,8 @@
     });
     form.addEventListener("submit", (event) => event.preventDefault());
     for (const [action, button] of Object.entries(buttons)) button.onclick = () => {
-      if (action === "files") showStage("files");
+      if (action === "folder") folderPicker.click();
+      else if (action === "files") showStage("files");
       else if (action === "continue" || action === "edit") showStage("review");
       else if (action === "review") showStage("publish");
       else if (action === "describe") fillMissingDescriptions();

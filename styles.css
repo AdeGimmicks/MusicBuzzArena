@@ -7734,6 +7734,7 @@ select:focus {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  #bulkBeatUpload [data-bulk-action="folder"],
   #bulkBeatUpload [data-bulk-action="continue"],
   #bulkBeatReview [data-bulk-action="retry"] { grid-column: 1 / -1; }
 

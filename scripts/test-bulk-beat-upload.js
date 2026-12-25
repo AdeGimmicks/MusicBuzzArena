@@ -72,10 +72,33 @@ test("dedicated pickers keep full WAVs separate from loose stem folders and reta
   assert.equal(matchFiles([wav, art], "wav").beats[0].files.wav, wav);
 
   const artwork = matchFiles([art], "cover");
-  assert.deepEqual(artwork.unmatched, [{ title: "Night Drive", kind: "cover", value: art }]);
+  assert.deepEqual(artwork.unmatched, [{ title: "Night Drive", kind: "cover", value: art, path: art.webkitRelativePath }]);
   const packages = matchFiles([...stems, art], "stems");
   assert.equal(packages.beats.length, 0);
   assert.equal(packages.ignored, 1);
   assert.equal(packages.unmatched[0].title, "Night Drive");
   assert.deepEqual(packages.unmatched[0].value.tracks, stems);
+});
+
+test("mixed folder selection matches source formats across subfolders and surfaces unmatched files", () => {
+  const result = matchFiles([
+    file("Night Drive.mp3", "Batch/MP3/Night Drive.mp3"),
+    file("Night Drive.WAV", "Batch/Masters/2026/Night Drive.WAV"),
+    file("Night Drive - Stems.zip", "Batch/Stems/Night Drive - Stems.zip"),
+    file("Night Drive.png", "Batch/Covers/Night Drive.png"),
+    file("Night Drive.jpg", "Batch/Alternate Covers/Night Drive.jpg"),
+    file("Kick.wav", "Batch/Night Drive/Stems/Kick.wav"),
+    file("Blue Hour.wav", "Batch/Masters/Blue Hour.wav"),
+    file("Orphan.webp", "Batch/Covers/Orphan.webp"),
+    file("Notes.txt", "Batch/Notes.txt"),
+  ], "", { zipStemsOnly: true });
+
+  assert.equal(result.beats.length, 2);
+  assert.deepEqual(Object.keys(result.beats[0].files), ["mp3", "wav", "stems", "cover"]);
+  assert.deepEqual(Object.keys(result.beats[1].files), ["wav"]);
+  assert.deepEqual(result.unmatched.map((entry) => entry.path), [
+    "Batch/Alternate Covers/Night Drive.jpg",
+    "Batch/Covers/Orphan.webp",
+  ]);
+  assert.equal(result.ignored, 2);
 });
