@@ -215,6 +215,17 @@
     return row;
   }
 
+  async function processBeatQueue(beats, processBeat) {
+    let next = 0;
+    async function worker() {
+      while (next < beats.length) {
+        await processBeat(beats[next++]);
+      }
+    }
+    // The server can run two MP3 conversions at a time.
+    await Promise.all([worker(), worker()]);
+  }
+
   function openBatchStorage() {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open("mba-bulk-upload", 1);
@@ -262,7 +273,7 @@
     let persistTimer;
     let restoreFailed = false;
     let hasBatchSnapshot = false;
-    let savingBeatId = "";
+    const savingBeatIds = new Set();
     const pendingDeletes = new Set();
     window.MBABulkBeatUpload.pauseRelease = (id) => pendingDeletes.add(id);
     window.MBABulkBeatUpload.unpauseRelease = (id) => pendingDeletes.delete(id);
@@ -333,7 +344,7 @@
       }
     }
 
-    window.MBABulkBeatUpload.isSavingRelease = (id) => savingBeatId === id;
+    window.MBABulkBeatUpload.isSavingRelease = (id) => savingBeatIds.has(id);
     window.MBABulkBeatUpload.forgetRelease = (id) => {
       if (!rows.some((row) => row.id === id)) return;
       if (!busy) capture();
@@ -899,35 +910,42 @@
       try {
         for (const row of selected) { row.state = ""; row.note = ""; }
         await markDuplicates(selected);
-        for (const [index, row] of selected.entries()) {
-          if (row.state === "duplicate" || row.state === "failed") {
-            row.status.textContent = row.note;
-            progress.value = index + 1;
-            void persistBatch();
-            continue;
-          }
-          if (!rows.includes(row) || pendingDeletes.has(row.id)) {
-            progress.value = index + 1;
-            continue;
-          }
-          try {
-            savingBeatId = row.id;
-            status.textContent = `${index + 1} of ${selected.length} · ${row.values.title}`;
-            row.state = await saveBeat(row, publish, (ratio, detail) => {
-              progress.value = index + ratio;
-              row.status.textContent = detail;
-            });
-            row.note = row.state === "published" ? "Published" : "Draft saved";
-          } catch (error) {
-            row.state = "failed";
-            row.note = error.message;
-          } finally {
-            savingBeatId = "";
-          }
-          row.status.textContent = row.note;
-          progress.value = index + 1;
-          void persistBatch();
+        let finished = 0;
+        const activeProgress = new Map();
+
+        function updateProgress() {
+          const running = activeProgress.size;
+          progress.value = finished + [...activeProgress.values()].reduce((total, ratio) => total + ratio, 0);
+          status.textContent = `${finished} of ${selected.length} processed · ${running} in progress`;
         }
+
+        await processBeatQueue(selected, async (row) => {
+          const canSave = row.state !== "duplicate" && row.state !== "failed" &&
+            rows.includes(row) && !pendingDeletes.has(row.id);
+          if (canSave) {
+            savingBeatIds.add(row.id);
+            activeProgress.set(row.id, 0);
+            updateProgress();
+            try {
+              row.state = await saveBeat(row, publish, (ratio, detail) => {
+                activeProgress.set(row.id, Math.max(activeProgress.get(row.id), ratio));
+                row.status.textContent = detail;
+                updateProgress();
+              });
+              row.note = row.state === "published" ? "Published" : "Draft saved";
+            } catch (error) {
+              row.state = "failed";
+              row.note = error.message;
+            } finally {
+              savingBeatIds.delete(row.id);
+              activeProgress.delete(row.id);
+            }
+          }
+          if (row.note) row.status.textContent = row.note;
+          finished++;
+          updateProgress();
+          void persistBatch();
+        });
         const count = (state) => selected.filter((row) => row.state === state).length;
         const saved = count(publish ? "published" : "draft");
         const duplicates = count("duplicate");
@@ -994,7 +1012,7 @@
     return restoreBatch();
   }
 
-  const api = { init, matchFiles, inferGenre, makeStemZip, audioDigests, suggestedDescription };
+  const api = { init, matchFiles, inferGenre, makeStemZip, audioDigests, suggestedDescription, processBeatQueue };
   if (typeof module === "object" && module.exports) module.exports = api;
   else window.MBABulkBeatUpload = api;
 })();

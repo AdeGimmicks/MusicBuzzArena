@@ -2826,6 +2826,7 @@ async function initDashboard() {
   }
   setupUploadWizard();
   populateCountrySelect();
+  let bulkCatalogWrite = Promise.resolve();
   const restoreBulkBatch = window.MBABulkBeatUpload.init({
     panel: songEditorSection,
     releaseForm,
@@ -2836,13 +2837,18 @@ async function initDashboard() {
       renderDashboardReleases();
       return artistReleases();
     },
-    saveRelease: async (release) => {
-      currentStore = await window.MBA.saveStore({ releases: [release] }, {
-        artist: true,
-        clears: ["secondaryGenre", "writer", "producer", "songBio", "genre", "releaseDate", "cityState", "country", "location", "mood", "streaming", "streamingEmbeds"]
-          .map((key) => ({ collection: "releases", id: release.id, fields: [key], value: release[key] })),
+    saveRelease: (release) => {
+      // Apply catalog snapshots in request order while media transfers overlap.
+      const save = bulkCatalogWrite.then(async () => {
+        currentStore = await window.MBA.saveStore({ releases: [release] }, {
+          artist: true,
+          clears: ["secondaryGenre", "writer", "songBio", "genre", "releaseDate", "cityState", "country", "location", "mood", "streaming", "streamingEmbeds"]
+            .map((key) => ({ collection: "releases", id: release.id, fields: [key], value: release[key] })),
+        });
+        renderDashboardReleases();
       });
-      renderDashboardReleases();
+      bulkCatalogWrite = save.catch(() => {});
+      return save;
     },
     uploadArtwork: (file) => uploadArtistMedia(file, "image"),
     beatFiles: window.MBAProducerLicenses,

@@ -4,7 +4,7 @@ const { execFileSync } = require("node:child_process");
 const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
-const { matchFiles, inferGenre, makeStemZip, audioDigests } = require("../bulk-beat-upload");
+const { matchFiles, inferGenre, makeStemZip, audioDigests, processBeatQueue } = require("../bulk-beat-upload");
 
 function file(name, relativePath = "", data = name) {
   const result = new File([data], name);
@@ -101,4 +101,27 @@ test("mixed folder selection matches source formats across subfolders and surfac
     "Batch/Covers/Orphan.webp",
   ]);
   assert.equal(result.ignored, 2);
+});
+
+test("bulk queue runs two beats at a time and advances without waiting for the slower beat", async () => {
+  const started = [];
+  const complete = new Map();
+  const enqueue = processBeatQueue(Array.from({ length: 50 }, (_, index) => index), (index) => {
+    started.push(index);
+    if (index > 1) return Promise.resolve();
+    return new Promise((resolve) => complete.set(index, resolve));
+  });
+
+  assert.deepEqual(started, [0, 1]);
+  complete.get(1)();
+  await new Promise(setImmediate);
+  assert.deepEqual(started, Array.from({ length: 50 }, (_, index) => index));
+
+  let finished = false;
+  void enqueue.then(() => { finished = true; });
+  await new Promise(setImmediate);
+  assert.equal(finished, false);
+  complete.get(0)();
+  await enqueue;
+  assert.equal(finished, true);
 });
