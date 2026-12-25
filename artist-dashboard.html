@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=bulk-beat-upload" />
+    <link rel="stylesheet" href="styles.css?v=bulk-beat-file-sections" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -233,11 +233,37 @@
 
           <section class="artist-console-card creator-form" id="bulkBeatUpload" aria-labelledby="bulkBeatHeading" hidden>
             <h3 id="bulkBeatHeading">Bulk beat upload</h3>
-            <p class="field-note">Drop files or folders here, or browse. Use the same name for each beat’s MP3, WAV, stems and artwork. Examples include Night Drive.mp3, Night Drive - Stems.zip, and Night Drive - Cover.jpg.</p>
-            <div class="form-row bulk-beat-file-picker">
-              <label>Select files <input type="file" data-bulk-files multiple accept=".mp3,.wav,.zip,image/*"></label>
-              <label>Select folder <input type="file" data-bulk-files webkitdirectory multiple></label>
+            <p class="field-note">Add what you have, then save drafts or review for publishing. Use the same beat name across formats so the files match automatically.</p>
+            <div class="bulk-beat-picker-grid">
+              <fieldset class="bulk-beat-file-picker" data-bulk-zone="mp3">
+                <legend>MP3</legend>
+                <label>Choose MP3 files <input type="file" data-bulk-files="mp3" multiple accept=".mp3"></label>
+                <p class="field-note" data-bulk-count="mp3">No MP3s selected</p>
+              </fieldset>
+              <fieldset class="bulk-beat-file-picker" data-bulk-zone="wav">
+                <legend>WAV</legend>
+                <label>Choose WAV files <input type="file" data-bulk-files="wav" multiple accept=".wav"></label>
+                <p class="field-note" data-bulk-count="wav">No WAVs selected</p>
+              </fieldset>
+              <fieldset class="bulk-beat-file-picker" data-bulk-zone="stems">
+                <legend>Stems</legend>
+                <label>Choose stems ZIPs <input type="file" data-bulk-files="stems" multiple accept=".zip"></label>
+                <label>Choose stems folder <input type="file" data-bulk-files="stems" webkitdirectory multiple></label>
+                <p class="field-note" data-bulk-count="stems">No stems selected</p>
+              </fieldset>
+              <fieldset class="bulk-beat-file-picker" data-bulk-zone="cover">
+                <legend>Artwork</legend>
+                <label>Choose artwork <input type="file" data-bulk-files="cover" multiple accept=".jpg,.jpeg,.png,.webp,.gif"></label>
+                <p class="field-note" data-bulk-count="cover">No artwork selected</p>
+              </fieldset>
             </div>
+            <details data-bulk-zone="">
+              <summary>Add a mixed folder or multiple file types</summary>
+              <div class="form-row bulk-beat-file-picker">
+                <label>Select files <input type="file" data-bulk-files="" multiple accept=".mp3,.wav,.zip,.jpg,.jpeg,.png,.webp,.gif"></label>
+                <label>Select folder <input type="file" data-bulk-files="" webkitdirectory multiple></label>
+              </div>
+            </details>
             <details data-bulk-common hidden>
               <summary>Common settings</summary>
               <form class="creator-form" data-bulk-defaults></form>
@@ -983,7 +1009,7 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
-    <script src="/bulk-beat-upload.js?v=1"></script>
+    <script src="/bulk-beat-upload.js?v=2"></script>
     <script src="artist-dashboard.js?v=bulk-beat-upload"></script>
   </body>
 </html>

@@ -58,3 +58,24 @@ test("MP3s with different ID3 tags still match by identical audio in the batch",
   assert.notEqual(a[0], b[0]);
   assert.equal(a[1], b[1]);
 });
+
+test("dedicated pickers keep full WAVs separate from loose stem folders and retain names for later matching", () => {
+  const wav = file("Night Drive.wav");
+  const art = file("Cover.jpg", "Artwork/Night Drive/Cover.jpg");
+  const stems = [
+    file("Bass.wav", "Night Drive/Bass.wav"),
+    file("Keys.flac", "Night Drive/Keys.flac"),
+  ];
+  const originals = matchFiles([...stems, wav, art], "wav");
+  assert.equal(originals.beats.length, 2); // In the WAV picker, WAV files are treated as originals.
+  assert.equal(originals.ignored, 2);
+  assert.equal(matchFiles([wav, art], "wav").beats[0].files.wav, wav);
+
+  const artwork = matchFiles([art], "cover");
+  assert.deepEqual(artwork.unmatched, [{ title: "Night Drive", kind: "cover", value: art }]);
+  const packages = matchFiles([...stems, art], "stems");
+  assert.equal(packages.beats.length, 0);
+  assert.equal(packages.ignored, 1);
+  assert.equal(packages.unmatched[0].title, "Night Drive");
+  assert.deepEqual(packages.unmatched[0].value.tracks, stems);
+});

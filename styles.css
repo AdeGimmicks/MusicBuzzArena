@@ -7528,3 +7528,14 @@ select:focus {
   .bulk-beat-table td { display: block; border-bottom: 0; min-width: 0; overflow-wrap: anywhere; }
   .bulk-beat-table td[data-column]::before { content: attr(data-column); display: block; font-size: .75rem; font-weight: 800; color: #555f70; }
 }
+
+.bulk-beat-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+.bulk-beat-picker-grid fieldset { min-width: 0; margin: 0; }
+.bulk-beat-picker-grid legend { color: #11141b; font-weight: 800; padding-inline: 5px; }
+.bulk-beat-picker-grid label + label { margin-top: 10px; }
+.bulk-beat-picker-grid input[type="file"] { width: 100%; }
+.bulk-beat-picker-grid .field-note { margin: 8px 0 0; }

@@ -44,7 +44,7 @@
     return genreRules.find(([pattern]) => pattern.test(title))?.slice(1) || ["", ""];
   }
 
-  function matchFiles(files) {
+  function matchFiles(files, expected = "") {
     const groups = new Map();
     const stemFolders = new Map();
     const unmatched = [];
@@ -53,12 +53,12 @@
     function add(title, kind, value) {
       const id = key(title);
       if (!id) {
-        unmatched.push({ kind, value });
+        unmatched.push({ kind, value, title });
         return;
       }
       if (!groups.has(id)) groups.set(id, { title, files: {} });
       const beat = groups.get(id);
-      if (beat.files[kind]) unmatched.push({ kind, value });
+      if (beat.files[kind]) unmatched.push({ kind, value, title });
       else beat.files[kind] = value;
     }
 
@@ -67,18 +67,23 @@
       if (path.some((part) => part.startsWith(".") || part === "__MACOSX")) continue;
       const parents = path.slice(1, -1);
       const stemDir = parents.findIndex((part) => /(?:^|[\s_-])(?:stems?|track[\s_-]*outs?)(?:$|[\s_-])/i.test(part));
-      if (stemDir >= 0 && stemAudio.test(file.name)) {
-        const dir = parents[stemDir];
+      if ((!expected || expected === "stems") && stemAudio.test(file.name) &&
+          (stemDir >= 0 || (expected === "stems" && path.length > 1))) {
+        const dir = stemDir >= 0 ? parents[stemDir] : path.at(-2);
         const named = dir.replace(/^[\s_-]*(?:stems?|track[\s_-]*outs?)[\s_-]+|[\s_-]+(?:stems?|track[\s_-]*outs?)$/gi, "");
-        const title = named === dir ? (parents[stemDir - 1] || "") : named;
-        const folder = path.slice(0, stemDir + 2).join("/");
+        const generic = /^(?:stems?|track[\s_-]*outs?)$/i.test(dir);
+        const title = generic ? (stemDir >= 0 ? path[stemDir] : path.at(-3)) || "" : named;
+        const folder = path.slice(0, stemDir >= 0 ? stemDir + 2 : -1).join("/");
         if (!stemFolders.has(folder)) stemFolders.set(folder, { title, files: [] });
         stemFolders.get(folder).files.push(file);
         continue;
       }
 
       const kind = fileKind(file.name);
-      if (!kind) { ignored++; continue; }
+      if (!kind || (expected && kind !== expected && !(expected === "mp3" && kind === "preview"))) {
+        ignored++;
+        continue;
+      }
       const parent = path.length > 1 ? path.at(-2) : "";
       const title = baseName(file.name);
       const generic = /^(?:audio|track|beat|instrumental|original|master|cover(?: art)?|artwork|image|preview|stems?|track[ -]*outs?)$/i.test(title);
@@ -92,7 +97,7 @@
     const beats = [];
     for (const beat of groups.values()) {
       if (beat.files.mp3 || beat.files.wav) beats.push(beat);
-      else for (const [kind, value] of Object.entries(beat.files)) unmatched.push({ kind, value });
+      else for (const [kind, value] of Object.entries(beat.files)) unmatched.push({ kind, value, title: beat.title });
     }
     return { beats, unmatched, ignored };
   }
@@ -203,7 +208,8 @@
     const status = panel.querySelector("[data-bulk-status]");
     const progress = panel.querySelector("progress");
     const pickers = [...panel.querySelectorAll("[data-bulk-files]")];
-    const dropzone = panel.querySelector(".bulk-beat-file-picker");
+    const dropzones = panel.querySelectorAll("[data-bulk-zone]");
+    const selectionCounts = panel.querySelectorAll("[data-bulk-count]");
     const buttons = Object.fromEntries([...panel.querySelectorAll("[data-bulk-action]")].map((button) => [button.dataset.bulkAction, button]));
     let rows = [];
     let unmatched = [];
@@ -211,7 +217,6 @@
     let busy = false;
     let review = false;
     let retryAction = "";
-    let notice = "";
     const objectUrls = new Set();
 
     function releaseFields(parent, values) {
@@ -294,7 +299,7 @@
         if (!row.inputs) continue;
         Object.assign(row.values, valueOf(row.inputs));
         row.licensing = licensingOf(row.licenseInputs);
-        row.convert = row.convertInput.checked;
+        if (row.convertInput) row.convert = row.convertInput.checked;
         row.streaming = formLinks(row.links, streamingLinks);
         row.streamingEmbeds = formLinks(row.embeds, streamingLinks, "embed_");
       }
@@ -306,7 +311,7 @@
         id: "release-" + crypto.randomUUID(),
         createdAt: new Date().toISOString(),
         values: { title, artistName: artist.name, producer: artist.name, genre, secondaryGenre, price: ".99" },
-        files, uploaded: {}, licensing: {}, selected: true, state: "", note: "",
+        sourceTitle: title, files, uploaded: {}, licensing: {}, selected: true, state: "", note: "",
       });
     }
 
@@ -344,7 +349,6 @@
         row.note = "";
         render(row.id);
       };
-      row.convertInput = field(parent, "Generate MP3 from WAV if no MP3 is supplied", "checkbox", { checked: Boolean(row.convert) });
       for (const kind of ["preview", "mp3", "wav"]) {
         const file = row.files[kind];
         if (!file) continue;
@@ -377,6 +381,16 @@
       const musicalKey = tr.insertCell();
       const media = tr.insertCell();
       for (const [kind, file] of Object.entries(row.files)) media.append(node("small", formats[kind] + " · " + file.name));
+      row.convertInput = null;
+      if (!row.files.mp3 && row.files.wav) {
+        if (row.generatedMp3) {
+          media.append(node("small", "MP3 generated from WAV"));
+        } else if (review || busy) {
+          if (row.convert) media.append(node("small", "MP3 will be generated from WAV"));
+        } else if (editable(row)) {
+          row.convertInput = field(media, "Generate MP3 from WAV", "checkbox", { checked: Boolean(row.convert) });
+        }
+      }
       const price = tr.insertCell();
       const progressCell = tr.insertCell();
       row.status = node("small", row.note || "Ready to edit");
@@ -482,10 +496,18 @@
       buttons.retry.hidden = !rows.some((row) => row.state === "failed") || !retryAction;
       for (const button of Object.values(buttons)) button.disabled = busy;
       for (const picker of pickers) picker.disabled = busy || review;
+      for (const count of selectionCounts) {
+        const kind = count.dataset.bulkCount;
+        const matched = rows.filter((row) => row.files[kind]).length;
+        const unassigned = unmatched.filter((entry) => entry.kind === kind).length;
+        count.textContent = matched || unassigned
+          ? `${matched} matched${unassigned ? ` · ${unassigned} to match` : ""}`
+          : `No ${{ mp3: "MP3s", wav: "WAVs", stems: "stems", cover: "artwork" }[kind]} selected`;
+      }
       if (openId) rowsElement.querySelector("details[open] .bulk-beat-editor input")?.focus();
     }
 
-    async function addSelection(files) {
+    async function addSelection(files, expected) {
       if (busy || review || !files.length) return;
       capture();
       busy = true;
@@ -496,26 +518,27 @@
           catalog = await beatFiles.loadBulkSettings();
           buildDefaults();
         }
-        const matched = matchFiles(files);
+        const matched = matchFiles(files, expected);
         for (const beat of matched.beats) {
           const existing = rows.find((row) => editable(row) && key(row.sourceTitle) === key(beat.title));
           if (existing) {
             for (const [kind, value] of Object.entries(beat.files)) {
               if (!existing.files[kind]) existing.files[kind] = value;
-              else unmatched.push({ kind, value });
+              else unmatched.push({ kind, value, title: beat.title });
             }
           } else {
             addBeat(beat.title, beat.files);
-            rows.at(-1).sourceTitle = beat.title;
           }
         }
-        for (const entry of matched.unmatched) {
+        unmatched.push(...matched.unmatched);
+        unmatched = unmatched.filter((entry) => {
           const candidates = rows.filter((row) => editable(row) && !row.files[entry.kind] &&
-            key(row.sourceTitle) === key(baseName(entry.value.name)));
-          if (candidates.length === 1) candidates[0].files[entry.kind] = entry.value;
-          else unmatched.push(entry);
-        }
-        notice = matched.ignored ? ` Skipped ${matched.ignored} unsupported files.` : "";
+            key(row.sourceTitle) === key(entry.title || ""));
+          if (candidates.length !== 1) return true;
+          candidates[0].files[entry.kind] = entry.value;
+          return false;
+        });
+        const notice = matched.ignored ? ` Skipped ${matched.ignored} files that don't match this picker.` : "";
         status.textContent = `${rows.length} beats detected. ${unmatched.length} files need review.${notice}`;
       } catch (error) {
         status.textContent = error.message;
@@ -543,28 +566,30 @@
     for (const picker of pickers) picker.onchange = () => {
       const files = [...picker.files];
       picker.value = "";
-      void addSelection(files);
+      void addSelection(files, picker.dataset.bulkFiles);
     };
-    dropzone.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      if (!busy && !review) dropzone.classList.add("is-dragging");
-    });
-    dropzone.addEventListener("dragleave", (event) => {
-      if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove("is-dragging");
-    });
-    dropzone.addEventListener("drop", async (event) => {
-      event.preventDefault();
-      dropzone.classList.remove("is-dragging");
-      if (busy || review) return;
-      const transfer = event.dataTransfer;
-      const entries = Array.from(transfer.items, (item) => item.webkitGetAsEntry?.()).filter(Boolean);
-      try {
-        const files = entries.length ? (await Promise.all(entries.map(entryFiles))).flat() : [...transfer.files];
-        await addSelection(files);
-      } catch (error) {
-        status.textContent = `Could not read the dropped files. ${error.message}`;
-      }
-    });
+    for (const dropzone of dropzones) {
+      dropzone.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        if (!busy && !review) dropzone.classList.add("is-dragging");
+      });
+      dropzone.addEventListener("dragleave", (event) => {
+        if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove("is-dragging");
+      });
+      dropzone.addEventListener("drop", async (event) => {
+        event.preventDefault();
+        dropzone.classList.remove("is-dragging");
+        if (busy || review) return;
+        const transfer = event.dataTransfer;
+        const entries = Array.from(transfer.items, (item) => item.webkitGetAsEntry?.()).filter(Boolean);
+        try {
+          const files = entries.length ? (await Promise.all(entries.map(entryFiles))).flat() : [...transfer.files];
+          await addSelection(files, dropzone.dataset.bulkZone);
+        } catch (error) {
+          status.textContent = `Could not read the dropped files. ${error.message}`;
+        }
+      });
+    }
 
     function validate(row, publishing) {
       if (!row.values.title || !row.values.artistName) return "Enter the beat title and artist name.";
@@ -582,7 +607,7 @@
         return "Add artwork, a description, city / state, and country before publishing.";
       }
       const available = new Set(Object.keys(row.files));
-      if (row.convert && available.has("wav")) available.add("mp3");
+      if ((row.convert || row.generatedMp3) && available.has("wav")) available.add("mp3");
       if (!available.has("mp3") && !available.has("preview")) return "Add an MP3 preview or enable WAV-to-MP3 conversion.";
       const enabled = Object.entries(row.licensing.licenses).some(([key, license]) =>
         license.enabled && catalog.tiers[key].required.every((kind) => available.has(kind)));
@@ -655,9 +680,10 @@
         row.uploaded[kind] = selected;
         if (kind === "cover") await saveRelease(release);
       }
-      if (row.convert && !row.files.mp3 && row.files.wav) {
+      if (row.convert && !row.files.mp3 && row.files.wav && !row.generatedMp3) {
         report(0.95, "Generating MP3 from WAV…");
         await beatFiles.generateBulkMp3(row.id);
+        row.generatedMp3 = true;
       }
       await beatFiles.saveSettings(row.id, row.licensing);
       if (publishing) await saveRelease({ ...release, status: "approved", updatedAt: new Date().toISOString() });
