@@ -385,8 +385,8 @@
     return `
       <div class="preview-panel">
         <div class="preview-heading">
-          <p>Listen to a <strong>30-second preview</strong></p>
-          <span>Replay anytime</span>
+          <p id="beatPreviewHeading">${release.licensedBeat && release.allowComplimentaryFullListen ? "One free full listen, then short previews" : "Listen to a <strong>30-second preview</strong>"}</p>
+          <span id="beatPreviewReplay">${release.licensedBeat && release.allowComplimentaryFullListen ? "One full play per browser" : "Replay anytime"}</span>
         </div>
         <div class="preview-controls">
           <button class="preview-play-button" id="previewButton" type="button" aria-label="Play song"><span aria-hidden="true">&#9654;</span></button>
@@ -421,6 +421,54 @@
       window.clearTimeout(previewStopTimer);
       previewStopTimer = null;
     }
+    if (release.licensedBeat) {
+      const audio = new Audio();
+      previewAudio = audio;
+      audio.preload = "metadata";
+      audio.playsInline = true;
+      audio.volume = Number(volume?.value || 0.8);
+      const playback = window.MBABeatStore.playback(release, audio);
+      const update = () => {
+        const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+        const percent = duration ? Math.min(100, (audio.currentTime / duration) * 100) : 0;
+        fill.style.width = `${percent}%`;
+        track.setAttribute("aria-valuenow", String(Math.round(percent)));
+        currentLabel.textContent = formatTime(audio.currentTime);
+        durationLabel.textContent = formatTime(duration);
+      };
+      for (const event of ["timeupdate", "loadedmetadata", "emptied"]) audio.addEventListener(event, update);
+      const setPlaying = (playing) => {
+        button.firstElementChild.textContent = playing ? "❚❚" : "▶";
+        button.setAttribute("aria-label", playing ? "Pause beat" : "Play beat");
+      };
+      audio.addEventListener("play", () => setPlaying(true));
+      audio.addEventListener("pause", () => setPlaying(false));
+      const setPreviewLabel = () => {
+        document.getElementById("beatPreviewHeading").textContent = "Listen to the short preview";
+        document.getElementById("beatPreviewReplay").textContent = "Replay anytime";
+      };
+      audio.addEventListener("ended", () => {
+        setPlaying(false);
+        setPreviewLabel();
+      });
+      volume?.addEventListener("input", () => { audio.volume = Number(volume.value); });
+      button.onclick = async () => {
+        if (!audio.paused) { audio.pause(); return; }
+        button.disabled = true;
+        try {
+          await playback.play();
+          if (!playback.full && release.allowComplimentaryFullListen) setPreviewLabel();
+        } catch {
+          const status = document.getElementById("downloadStatus");
+          if (status) status.textContent = "Playback could not start. Click Play to try again.";
+        } finally {
+          button.disabled = false;
+        }
+      };
+      setPlaying(false);
+      return;
+    }
+
     previewAudio = new Audio(release.audioUrl);
     previewAudio.preload = "metadata";
     previewAudio.playsInline = true;

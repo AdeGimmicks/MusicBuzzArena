@@ -109,7 +109,7 @@
     details.append(title, element("p", [release.genre, tempo > 0 ? tempo + " BPM" : "", config?.key, artist.name].filter(Boolean).join(" · ")));
     const actions = element("div", "", "market-beat-actions");
     if (config?.preview) {
-      const preview = element("button", "Preview", "market-button outline");
+      const preview = element("button", release.allowComplimentaryFullListen ? "Listen" : "Preview", "market-button outline");
       preview.type = "button";
       preview.onclick = () => window.MBABeatStore.preview(release, preview);
       actions.append(preview);

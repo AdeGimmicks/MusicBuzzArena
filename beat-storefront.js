@@ -140,6 +140,78 @@
     } catch (error) { status.textContent = error.message; }
   }
 
+  function browserId() {
+    try {
+      const key = "mba:beat-listener";
+      let id = localStorage.getItem(key);
+      if (!id) {
+        id = crypto.randomUUID();
+        localStorage.setItem(key, id);
+      }
+      return id;
+    } catch {
+      return "";
+    }
+  }
+
+  function playback(release, audio) {
+    const previewUrl = endpoint("preview", { release: release.id });
+    let firstPlay = true;
+    let fullUrl = "";
+    audio.src = previewUrl;
+
+    function usePreview() {
+      if (!fullUrl) return;
+      URL.revokeObjectURL(fullUrl);
+      fullUrl = "";
+      audio.src = previewUrl;
+    }
+    let position = 0;
+    audio.addEventListener("timeupdate", () => {
+      if (fullUrl && !audio.seeking) position = audio.currentTime;
+    });
+    audio.addEventListener("seeking", () => {
+      if (fullUrl && Math.abs(audio.currentTime - position) > 0.75) audio.currentTime = position;
+    });
+    audio.addEventListener("ended", usePreview);
+
+    return {
+      get full() { return Boolean(fullUrl); },
+      get label() { return fullUrl || (firstPlay && release.allowComplimentaryFullListen === true) ? "Listen" : "Preview"; },
+      async play() {
+        if (firstPlay && release.allowComplimentaryFullListen === true) {
+          firstPlay = false;
+          const browser = browserId();
+          if (browser) {
+            try {
+              const claim = await request("full-listen", { release: release.id }, { browser });
+              if (claim.available) {
+                const response = await fetch(endpoint("full-listen", { release: release.id, browser, token: claim.token }), { cache: "no-store" });
+                if (response.ok && response.headers.get("Content-Type")?.startsWith("audio/")) {
+                  fullUrl = URL.createObjectURL(await response.blob());
+                  audio.src = fullUrl;
+                }
+              }
+            } catch {
+              // A failed complimentary listen falls back to the short preview.
+            }
+          }
+        }
+        try {
+          await audio.play();
+        } catch (error) {
+          if (!fullUrl || error.name === "NotAllowedError") throw error;
+          usePreview();
+          await audio.play();
+        }
+      },
+      dispose() {
+        audio.pause();
+        usePreview();
+      },
+    };
+  }
+
   window.MBABeatStore = {
     load() {
       catalog ??= request("catalog")
@@ -150,16 +222,29 @@
         });
       return catalog;
     },
-    currency, renderLicenseForm,
-    preview(release, button) {
+    currency, renderLicenseForm, playback,
+    async preview(release, button) {
+      if (player?.starting) return;
       if (player?.button === button && !player.audio.paused) { player.audio.pause(); return; }
-      player?.audio.pause();
-      const audio = new Audio(endpoint("preview", { release: release.id }));
-      player = { audio, button };
-      audio.addEventListener("play", () => { button.textContent = "Pause"; });
-      audio.addEventListener("pause", () => { button.textContent = "Preview"; });
-      audio.addEventListener("ended", () => { button.textContent = "Preview"; });
-      audio.play().catch(() => { button.textContent = "Preview unavailable"; });
+      if (player?.button !== button) {
+        player?.playback.dispose();
+        const audio = new Audio();
+        const listener = playback(release, audio);
+        player = { audio, button, playback: listener };
+        audio.addEventListener("play", () => { button.textContent = "Pause"; });
+        audio.addEventListener("pause", () => { button.textContent = listener.label; });
+        audio.addEventListener("ended", () => { button.textContent = "Preview"; });
+      }
+      player.starting = true;
+      button.disabled = true;
+      try {
+        await player.playback.play();
+      } catch (error) {
+        button.textContent = error.name === "NotAllowedError" ? player.playback.label : "Preview unavailable";
+      } finally {
+        player.starting = false;
+        button.disabled = false;
+      }
     },
   };
 

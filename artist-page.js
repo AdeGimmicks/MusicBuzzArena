@@ -1014,11 +1014,15 @@ function linkHubPage(release, artist) {
     const skipBack = wrap.querySelector(".cover-skip-back");
     const skipForward = wrap.querySelector(".cover-skip-forward");
     const isBeat = release.releaseType === "Beat / Instrumental";
+    const beatPlayback = isBeat && release.allowComplimentaryFullListen === true
+      ? window.MBABeatStore?.playback(release, audio) : null;
     const previewStart = isBeat ? 0 : Math.max(0, Number(release.previewStart || 0));
     const requestedPreviewEnd = Number(release.previewEnd || previewStart + Number(release.previewDuration || 60));
     const configuredPreviewEnd = isBeat ? 30 : (requestedPreviewEnd > previewStart ? requestedPreviewEnd : previewStart + 60);
-    const previewEnd = () =>
-      Number.isFinite(audio.duration) ? Math.min(configuredPreviewEnd, audio.duration) : configuredPreviewEnd;
+    const previewEnd = () => {
+      if (beatPlayback?.full) return Number.isFinite(audio.duration) ? audio.duration : Infinity;
+      return Number.isFinite(audio.duration) ? Math.min(configuredPreviewEnd, audio.duration) : configuredPreviewEnd;
+    };
     let playCounted = false;
     let playStarting = false;
     const recordPlay = async () => {
@@ -1072,7 +1076,8 @@ function linkHubPage(release, artist) {
       setPreviewPlaying(true);
 
       try {
-        await audio.play();
+        if (beatPlayback) await beatPlayback.play();
+        else await audio.play();
         recordPlay();
       } catch {
         if (activePreviewAudio === audio) activePreviewAudio = null;
@@ -1091,7 +1096,7 @@ function linkHubPage(release, artist) {
       updatePlayer();
     });
     audio.addEventListener("timeupdate", () => {
-      if (audio.currentTime >= previewEnd()) {
+      if (!beatPlayback?.full && audio.currentTime >= previewEnd()) {
         audio.pause();
         audio.currentTime = previewStart;
       }

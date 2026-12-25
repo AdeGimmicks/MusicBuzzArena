@@ -688,6 +688,9 @@ function updateBeatUploadGuidance() {
   note.hidden = !isBeat || uploadWizardStep !== 2;
   input.disabled = isBeat;
   input.closest("label").style.display = isBeat ? "none" : "";
+  const beatListen = document.getElementById("beatFullListenSettings");
+  beatListen.hidden = !isBeat || uploadWizardStep !== 3;
+  beatListen.classList.toggle("is-active", !beatListen.hidden);
   const previewSettings = document.getElementById("releasePreviewSettings");
   previewSettings.classList.toggle("is-active", !isBeat && uploadWizardStep === 3);
   previewSettings.querySelectorAll("input").forEach((field) => { field.disabled = isBeat; });
@@ -767,7 +770,7 @@ async function saveReleaseDraft() {
     artistName: releaseForm.artistName.value.trim(),
     releaseType: type,
     downloadOnly: isDownloadOnlyReleaseType(type),
-    allowComplimentaryFullListen: releaseForm.allowComplimentaryFullListen?.checked === true,
+    allowComplimentaryFullListen: (type === "Beat / Instrumental" ? releaseForm.allowBeatFullListen : releaseForm.allowComplimentaryFullListen)?.checked === true,
     genre: releaseForm.genre.value,
     secondaryGenre: releaseForm.secondaryGenre.value,
     songBio: releaseForm.songBio.value.trim(),
@@ -1268,9 +1271,8 @@ function fillReleaseForm(release) {
   releaseForm.producer.value = release.producer || "";
   if (releaseForm.writer) releaseForm.writer.value = release.writer || "";
   releaseForm.price.value = release.price ?? "0.99";
-  if (releaseForm.allowComplimentaryFullListen) {
-    releaseForm.allowComplimentaryFullListen.checked = release.allowComplimentaryFullListen === true;
-  }
+  releaseForm.allowBeatFullListen.checked = releaseType === "Beat / Instrumental" && release.allowComplimentaryFullListen === true;
+  releaseForm.allowComplimentaryFullListen.checked = releaseType !== "Beat / Instrumental" && release.allowComplimentaryFullListen === true;
   const storedPreviewStart = Math.max(0, Number(release.previewStart ?? DEFAULT_PREVIEW_START));
   const storedPreviewEnd = Number(release.previewEnd ?? storedPreviewStart + Number(release.previewDuration || DEFAULT_PREVIEW_END));
   releaseForm.previewStart.value = formatPreviewTime(storedPreviewStart);
@@ -2298,6 +2300,7 @@ releaseForm.addEventListener("submit", async (event) => {
     release.cityState = releaseForm.cityState.value.trim();
     release.location = [release.cityState, release.country].filter(Boolean).join(", ");
     release.price = Number(releaseForm.price.value || 0);
+    if (type === "Beat / Instrumental") release.allowComplimentaryFullListen = releaseForm.allowBeatFullListen.checked;
     if (type !== "Beat / Instrumental") {
       const previewStart = parsePreviewTime(releaseForm.previewStart.value, DEFAULT_PREVIEW_START);
       const requestedPreviewEnd = parsePreviewTime(releaseForm.previewEnd.value, DEFAULT_PREVIEW_END);

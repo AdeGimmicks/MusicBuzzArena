@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=bulk-beat-file-sections" />
+    <link rel="stylesheet" href="styles.css?v=compact-bulk-beats" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -128,7 +128,7 @@
         <section class="artist-dashboard-section" id="songsSection" data-section-title="Audio">
           <div id="producerLicenseHome"><details class="artist-console-card" id="producerLicenses">
             <summary>Beat Licenses &amp; Files</summary>
-            <p>Beat previews automatically play up to 30 seconds from the start of the original MP3. For a WAV-only release, you can upload an MP3 clip from the start of the beat. Generate an MP3 from your WAV if you need one. Add a stems ZIP up to 500 MB for Unlimited and Exclusive buyers. Edit any license price and select Save Beat Licenses to update a published beat.</p>
+            <p>Short previews use your custom MP3 clip or play up to 30 seconds from the start of the original MP3. For a WAV-only release, add a custom MP3 clip or generate an MP3 from the WAV. Add a stems ZIP up to 500 MB for Unlimited and Exclusive buyers. Edit any license price and select Save Beat Licenses to update a published beat.</p>
             <label id="producerLicenseRelease">Beat <select><option>Choose a beat</option></select></label>
             <p role="status"></p>
             <div class="creator-form" data-license-files></div>
@@ -237,23 +237,22 @@
             <div class="bulk-beat-picker-grid">
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="mp3">
                 <legend>MP3</legend>
-                <label>Choose MP3 files <input type="file" data-bulk-files="mp3" multiple accept=".mp3"></label>
+                <label class="bulk-beat-select"><span>Choose MP3 files</span><input type="file" data-bulk-files="mp3" multiple accept=".mp3"></label>
                 <p class="field-note" data-bulk-count="mp3">No MP3s selected</p>
               </fieldset>
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="wav">
                 <legend>WAV</legend>
-                <label>Choose WAV files <input type="file" data-bulk-files="wav" multiple accept=".wav"></label>
+                <label class="bulk-beat-select"><span>Choose WAV files</span><input type="file" data-bulk-files="wav" multiple accept=".wav"></label>
                 <p class="field-note" data-bulk-count="wav">No WAVs selected</p>
               </fieldset>
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="stems">
-                <legend>Stems</legend>
-                <label>Choose stems ZIPs <input type="file" data-bulk-files="stems" multiple accept=".zip"></label>
-                <label>Choose stems folder <input type="file" data-bulk-files="stems" webkitdirectory multiple></label>
+                <legend>Stems ZIP</legend>
+                <label class="bulk-beat-select"><span>Choose stems ZIPs</span><input type="file" data-bulk-files="stems" multiple accept=".zip"></label>
                 <p class="field-note" data-bulk-count="stems">No stems selected</p>
               </fieldset>
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="cover">
                 <legend>Artwork</legend>
-                <label>Choose artwork <input type="file" data-bulk-files="cover" multiple accept=".jpg,.jpeg,.png,.webp,.gif"></label>
+                <label class="bulk-beat-select"><span>Choose artwork</span><input type="file" data-bulk-files="cover" multiple accept=".jpg,.jpeg,.png,.webp,.gif"></label>
                 <p class="field-note" data-bulk-count="cover">No artwork selected</p>
               </fieldset>
             </div>
@@ -558,6 +557,14 @@
                         </select>
                       </label>
                     </div>
+                  </section>
+
+                  <section id="beatFullListenSettings" class="upload-form-group upload-wizard-panel" hidden>
+                    <label class="checkbox-field">
+                      <input name="allowBeatFullListen" type="checkbox" />
+                      <span>Allow one free full listen</span>
+                    </label>
+                    <p class="field-note">Each browser gets one full play of the original before switching to the short preview.</p>
                   </section>
 
                   <section id="releasePreviewSettings" class="upload-form-group upload-wizard-panel" data-upload-step="3">
@@ -1009,7 +1016,7 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
-    <script src="/bulk-beat-upload.js?v=2"></script>
-    <script src="artist-dashboard.js?v=bulk-beat-upload"></script>
+    <script src="/bulk-beat-upload.js?v=3"></script>
+    <script src="artist-dashboard.js?v=beat-full-listen"></script>
   </body>
 </html>

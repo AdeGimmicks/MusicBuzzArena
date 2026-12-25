@@ -1919,6 +1919,7 @@ async function completeComplimentaryListen(request, response) {
       (item) =>
         String(item.id || "") === releaseId &&
         String(item.artistId || "") === artistId &&
+        item.releaseType !== "Beat / Instrumental" &&
         item.allowComplimentaryFullListen === true
     );
     const subscriber = subscriberForComplimentaryListen(store, artistId, email);
@@ -2925,7 +2926,7 @@ async function saveArtistStore(request, response) {
     if (isBeat) {
       release.previewStart = 0;
       release.previewEnd = release.previewDuration = 30;
-      release.allowComplimentaryFullListen = false;
+      release.allowComplimentaryFullListen = release.allowComplimentaryFullListen === true;
     }
     if (isBeat && release.status === "approved" && !wasPublishedBeat) {
       if (!await beatLicenses.canPublish(release.id)) {
@@ -3876,7 +3877,7 @@ async function releaseSocialContextForPath(request, pathname, queryReleaseId = "
   if (parts[0] === "download" && release.status === "approved") {
     const select = (record, fields) => Object.fromEntries(fields.map((field) => [field, record[field]]));
     context.download = {
-      release: select(release, ["id", "title", "artistName", "cover", "releaseDate", "price", "currency", "releaseType", "audioUrl", "previewStart", "streaming"]),
+      release: select(release, ["id", "title", "artistName", "cover", "releaseDate", "price", "currency", "releaseType", "audioUrl", "previewStart", "streaming", "allowComplimentaryFullListen"]),
       artist: select(releaseArtist, ["id", "name", "photo", "slug", "handle", "publicCatalogLabel"]),
     };
   }

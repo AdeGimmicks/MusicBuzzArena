@@ -7529,13 +7529,55 @@ select:focus {
   .bulk-beat-table td[data-column]::before { content: attr(data-column); display: block; font-size: .75rem; font-weight: 800; color: #555f70; }
 }
 
+#bulkBeatUpload {
+  gap: 14px;
+  padding: clamp(14px, 2vw, 24px);
+}
+#bulkBeatUpload > p { margin: 0; }
+#bulkBeatUpload > .form-message:empty { display: none; }
 .bulk-beat-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 10px;
 }
-.bulk-beat-picker-grid fieldset { min-width: 0; margin: 0; }
+.bulk-beat-picker-grid fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  background: #f7f8fa;
+  border: 1px solid var(--line);
+}
 .bulk-beat-picker-grid legend { color: #11141b; font-weight: 800; padding-inline: 5px; }
-.bulk-beat-picker-grid label + label { margin-top: 10px; }
-.bulk-beat-picker-grid input[type="file"] { width: 100%; }
-.bulk-beat-picker-grid .field-note { margin: 8px 0 0; }
+.bulk-beat-picker-grid .bulk-beat-select {
+  display: inline-grid;
+  position: relative;
+  max-width: 100%;
+  margin: 0 4px 4px 0;
+  padding: 7px 10px;
+  border: 1px solid #c8ced7;
+  border-radius: 6px;
+  background: #fff;
+  color: #11141b;
+  cursor: pointer;
+  font-size: .85rem;
+}
+.bulk-beat-select input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.bulk-beat-picker-grid .bulk-beat-select:focus-within {
+  outline: 2px solid var(--gold-dark);
+  outline-offset: 2px;
+}
+.bulk-beat-select:has(input:disabled) { opacity: .65; cursor: default; }
+.bulk-beat-picker-grid .field-note { margin: 4px 0 0; }
+.bulk-beat-picker-grid fieldset.is-dragging { background: #fff8df; border-color: var(--gold-dark); }
+.bulk-beat-table th { background: #f5f6f8; font-size: .82rem; }
+.bulk-beat-table td { padding-block: 8px; }
+.bulk-beat-price-summary small { white-space: nowrap; }
+#bulkBeatUpload .bulk-beat-table summary { font-size: .86rem; padding-block: 5px; }
+#bulkBeatUpload [data-bulk-review] > .file-editor-actions { gap: 8px; }

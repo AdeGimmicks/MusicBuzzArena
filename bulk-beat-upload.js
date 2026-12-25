@@ -299,6 +299,7 @@
         if (!row.inputs) continue;
         Object.assign(row.values, valueOf(row.inputs));
         row.licensing = licensingOf(row.licenseInputs);
+        row.fullListen = row.fullListenInput.checked;
         if (row.convertInput) row.convert = row.convertInput.checked;
         row.streaming = formLinks(row.links, streamingLinks);
         row.streamingEmbeds = formLinks(row.embeds, streamingLinks, "embed_");
@@ -334,21 +335,6 @@
           render(row.id);
         };
       }
-      const stemPicker = field(media, "Individual stems folder", "file", { multiple: true });
-      stemPicker.setAttribute("webkitdirectory", "");
-      stemPicker.onchange = () => {
-        const tracks = [...stemPicker.files].filter((file) => stemAudio.test(file.name) &&
-          !file.webkitRelativePath.split("/").some((part) => part.startsWith(".") || part === "__MACOSX"));
-        if (!tracks.length) {
-          status.textContent = "This folder contains no supported stem audio files.";
-          return;
-        }
-        capture();
-        row.files.stems = { name: row.values.title + " - Stems.zip", tracks };
-        row.state = "";
-        row.note = "";
-        render(row.id);
-      };
       for (const kind of ["preview", "mp3", "wav"]) {
         const file = row.files[kind];
         if (!file) continue;
@@ -392,6 +378,7 @@
         }
       }
       const price = tr.insertCell();
+      price.className = "bulk-beat-price-summary";
       const progressCell = tr.insertCell();
       row.status = node("small", row.note || "Ready to edit");
       progressCell.append(row.status);
@@ -409,6 +396,7 @@
       detail.append(editor);
       row.inputs = releaseFields(body, row.values);
       row.licenseInputs = licenseFields(body, row.licensing);
+      row.fullListenInput = field(body, "Allow one free full listen", "checkbox", { checked: row.fullListen === true });
       function updateSummary() {
         title.textContent = row.inputs.title.value.trim() || "Untitled beat";
         include.setAttribute("aria-label", "Include " + title.textContent);
@@ -417,7 +405,7 @@
         musicalKey.textContent = row.licenseInputs.musicalKey.value || "—";
         const selected = Object.entries(row.licenseInputs.licenses).filter(([, entry]) => entry.enabled.checked);
         price.replaceChildren(...selected.map(([key, entry]) =>
-          node("small", catalog.tiers[key].name + " · $" + Number(entry.price.value).toFixed(2))));
+          node("small", catalog.tiers[key].name.replace(/ License$/, "") + " · $" + Number(entry.price.value).toFixed(2))));
         if (!selected.length) price.textContent = "No enabled licenses";
       }
       mediaEditors(body, row, updateSummary);
@@ -658,6 +646,7 @@
       const { title, artistName, songBio, producer, writer, genre, secondaryGenre, releaseDate, country, cityState, price, moodPrimary, moodSecondary } = row.values;
       const release = {
         id: row.id, artistId: artist.id, releaseType, downloadOnly: true,
+        allowComplimentaryFullListen: row.fullListen === true,
         title, artistName, songBio, producer, writer, genre, secondaryGenre, releaseDate, country, cityState,
         price: Number(price || 0), mood: [moodPrimary, moodSecondary].filter(Boolean),
         location: [cityState, country].filter(Boolean).join(", "), streaming: row.streaming || {}, streamingEmbeds: row.streamingEmbeds || {},

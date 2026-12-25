@@ -527,11 +527,49 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       })) });
     }
     const id = url.searchParams.get("release");
+    if (route === "full-listen" && ["POST", "GET"].includes(method)) {
+      const { release } = publicBeat(store, id);
+      const files = (await activeSettings(id))?.files;
+      const kind = files?.mp3 ? "mp3" : "wav";
+      const original = files?.[kind];
+      if (release.allowComplimentaryFullListen !== true || !/^[a-f0-9-]{36}$/.test(original?.id || "")) {
+        if (method === "GET") fail(404, "Listen unavailable.");
+        return sendJson(response, 200, { available: false });
+      }
+      const listens = (await database()).collection("beatFullListens");
+      if (method === "POST") {
+        const { browser } = await json(request);
+        if (typeof browser !== "string" || !/^[a-f0-9-]{36}$/.test(browser)) fail(400, "Invalid browser identifier.");
+        const source = await fs.promises.stat(filename(original.id, kind)).catch(() => null);
+        if (!source?.isFile()) return sendJson(response, 200, { available: false });
+        const token = crypto.randomUUID();
+        const expiry = new Date(Date.now() + 120000);
+        const result = await listens.updateOne({
+          _id: hash(JSON.stringify([id, browser])),
+          expiry: { $lte: new Date() },
+        }, { $set: { token: hash(token), expiry } }, { upsert: true }).catch((error) => {
+          if (error.code !== 11000) throw error;
+          return {};
+        });
+        return sendJson(response, 200, (result.upsertedCount || result.modifiedCount) ? { available: true, token } : { available: false });
+      }
+      const token = url.searchParams.get("token");
+      const browser = url.searchParams.get("browser");
+      if (!/^[a-f0-9-]{36}$/.test(token || "") || !/^[a-f0-9-]{36}$/.test(browser || "")) fail(404, "Listen unavailable.");
+      const claim = await listens.updateOne({ _id: hash(JSON.stringify([id, browser])), token: hash(token), expiry: { $gt: new Date() } },
+        { $unset: { token: "", expiry: "" } });
+      if (!claim.modifiedCount) fail(404, "Listen unavailable.");
+      return streamFile(response, original, kind);
+    }
     if (route === "preview" && method === "GET") {
       publicBeat(store, id);
       const files = (await activeSettings(id))?.files;
-      const clip = await originalPreview(files);
-      if (!clip && files?.preview) return streamFile(response, files.preview, "preview");
+      const custom = /^[a-f0-9-]{36}$/.test(files?.preview?.id || "") &&
+        await makeBeatPreview(filename(files.preview.id, "preview"), { custom: true }).catch((error) => {
+          if (error.code !== "ENOENT") throw error;
+          return null;
+        });
+      const clip = custom || await originalPreview(files);
       if (!clip) fail(404, "Preview not found.");
       response.writeHead(200, { "Content-Type": "audio/mpeg", "Content-Length": clip.length,
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" });

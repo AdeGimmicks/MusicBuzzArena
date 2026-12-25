@@ -14,6 +14,8 @@ function collection() {
       if ("$exists" in expected) return (value !== undefined) === expected.$exists;
       if ("$ne" in expected) return value !== expected.$ne;
       if ("$in" in expected) return expected.$in.includes(value);
+      if ("$gt" in expected) return value > expected.$gt;
+      if ("$lte" in expected) return value <= expected.$lte;
     }
     return value === expected;
   });
@@ -40,7 +42,13 @@ function collection() {
       };
     },
     insertOne: async (row) => rows.set(row._id, structuredClone(row)),
-    updateOne: async (query, changes) => ({ modifiedCount: update(query, changes) ? 1 : 0 }),
+    updateOne: async (query, changes, options) => {
+      if (options?.upsert && !rows.has(query._id)) {
+        rows.set(query._id, { _id: query._id, ...structuredClone(changes.$setOnInsert || changes.$set) });
+        return { upsertedCount: 1 };
+      }
+      return { modifiedCount: update(query, changes) ? 1 : 0, upsertedCount: 0 };
+    },
     findOneAndUpdate: async (query, changes) => update(query, changes),
   };
 }
@@ -238,5 +246,69 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     await rm(privateDir, { recursive: true, force: true });
     if (previousSecret === undefined) delete process.env.STRIPE_BEAT_WEBHOOK_SECRET;
     else process.env.STRIPE_BEAT_WEBHOOK_SECRET = previousSecret;
+  }
+});
+
+test("an opted-in beat grants a single private full listen per browser and prefers its custom preview", async () => {
+  const privateDir = await mkdtemp(path.join(tmpdir(), "mba-beat-listen-"));
+  try {
+    const beats = collection();
+    const listens = collection();
+    const artist = { id: "producer-a" };
+    const beat = { id: "beat", releaseType: "Beat / Instrumental", artistId: artist.id, status: "approved" };
+    const mp3 = "00000000-0000-4000-8000-000000000001";
+    const custom = "00000000-0000-4000-8000-000000000002";
+    const browser = "00000000-0000-4000-8000-000000000003";
+    const frame = Buffer.alloc(417);
+    frame.writeUInt32BE(0xfffb9000);
+    const original = Buffer.concat(Array(1600).fill(frame));
+    const preview = original.subarray(0, frame.length * 50);
+    await writeFile(path.join(privateDir, mp3 + ".mp3"), original);
+    await writeFile(path.join(privateDir, custom + ".mp3"), preview);
+    beats.rows.set(beat.id, { _id: beat.id, activatedAt: true, files: { mp3: { id: mp3 }, preview: { id: custom } } });
+    const origin = "https://musicbusinessarena.com";
+    const service = createBeatLicenses({
+      database: async () => ({ collection: (name) => name === "beatLicenseSettings" ? beats : listens }),
+      privateDir,
+      readStore: async () => ({ releases: [beat], artists: [artist] }),
+      origin: () => origin,
+      sendJson: (response, status, body) => { response.status = status; response.end(JSON.stringify(body)); },
+    });
+    async function call(route, body) {
+      const request = Readable.from(body ? [JSON.stringify(body)] : []);
+      Object.assign(request, { headers: {}, method: body ? "POST" : "GET" });
+      const response = new PassThrough();
+      const parts = [];
+      response.on("data", (part) => parts.push(part));
+      response.writeHead = (status, headers) => Object.assign(response, { status, headers });
+      await service.handle(request, response, new URL("/api/beats/" + route, origin));
+      const data = Buffer.concat(parts);
+      return { ...response, data, json: () => JSON.parse(data) };
+    }
+    const route = "full-listen?release=beat";
+    assert.deepEqual((await call(route, { browser })).json(), { available: false });
+    beat.allowComplimentaryFullListen = true;
+    const claims = await Promise.all([call(route, { browser }), call(route, { browser })]);
+    const available = claims.map((claim) => claim.json()).filter((claim) => claim.available);
+    assert.equal(available.length, 1);
+    const url = route + "&browser=" + browser + "&token=" + available[0].token;
+    const full = await call(url);
+    assert.equal(full.status, 200);
+    assert.equal(full.headers["Cache-Control"], "private, no-store");
+    assert.equal(full.headers["Content-Disposition"], undefined);
+    assert.deepEqual(full.data, original);
+    assert.equal((await call(url)).status, 404);
+    assert.deepEqual((await call(route, { browser })).json(), { available: false });
+    assert.deepEqual((await call("preview?release=beat")).data, preview);
+    delete beats.rows.get(beat.id).files.preview;
+    const fallback = await call("preview?release=beat");
+    assert.equal(fallback.status, 200);
+    assert.equal(fallback.data.length, Math.floor(30 * 44100 / 1152) * frame.length);
+    const freshBrowser = await call(route, { browser: "00000000-0000-4000-8000-000000000004" });
+    assert.equal(freshBrowser.json().available, true);
+    beat.allowComplimentaryFullListen = false;
+    assert.equal((await call(route + "&browser=00000000-0000-4000-8000-000000000004&token=" + freshBrowser.json().token)).status, 404);
+  } finally {
+    await rm(privateDir, { recursive: true, force: true });
   }
 });

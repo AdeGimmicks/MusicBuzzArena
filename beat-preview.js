@@ -25,7 +25,7 @@ function readFrame(bytes, offset) {
   return { length, rate, samples, xingOffset: offset + 4 + crcBytes + sideInfoBytes };
 }
 
-async function makeBeatPreview(filename) {
+async function makeBeatPreview(filename, { custom = false } = {}) {
   const source = await open(filename, "r");
   try {
     const tag = Buffer.alloc(10);
@@ -55,6 +55,8 @@ async function makeBeatPreview(filename) {
       offset += frame.length;
       ends.push(offset);
     }
+
+    if (custom && ends.length) return bytes.subarray(start, offset);
 
     // Keep part of the full beat private even if the original is shorter than 30 seconds.
     const shortEnd = ends[Math.floor(ends.length / 2) - 1];
