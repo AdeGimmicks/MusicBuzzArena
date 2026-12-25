@@ -265,22 +265,26 @@
                 <p class="field-note" data-bulk-count="cover">No artwork selected</p>
               </fieldset>
             </div>
+            <div class="file-editor-actions">
+              <button class="primary-button" type="button" data-bulk-action="continue">Next: Review Beats</button>
+            </div>
           </section>
 
           <section class="artist-console-card bulk-beat-review" id="bulkBeatReview" aria-labelledby="bulkBeatReviewHeading" hidden>
             <div class="bulk-beat-heading">
-              <h3 id="bulkBeatReviewHeading">Review beats</h3>
+              <h3 id="bulkBeatReviewHeading" tabindex="-1">Review beats</h3>
+              <button class="secondary-button" type="button" data-bulk-action="files">Back to Files</button>
             </div>
             <details data-bulk-common hidden>
               <summary>Common settings</summary>
               <form class="creator-form" data-bulk-defaults></form>
             </details>
-            <form class="creator-form" data-bulk-review hidden>
+            <form class="creator-form" data-bulk-review>
               <div data-bulk-rows></div>
               <div class="file-editor-actions">
                 <button class="secondary-button" type="button" data-bulk-action="draft">Save Drafts</button>
                 <button class="primary-button" type="button" data-bulk-action="review">Review &amp; publish</button>
-                <button class="secondary-button" type="button" data-bulk-action="edit" hidden>Back to Editing</button>
+                <button class="secondary-button" type="button" data-bulk-action="edit" hidden>Back to Review</button>
                 <button class="primary-button" type="button" data-bulk-action="publish" hidden>Publish Reviewed Beats</button>
                 <button class="secondary-button" type="button" data-bulk-action="retry" hidden>Retry Failed Uploads</button>
               </div>
@@ -1023,7 +1027,7 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
-    <script src="/bulk-beat-upload.js?v=4"></script>
+    <script src="/bulk-beat-upload.js?v=5"></script>
     <script src="artist-dashboard.js?v=free-wizard-navigation-2"></script>
   </body>
 </html>

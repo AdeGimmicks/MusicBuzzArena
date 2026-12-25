@@ -202,7 +202,10 @@
 
   function init({ panel, releaseForm, artist, getReleases, refreshReleases, saveRelease, uploadArtwork, beatFiles, streamingLinks, renderLinkInputs, formLinks }) {
     const form = panel.querySelector("[data-bulk-review]");
+    const filesPanel = panel.querySelector("#bulkBeatUpload");
+    const filesHeading = panel.querySelector("#bulkBeatHeading");
     const reviewPanel = panel.querySelector("#bulkBeatReview");
+    const reviewHeading = panel.querySelector("#bulkBeatReviewHeading");
     const defaultsForm = panel.querySelector("[data-bulk-defaults]");
     const common = panel.querySelector("[data-bulk-common]");
     const rowsElement = panel.querySelector("[data-bulk-rows]");
@@ -216,6 +219,7 @@
     let unmatched = [];
     let catalog;
     let busy = false;
+    let showFiles = true;
     let review = false;
     let retryAction = "";
     const objectUrls = new Set();
@@ -363,7 +367,10 @@
       identity.className = "bulk-beat-identity";
       const include = field(identity, "", "checkbox", { checked: row.selected, disabled: busy || review || !editable(row) });
       include.setAttribute("aria-label", "Include " + row.values.title);
-      include.onchange = () => { row.selected = include.checked; };
+      include.onchange = () => {
+        row.selected = include.checked;
+        updateSaveActions();
+      };
       if (row.files.cover) identity.append(node("img", "", { src: urlFor(row.files.cover), alt: "", width: 36, height: 36 }));
       const title = node("strong", row.values.title);
       const description = node("small");
@@ -490,37 +497,47 @@
     }
 
     function refreshVisibility(inBulk) {
-      reviewPanel.hidden = !inBulk || form.hidden;
+      filesPanel.hidden = !inBulk || !showFiles;
+      reviewPanel.hidden = !inBulk || showFiles;
     }
     window.MBABulkBeatUpload.refreshVisibility = refreshVisibility;
+
+    function updateSaveActions() {
+      const hasSelection = rows.some((row) => row.selected && editable(row));
+      buttons.draft.disabled = buttons.publish.disabled = busy || !hasSelection;
+    }
 
     function render(openId) {
       for (const url of objectUrls) URL.revokeObjectURL(url);
       objectUrls.clear();
       rowsElement.replaceChildren();
-      form.hidden = !catalog || (!rows.length && !unmatched.length);
+      reviewHeading.textContent = review ? "Review & publish" : "Review beats";
       refreshVisibility(panel.dataset.uploadMode === "bulk");
       common.hidden = busy || review || !rows.some(editable);
       renderUnmatched();
-      if (rows.length) {
-        const wrapper = node("div", "", { className: "bulk-beat-table" });
-        const table = node("table");
-        const heading = table.createTHead().insertRow();
-        for (const label of ["Beat title", "MP3", "WAV", "Stems ZIP", "Artwork", "Status", "Edit"]) {
-          heading.append(node("th", label, { scope: "col" }));
-        }
-        for (const row of rows) {
-          const body = table.createTBody();
-          if (review && !row.selected && row.state !== "duplicate" && row.state !== "published") body.hidden = true;
-          renderRow(body, row, openId);
-        }
-        wrapper.append(table);
-        rowsElement.append(wrapper);
+      const wrapper = node("div", "", { className: "bulk-beat-table" });
+      const table = node("table");
+      const heading = table.createTHead().insertRow();
+      for (const label of ["Beat title", "MP3", "WAV", "Stems ZIP", "Artwork", "Status", "Edit"]) {
+        heading.append(node("th", label, { scope: "col" }));
       }
-      buttons.draft.hidden = buttons.review.hidden = review || !rows.some(editable);
+      for (const row of rows) {
+        const body = table.createTBody();
+        if (review && !row.selected && row.state !== "duplicate" && row.state !== "published") body.hidden = true;
+        renderRow(body, row, openId);
+      }
+      if (!rows.length) {
+        const empty = table.createTBody().insertRow().insertCell();
+        empty.colSpan = heading.cells.length;
+        empty.textContent = "No beats added yet. Go back to Files to add an MP3 or WAV.";
+      }
+      wrapper.append(table);
+      rowsElement.append(wrapper);
+      buttons.draft.hidden = buttons.review.hidden = review;
       buttons.edit.hidden = buttons.publish.hidden = !review;
       buttons.retry.hidden = !rows.some((row) => row.state === "failed") || !retryAction;
       for (const button of Object.values(buttons)) button.disabled = busy;
+      updateSaveActions();
       for (const picker of pickers) picker.disabled = busy || review;
       for (const count of selectionCounts) {
         const kind = count.dataset.bulkCount;
@@ -725,21 +742,14 @@
       const purpose = action === "retry" ? retryAction : action;
       const publish = purpose === "publish";
       if (publish && !review) return;
+      if (publish && unmatched.length) {
+        status.textContent = "Assign or skip the unmatched files before publishing.";
+        return;
+      }
       const selected = rows.filter((row) => row.selected && editable(row) && (action !== "retry" || row.state === "failed"));
       if (!selected.length) { status.textContent = "Select at least one beat."; return; }
       const invalid = selected.find((row) => validate(row, purpose !== "draft"));
       if (invalid) { status.textContent = `${invalid.values.title}: ${validate(invalid, purpose !== "draft")}`; return; }
-      if (purpose === "review") {
-        if (unmatched.length) {
-          status.textContent = "Assign or skip the unmatched files before publishing.";
-          return;
-        }
-        review = true;
-        status.textContent = `Review ${selected.length} selected beats. Publish when the listed titles, files, and prices are correct.`;
-        render();
-        return;
-      }
-
       busy = true;
       retryAction = purpose;
       progress.hidden = false;
@@ -783,11 +793,24 @@
         render();
       }
     }
+    function showStage(stage) {
+      if (busy) return;
+      capture();
+      showFiles = stage === "files";
+      review = stage === "publish";
+      status.textContent = "";
+      render();
+      (showFiles ? filesHeading : reviewHeading).focus();
+    }
+
     form.addEventListener("submit", (event) => event.preventDefault());
     for (const [action, button] of Object.entries(buttons)) button.onclick = () => {
-      if (action === "edit") { review = false; status.textContent = "Editing selected beats."; render(); }
+      if (action === "files") showStage("files");
+      else if (action === "continue" || action === "edit") showStage("review");
+      else if (action === "review") showStage("publish");
       else void perform(action);
     };
+    render();
   }
 
   const api = { init, matchFiles, inferGenre, makeStemZip, audioDigests };
