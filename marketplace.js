@@ -60,7 +60,7 @@
   function releaseUrl(release, artist, type) {
     const releaseSlug = slug(release.slug || release.title || release.id);
     const artistSlug = profileUrl(artist).slice(1);
-    if (!artistSlug || !releaseSlug || artistSlug.includes(".") || releaseSlug.includes(".")) {
+    if (!artistSlug || !releaseSlug) {
       const params = new URLSearchParams({ release: release.id });
       return "/" + type + "?" + params;
     }

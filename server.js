@@ -3845,9 +3845,10 @@ function artistBySlug(store, slug) {
 
 function cleanReleaseRouteForPath(pathname) {
   const parts = pathname.split("/").filter(Boolean);
-  if (parts.length < 2) return null;
-  if (parts.some((part) => part.includes("."))) return null;
-  const [type] = parts;
+  if (parts.length < 2 || parts.length > 3) return null;
+  // Catalog slugs retain dots in release numbers such as 9.2.
+  const [type, ...slugs] = parts;
+  if (slugs.some((part) => !/^(?=[a-z0-9._-]*[a-z0-9])[a-z0-9._-]+$/i.test(part))) return null;
   if (type === "listen") return { file: "/artist-page-2.html", type };
   if (type === "download") return { file: "/download.html", type };
   return null;
