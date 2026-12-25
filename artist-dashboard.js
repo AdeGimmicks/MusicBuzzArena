@@ -838,7 +838,6 @@ async function saveReleaseDraft() {
   releaseForm.cover.value = "";
   if (audioUrl) releaseForm.audio.value = "";
   updateHomePreview();
-  releaseForm.cover.required = !release.cover;
   releaseForm.audio.required = isMultiTrackRelease(type)
     ? !(release.tracks || []).length
     : !(release.audioUrl || release.audioData);
@@ -1081,7 +1080,6 @@ function clearReleaseForm() {
   releaseForm.previewStart.value = formatPreviewTime(DEFAULT_PREVIEW_START);
   releaseForm.previewEnd.value = formatPreviewTime(DEFAULT_PREVIEW_END);
   if (releaseForm.allowComplimentaryFullListen) releaseForm.allowComplimentaryFullListen.checked = false;
-  releaseForm.cover.required = true;
   releaseForm.audio.required = true;
   songBioCount.textContent = "0";
   renderLinkInputs(streamingFields, STREAMING_LINKS);
@@ -1098,7 +1096,7 @@ function updateHomePreview(coverSrc = "") {
   const audio = saved?.audioUrl || saved?.audioData;
   const coverFile = releaseForm.cover.files[0];
   const audioFile = releaseForm.audio.files[0];
-  document.getElementById("artworkAttachmentLabel").textContent = artwork ? "Replace artwork" : "Upload artwork";
+  document.getElementById("artworkAttachmentLabel").textContent = artwork ? "Replace artwork" : "Upload artwork (optional)";
   document.getElementById("audioAttachmentLabel").textContent = audio && !isMultiTrackRelease(releaseTypeValue()) ? "Replace audio" : "Upload audio file";
   document.getElementById("artworkAttachmentStatus").textContent = coverFile ? `Selected: ${coverFile.name}`
     : artwork ? "Artwork attached" : "";
@@ -1297,7 +1295,6 @@ function fillReleaseForm(release) {
       : storedPreviewStart + DEFAULT_PREVIEW_END
   );
   releaseForm.cityState.value = release.cityState || "";
-  releaseForm.cover.required = false;
   releaseForm.audio.required = false;
   uploadTracks = Array.isArray(release.tracks) && release.tracks.length
     ? release.tracks.map((track, index) => normalizeTrack(track, index))
@@ -2404,10 +2401,10 @@ async function setReleasePublicationStatus(releaseId, status) {
   if (!release || !["approved", "unpublished"].includes(status)) return;
   if (status === "approved") {
     const hasAudio = Boolean(release.audioUrl || release.audioData || (release.tracks || []).some((track) => track.audioUrl || track.audioData));
-    if (!release.title || !release.cover || !hasAudio) {
+    if (!release.title || !hasAudio) {
       fillReleaseForm(release);
       showDashboardSection("songEditorSection");
-      message(releaseMessage, "Complete the title, artwork, and audio before publishing.", "error");
+      message(releaseMessage, "Add a title and audio before publishing.", "error");
       return;
     }
   }

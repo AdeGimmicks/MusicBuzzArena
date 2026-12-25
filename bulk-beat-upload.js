@@ -508,7 +508,7 @@
       const mp3Status = fileStatus(mp3, "mp3", "— Missing");
       fileStatus(wav, "wav", "— Missing");
       fileStatus(stems, "stems", "— Optional");
-      fileStatus(artwork, "cover", "— Missing");
+      fileStatus(artwork, "cover", "— Optional");
       row.convertInput = null;
       if (!row.files.mp3 && row.files.wav && !row.generatedMp3 && !review && !busy && editable(row)) {
         row.convertInput = field(mp3, "Generate MP3 from WAV", "checkbox", { checked: Boolean(row.convert) });
@@ -787,7 +787,6 @@
         return "BPM must be a whole number from 1 to 400.";
       }
       if (!publishing) return "";
-      if (!row.files.cover) return "Add artwork.";
       const available = new Set(Object.keys(row.files));
       if ((row.convert || row.generatedMp3) && available.has("wav")) available.add("mp3");
       if (!available.has("mp3") && !available.has("preview")) return "Add an MP3 preview or enable WAV-to-MP3 conversion.";
