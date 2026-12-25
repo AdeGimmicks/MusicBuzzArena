@@ -53,7 +53,7 @@
 
   async function request(route, query, options = {}) {
     const response = await fetch("/api/beats/" + route + (query ? "?" + new URLSearchParams(query) : ""), {
-      ...options, headers: { ...headers, ...options.headers },
+      cache: "no-store", ...options, headers: { ...headers, ...options.headers },
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "The request could not be completed.");
@@ -69,6 +69,10 @@
     label.append(input);
     parent.append(label);
     return input;
+  }
+
+  function buyerPriceText(pricing) {
+    return `Saved buyer price $${(pricing.advertisedTotal / 100).toFixed(2)} before tax.`;
   }
 
   function render() {
@@ -100,7 +104,18 @@
       const saved = record?.licenses?.[key];
       const enabled = field(group, "Enable license", "checkbox", { name: key + "-enabled", checked: saved?.enabled ?? true });
       enabled.addEventListener("change", updateAvailability);
-      field(group, "Base price (USD)", "number", { name: key + "-price", min: ".50", max: "99999.99", step: ".01", required: true, value: ((saved?.cents ?? tier.cents) / 100).toFixed(2) });
+      const price = field(group, "Base price (USD)", "number", { name: key + "-price", min: ".50", max: "99999.99", step: ".01", required: true, value: ((saved?.cents ?? tier.cents) / 100).toFixed(2) });
+      if (saved?.pricing) {
+        const total = document.createElement("p");
+        total.dataset.savedLicensePrice = "";
+        total.className = "field-note";
+        total.textContent = buyerPriceText(saved.pricing);
+        group.append(total);
+      }
+      price.addEventListener("input", () => {
+        const total = group.querySelector("[data-saved-license-price]");
+        if (total) total.textContent = "Save Beat Licenses to update the buyer price.";
+      });
       field(group, "License terms", "textarea", { name: key + "-terms", maxLength: 2400, required: true, value: saved?.terms || tier.terms });
       group.disabled = !!record?.sold;
       fields.append(group);
@@ -299,8 +314,10 @@
     loading ??= request("settings").then((result) => {
       const before = release.value;
       data = result;
+      window.dispatchEvent(new CustomEvent("mba:beat-prices-loaded", { detail: data.records }));
       release.replaceChildren(new Option("Choose a beat", ""), ...data.releases.map((item) => new Option(item.title || "Untitled beat", item.id)));
       if (before) release.value = before;
+      return result;
     }).finally(() => { loading = null; });
     return loading;
   }
@@ -332,9 +349,20 @@
         const bpm = form.elements.bpm.value;
         const musicalKey = form.elements.musicalKey.value;
         const id = await ensureRelease();
-        const { licenses: savedLicenses } = await saveSettings(id, { bpm, musicalKey, licenses });
-        Object.assign(getOrCreateRecord(id), { bpm, musicalKey, licenses: savedLicenses });
-        status.textContent = "Beat license settings saved.";
+        const { licenses: savedLicenses, startingPrice } = await saveSettings(id, { bpm, musicalKey, licenses });
+        const record = getOrCreateRecord(id);
+        Object.assign(record, { bpm, musicalKey, licenses: savedLicenses, startingPrice });
+        window.dispatchEvent(new CustomEvent("mba:beat-prices-loaded", { detail: [record] }));
+        for (const [key, license] of Object.entries(savedLicenses)) {
+          const group = form.elements[key + "-price"].closest("fieldset");
+          const total = group.querySelector("[data-saved-license-price]") || document.createElement("p");
+          total.dataset.savedLicensePrice = "";
+          total.className = "field-note";
+          total.textContent = buyerPriceText(license.pricing);
+          if (!total.isConnected) group.append(total);
+        }
+        status.textContent = startingPrice === null ? "Beat licenses saved."
+          : `Beat licenses saved. Buyer prices start at $${(startingPrice / 100).toFixed(2)} before tax.`;
       });
     } catch (error) {
       status.textContent = error.message;
@@ -346,6 +374,16 @@
 
   form.onsubmit = (event) => { event.preventDefault(); void save().catch(() => {}); };
   window.MBAProducerLicenses = {
+    loadPrices: async () => (await load()).records,
+    async openFor(id) {
+      panel.open = true;
+      await load();
+      release.value = id;
+      render();
+      status.textContent = "";
+      panel.scrollIntoView({ block: "start" });
+      form.elements["basic-price"]?.focus({ preventScroll: true });
+    },
     loadBulkSettings: () => request("settings", { bulk: "1" }),
     uploadFile: (id, kind, file, limits, progress) => uploadFile(id, kind, file, limits, progress, true),
     saveSettings,

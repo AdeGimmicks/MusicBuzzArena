@@ -223,6 +223,21 @@ function setText(selector, value) {
   if (node) node.textContent = value;
 }
 
+const dashboardBeatPrices = new Map();
+
+window.addEventListener("mba:beat-prices-loaded", ({ detail }) => {
+  for (const record of detail) dashboardBeatPrices.set(record.releaseId, record);
+  for (const price of artistSongTable?.querySelectorAll("[data-beat-price]") || []) {
+    price.textContent = beatPriceLabel(price.dataset.beatPrice);
+  }
+});
+
+function beatPriceLabel(id) {
+  const record = dashboardBeatPrices.get(id);
+  if (record?.sold) return "Exclusive sold";
+  return record?.startingPrice != null ? `From ${money(record.startingPrice / 100)}` : "See licenses";
+}
+
 function showDashboardSection(sectionId) {
   const artistId = dashboardArtistId();
   if (artistId && activeArtistId && artistId !== activeArtistId) return;
@@ -235,6 +250,7 @@ function showDashboardSection(sectionId) {
   });
   if (sectionId === "songEditorSection") updateBeatUploadGuidance();
   else window.MBAProducerLicenses?.restore();
+  if (sectionId === "songsSection") window.MBAProducerLicenses?.loadPrices().catch(() => {});
   rememberDashboardView();
 }
 
@@ -1482,7 +1498,9 @@ function renderSongTable() {
             <img src="${escapeAttr(release.cover || "Mba Logos/MusicBusiness Logo.png")}" alt="">
             <strong>${escapeText(release.title || "Untitled audio")}</strong>
             <span>${escapeText(release.genre || "Music")}</span>
-            <span>${money(release.price || 0)}</span>
+            ${release.releaseType === "Beat / Instrumental"
+              ? `<button class="secondary-button" type="button" data-beat-price="${escapeAttr(release.id)}">${beatPriceLabel(release.id)}</button>`
+              : `<span>${money(release.price || 0)}</span>`}
             <span>${Number(release.downloads || 0)}</span>
             <span><mark>${escapeText(release.status || "pending")}</mark></span>
             <span>${formatReleaseDate((release.createdAt || "").slice(0, 10) || release.releaseDate)}</span>
@@ -2467,6 +2485,15 @@ async function runAudioAction(button, pending, action) {
 }
 
 artistSongTable?.addEventListener("click", async (event) => {
+  const priceButton = event.target.closest("[data-beat-price]");
+  if (priceButton) {
+    try {
+      await window.MBAProducerLicenses.openFor(priceButton.dataset.beatPrice);
+    } catch (error) {
+      message(audioListMessage, error.message || "Could not open beat licenses.", "error");
+    }
+    return;
+  }
   const editButton = event.target.closest("[data-edit-release]");
   const featureButton = event.target.closest("[data-feature-release]");
   const deleteButton = event.target.closest("[data-delete-release]");

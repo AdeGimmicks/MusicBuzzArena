@@ -345,6 +345,7 @@ function trackRow(release, artist, artistReleases = []) {
           ${moods[0] ? `<div><dt>Mood 1</dt><dd>${moods[0]}</dd></div>` : ""}
           ${moods[1] ? `<div><dt>Mood 2</dt><dd>${moods[1]}</dd></div>` : ""}
         </dl>
+        <p data-catalog-price="${escapeAttribute(release.id)}" hidden></p>
         <div class="music-release-actions" aria-label="${title} actions">
           ${isBeat
             ? `<button class="music-capsule music-capsule-listen" type="button" data-catalog-beat-player>${release.allowComplimentaryFullListen === true ? "Listen" : "Preview"}</button>`
@@ -377,6 +378,7 @@ function trackRow(release, artist, artistReleases = []) {
                         <span class="music-more-year">${releaseYear(item)}</span>
                         <span class="music-more-artist">${artistName}</span>
                       </button>
+                      <p data-catalog-price="${escapeAttribute(item.id)}" hidden></p>
                       <a class="music-more-listen" href="${isDownloadOnlyRelease(item) ? releasePublicUrl("download", item, artist) : releasePublicUrl("listen", item, artist)}" data-related-listen data-release-id="${item.id}">Listen</a>
                     </article>
                   `,
@@ -439,7 +441,14 @@ function trackRow(release, artist, artistReleases = []) {
   return row;
 }
 
-function renderTopTracks(releases, artist) {
+function showReleasePrices(container, releases, refresh = false) {
+  const store = window.MBABeatStore;
+  if (!container || !store) return;
+  const hasBeats = releases.some((release) => release.releaseType === "Beat / Instrumental");
+  void store.fillCatalogPrices(container, releases, hasBeats ? store.load({ refresh }) : null);
+}
+
+function renderTopTracks(releases, artist, refreshPrices = false) {
   if (!artistTrackList) return;
   renderedMusicReleases = releases;
   renderedMusicArtist = artist;
@@ -469,6 +478,7 @@ function renderTopTracks(releases, artist) {
   }
   document.title = `${selectedRelease.title || "Music"} | MusicBusiness Arena`;
   artistTrackList.append(trackRow(selectedRelease, artist, releases));
+  showReleasePrices(artistTrackList, releases, refreshPrices);
   artistTrackList.querySelectorAll(".music-more-card").forEach((card) => {
     card.addEventListener("click", (event) => {
       if (event.target.closest("[data-related-listen]")) return;
@@ -526,6 +536,7 @@ function releasePanel(release, artist) {
           : `<p class="empty-state">No audio file has been uploaded yet.</p>`
       }
       <div class="download-row">
+        <p data-catalog-price="${escapeAttribute(release.id)}" hidden></p>
         <a class="secondary-button" href="${escapeAttribute(releasePublicUrl("download", release, artist))}">Download</a>
       </div>
     </div>
@@ -877,6 +888,7 @@ function linkHubPage(release, artist) {
           <p class="eyebrow">Download</p>
           <h2>Download ${release.title || "this song"}</h2>
 
+          <p data-catalog-price="${escapeAttribute(release.id)}" hidden></p>
           <div class="payment-actions">
             <a class="secondary-button" href="${escapeAttribute(releasePublicUrl("download", release, artist))}">View Download Options</a>
           </div>
@@ -1384,7 +1396,7 @@ async function renderArtistPage(force = false, initial = false) {
       releaseTitle: viewedRelease.title,
     });
   }
-  renderTopTracks(releases, artist);
+  renderTopTracks(releases, artist, force && !initial);
   recordArtistPageAnalytics(artist);
   if (!artistReleaseList) return;
 
@@ -1401,10 +1413,12 @@ async function renderArtistPage(force = false, initial = false) {
 if (document.querySelector(".artist-catalog-page")) {
   const currentRelease = selectedRelease(releases);
   artistReleaseList.append(linkHubPage(currentRelease, artist));
+  showReleasePrices(artistReleaseList, releases, !artistTrackList && force && !initial);
   return;
 }
 
   releases.forEach((release) => artistReleaseList.append(releasePanel(release, artist)));
+  showReleasePrices(artistReleaseList, releases, !artistTrackList && force && !initial);
 }
 
 renderArtistPage(true, true);

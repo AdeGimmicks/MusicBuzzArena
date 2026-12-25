@@ -331,15 +331,13 @@
     const panel = page.querySelector("#beatLicensePanel");
     const price = page.querySelector("#downloadPrice");
     const store = window.MBABeatStore;
-    let rendered = false;
-
-    const loadOptions = () => store.load().then((catalog) => catalog.get(release.id));
-    void loadOptions().then((config) => {
-      const available = config?.offers.filter((offer) => !offer.waiting) || [];
-      if (available.length) {
-        price.textContent = "From " + store.currency(Math.min(...available.map((offer) => offer.pricing.advertisedTotal)));
-      }
-    }).catch(() => {});
+    const loadOptions = () => store.loadRelease(release.id);
+    const updatePrice = (config) => {
+      price.textContent = config ? store.catalogPrice(release, config) : "";
+    };
+    const refreshPrice = () => { void loadOptions().then(updatePrice).catch(() => {}); };
+    refreshPrice();
+    window.addEventListener("pageshow", (event) => { if (event.persisted) refreshPrice(); });
 
     function setExpanded(expanded) {
       panel.hidden = !expanded;
@@ -349,7 +347,7 @@
 
     button.addEventListener("click", async () => {
       setExpanded(panel.hidden);
-      if (panel.hidden || rendered) return;
+      if (panel.hidden) return;
 
       const status = document.createElement("p");
       status.setAttribute("role", "status");
@@ -358,7 +356,8 @@
 
       try {
         const config = await loadOptions();
-        if (panel.firstChild !== status) return;
+        if (panel.hidden || panel.firstChild !== status) return;
+        updatePrice(config);
         if (!(config?.licenseOptions || config?.offers)?.length) {
           status.textContent = config?.sold ? "The exclusive license has been sold." : "No licenses are currently available.";
           return;
@@ -369,7 +368,6 @@
           setExpanded(false);
           button.focus();
         });
-        rendered = true;
       } catch {
         status.textContent = "License options could not be loaded. Close and reopen to try again.";
       }

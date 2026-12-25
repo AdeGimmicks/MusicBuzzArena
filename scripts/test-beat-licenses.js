@@ -221,6 +221,19 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     assert.deepEqual(basicReceipt.kinds, ["mp3"]);
     assert.equal(basicReceipt.pricing.paymentProcessingFee, 103);
     assert.equal(basicReceipt.pricing.totalAmountDue, 2503);
+    const repriced = await call("settings?release=" + release.id, {
+      bpm: 92, musicalKey: "A minor",
+      licenses: { ...saved.body.licenses, basic: { ...saved.body.licenses.basic, cents: 299 } },
+    }, { owner: true });
+    assert.equal(repriced.status, 200);
+    assert.equal(repriced.body.startingPrice, 339);
+    assert.equal(repriced.body.licenses.basic.pricing.paymentProcessingFee, 40);
+    const freshCatalog = (await call("catalog?release=" + release.id)).body.beats[0];
+    assert.equal(freshCatalog.offers[0].pricing.advertisedTotal, 339);
+    assert.equal((await call("catalog?release=another-beat")).body.beats.length, 0);
+    assert.equal((await checkout("basic")).status, 409);
+    assert.equal((await receipt("test_1")).body.pricing.totalAmountDue, 2503);
+    catalog.revision = freshCatalog.revision;
     const attempts = await Promise.all([checkout("exclusive"), checkout("exclusive")]);
     assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
     assert.equal(sessionById.get("test_2").amount_total, 34016);

@@ -93,7 +93,10 @@
     byline.append(link(artist.name || "Independent Artist", profileUrl(artist)));
     card.append(artwork(release.cover || artist.photo, "record", accents[index % accents.length],
       profileUrl(artist), `View ${artist.name || "artist"} profile`),
-      title, byline, link(release.downloadOnly ? "View Download" : "Listen", target, "market-button"));
+      title, byline);
+    const price = window.MBABeatStore.catalogPrice(release);
+    if (price) card.append(element("p", price, "beat-price"));
+    card.append(link(release.downloadOnly ? "View Download" : "Listen", target, "market-button"));
     return card;
   }
 
@@ -101,7 +104,7 @@
     const row = element("article", "", "market-beat");
     const target = releaseUrl(release, artist, "download");
     const details = element("div");
-    const config = beatCatalog?.get(release.id);
+    let config = beatCatalog?.get(release.id);
     const hasPicker = !config?.sold && Boolean((config?.licenseOptions || config?.offers)?.length);
     const title = element("h3", hasPicker ? release.title : "");
     if (!hasPicker) title.append(link(release.title, target));
@@ -123,8 +126,14 @@
     let picker;
     if (config?.sold) actions.append(element("span", "Exclusive sold"));
     else if (hasPicker) {
-      const prices = config.offers.filter((offer) => !offer.waiting).map((offer) => offer.pricing.advertisedTotal);
-      if (prices.length) details.append(element("p", "From " + window.MBABeatStore.currency(Math.min(...prices)), "beat-price"));
+      const price = element("p", "", "beat-price");
+      const updatePrice = () => {
+        const label = window.MBABeatStore.catalogPrice(release, config);
+        price.textContent = label;
+        price.hidden = !label;
+      };
+      updatePrice();
+      details.append(price);
       const buy = element("button", "Buy Beat", "market-button primary");
       buy.type = "button";
       picker = element("section", "", "market-license-panel");
@@ -138,15 +147,33 @@
         buy.textContent = "Buy Beat";
         buy.setAttribute("aria-expanded", "false");
       };
-      const show = () => {
+      const show = async () => {
         expandedBeatId = release.id;
         picker.hidden = false;
         buy.textContent = "Hide Licenses";
         buy.setAttribute("aria-expanded", "true");
-        if (!picker.firstChild) window.MBABeatStore.renderLicenseForm(picker, release, config, "market-button primary", () => {
-          collapse();
-          buy.focus();
-        });
+        const loading = element("p", "Getting current licenses…");
+        loading.setAttribute("role", "status");
+        picker.replaceChildren(loading);
+        try {
+          const latest = await window.MBABeatStore.loadRelease(release.id);
+          if (picker.hidden || !picker.isConnected || picker.firstChild !== loading) return;
+          config = latest;
+          if (latest) beatCatalog?.set(release.id, latest);
+          else beatCatalog?.delete(release.id);
+          updatePrice();
+          if (!(config?.licenseOptions || config?.offers)?.length) {
+            loading.textContent = config?.sold ? "The exclusive license has been sold." : "No licenses are currently available.";
+            return;
+          }
+          picker.replaceChildren();
+          window.MBABeatStore.renderLicenseForm(picker, release, config, "market-button primary", () => {
+            collapse();
+            buy.focus();
+          });
+        } catch {
+          loading.textContent = "Prices could not be refreshed. Close and reopen to try again.";
+        }
       };
       if (picker.hidden) collapse();
       else show();
@@ -163,7 +190,11 @@
         buy.click();
       });
     } else if (config) actions.append(element("span", "No licenses available"));
-    else actions.append(link("View Beat", target, "market-button outline"));
+    else {
+      const price = window.MBABeatStore.catalogPrice(release);
+      if (price) details.append(element("p", price, "beat-price"));
+      actions.append(link("View Beat", target, "market-button outline"));
+    }
     const producerHome = link("Visit Producer Homepage", profileUrl(artist), "market-producer-home");
     if (artist.name) producerHome.setAttribute("aria-label", `Visit Producer Homepage for ${artist.name}`);
     details.append(producerHome);

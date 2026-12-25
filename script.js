@@ -202,12 +202,14 @@ function releaseCard(release, artist) {
       <p class="release-meta">${release.releaseType || "Single"} | ${release.genre || "Music"}</p>
       <h3>${release.title || "Untitled release"}</h3>
       <span>${artist?.name || release.artistName || "Independent Artist"}</span>
+      <p data-catalog-price hidden></p>
       <div class="mini-actions">
         ${isBeat ? `<button type="button" class="listen-action" data-home-beat-player>${release.allowComplimentaryFullListen === true ? "Listen" : "Preview"}</button>` : ""}
         <a class="listen-action" href="${actionUrl}">${actionLabel}</a>
       </div>
     </div>
   `;
+  card.querySelector("[data-catalog-price]").dataset.catalogPrice = release.id;
   const preview = card.querySelector("[data-home-beat-player]");
   preview?.addEventListener("click", () => window.MBABeatStore.preview(release, preview));
   card.querySelector("a.listen-action")?.addEventListener("click", () => {
@@ -270,8 +272,17 @@ function renderHomeCatalog() {
   document.querySelector("#homeCatalogPrevious").disabled = homePage === 0;
   document.querySelector("#homeCatalogNext").disabled = homePage === lastPage;
   document.querySelector("#homeCatalogRange").textContent = `${start + 1}–${start + page.length} of ${filtered.length}`;
-  renderShelf(document.querySelector("#latestSongsGrid"), page, artistById,
+  const grid = document.querySelector("#latestSongsGrid");
+  renderShelf(grid, page, artistById,
     query ? "No releases matched your search." : "No releases yet.");
+  updateHomePrices(grid, page);
+}
+
+function updateHomePrices(grid, releases, refresh = false) {
+  const store = window.MBABeatStore;
+  if (!grid || !store) return;
+  const hasBeats = releases.some((release) => release.releaseType === "Beat / Instrumental");
+  void store.fillCatalogPrices(grid, releases, hasBeats ? store.load({ refresh }) : null);
 }
 
 function changeHomePage(offset) {
@@ -309,7 +320,7 @@ function currentStoreSnapshot(store) {
   const releaseKey = (store.releases || [])
     .map((release) => JSON.stringify([release.id, release.title, release.genre, release.secondaryGenre,
       release.status, release.cover, release.audioUrl, release.allowComplimentaryFullListen,
-      release.catalogOrder, release.createdAt, release.releaseDate, release.releaseType, release.downloadOnly, release.slug]))
+      release.catalogOrder, release.createdAt, release.releaseDate, release.releaseType, release.downloadOnly, release.slug, release.purchasePricing]))
     .join("|");
   const artistKey = JSON.stringify((store.artists || []).map(({ id, status, slug, handle, name, photo, banner, bio, socials, videos }) =>
     [id, status, slug, handle, name, photo, banner, bio, socials, videos]));
@@ -335,7 +346,13 @@ let lastHomeSnapshot = "";
 async function renderHome(force = false, initial = false) {
   const store = (initial && window.MBA.readInitialCatalog()) || await window.MBA.loadStore({ force });
   const snapshot = renderedSnapshot(store);
-  if (snapshot === lastHomeSnapshot) return;
+  if (snapshot === lastHomeSnapshot) {
+    if (force) {
+      const grid = document.querySelector("#latestSongsGrid");
+      updateHomePrices(grid, homeReleases, true);
+    }
+    return;
+  }
   lastHomeSnapshot = snapshot;
 
   applySiteContent(store);

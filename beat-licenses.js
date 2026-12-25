@@ -72,6 +72,18 @@ function licenseOptions(config) {
   });
 }
 
+function pricedSettings(licenses = {}) {
+  return Object.fromEntries(Object.entries(licenses).map(([key, license]) =>
+    [key, { ...license, pricing: quotePurchase(license.cents, "usd") }]));
+}
+
+function startingPrice(config) {
+  const prices = offers(config)
+    .filter((offer) => offer.key !== "exclusive" || !(config.legacyCheckoutUntil > new Date()))
+    .map((offer) => quotePurchase(offer.cents, "usd").advertisedTotal);
+  return prices.length ? Math.min(...prices) : null;
+}
+
 function settings(body, saved) {
   const bpm = Number(body.bpm);
   if (body.bpm && (!Number.isInteger(bpm) || bpm < 1 || bpm > 400)) fail(400, "BPM must be a whole number between 1 and 400.");
@@ -548,8 +560,10 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     const store = await readStore();
     if (route === "checkout" && method === "POST") return checkout(request, response, collections, store);
     if (route === "catalog" && method === "GET") {
+      const releaseId = url.searchParams.get("release");
       const releases = new Map((store.releases || [])
-        .filter((release) => release.status === "approved" && release.releaseType === "Beat / Instrumental")
+        .filter((release) => release.status === "approved" && release.releaseType === "Beat / Instrumental" &&
+          (!releaseId || release.id === releaseId))
         .map((release) => [release.id, release]));
       const ids = [...releases.keys()];
       const records = await beats.find({ _id: { $in: ids }, activatedAt: { $exists: true } }).toArray();
@@ -621,7 +635,9 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       const records = await beats.find({ artistId: session.artistId }).toArray();
       return sendJson(response, 200, { tiers: TIERS, stemLimit: STEM_LIMIT, stemChunkSize: STEM_CHUNK, releases: releases.map(({ id, title }) => ({ id, title })),
         records: records.map((record) => ({ releaseId: record._id, bpm: record.bpm, musicalKey: record.musicalKey,
-          sold: !!record.sold, licenses: record.licenses, files: Object.keys(record.files || {}),
+          sold: !!record.sold, licenses: pricedSettings(record.licenses),
+          startingPrice: startingPrice(record),
+          files: Object.keys(record.files || {}),
           ...(url.searchParams.get("bulk") === "1" ? {
             audioDigests: Object.fromEntries(["mp3", "wav"].filter((kind) => record.files?.[kind]?.digest)
               .map((kind) => [kind, record.files[kind].digest])),
@@ -641,7 +657,8 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       await settlePending(config, collections);
       config = await beats.findOne({ _id: id, artistId: session.artistId });
     }
-    if (!config || config.sold || config.pending) fail(409, "This beat is sold or has an active checkout.");
+    if (!config || config.sold) fail(409, "This beat is unavailable for editing or its exclusive license was sold.");
+    if (config.pending) fail(409, "This beat has an open checkout. Try saving again once it completes or expires.");
     if (route === "upload") return upload(request, response, beats, config, release, url.searchParams.get("kind"), Number(request.headers["content-length"]), url.searchParams.get("name"));
     if (route === "stem-part") return uploadStemPart(request, response, beats, config, release, url.searchParams);
     if (route === "generate-mp3") return generateMp3(response, beats, config);
@@ -658,7 +675,9 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     const saved = await beats.updateOne({ _id: id, revision: config.revision, pending: { $exists: false }, sold: { $ne: true } },
       { $set: { ...next, revision: crypto.randomUUID() } });
     if (!saved.modifiedCount) fail(409, "Settings changed. Reload and try again.");
-    return sendJson(response, 200, { ok: true, licenses: next.licenses });
+    return sendJson(response, 200, { ok: true, licenses: pricedSettings(next.licenses),
+      startingPrice: startingPrice({ ...config, ...next }),
+    });
   }
 
   const handle = async (request, response, url) => {

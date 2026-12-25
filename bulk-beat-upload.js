@@ -323,11 +323,16 @@
           buildDefaults();
         }
         const releases = new Map(getReleases().map((release) => [release.id, release]));
+        const savedLicenses = new Map((catalog?.records || []).map((record) => [record.releaseId, record]));
         rows = saved.rows.filter((row) => !row.savedToCatalog || releases.has(row.id));
         for (const row of rows) {
           if (releases.get(row.id)?.status === "approved") {
             row.state = "published";
             row.note = "Published";
+            const current = savedLicenses.get(row.id);
+            if (current?.licenses) row.licensing = {
+              ...row.licensing, licenses: current.licenses, startingPrice: current.startingPrice,
+            };
           }
         }
         unmatched = saved.unmatched;
@@ -362,12 +367,10 @@
         ["producer", "Producer", "text"], ["writer", "Writer", "text"],
         ["releaseDate", "Release date", "date"], ["cityState", "City / state (optional)", "text"],
         ["country", "Country (optional)", "select"], ["moodPrimary", "Mood 1", "select"], ["moodSecondary", "Mood 2", "select"],
-        ["price", "Release price (USD)", "number"],
       ]) {
         if (name === "title" && parent === defaultsForm) continue;
         fields[name] = field(identity, label, type, {
           ...(type === "select" ? { options: [...releaseForm.elements[name].options] } : {}),
-          ...(name === "price" ? { min: "0", step: ".01" } : {}),
           value: values[name] ?? "",
         });
       }
@@ -566,8 +569,14 @@
         }
 
         const licensing = licensingOf(row.licenseInputs);
-        prices.textContent = Object.entries(licensing.licenses).filter(([, tier]) => tier.enabled)
-          .map(([key, tier]) => catalog.tiers[key].name.replace(/ License$/, "") + " $" + (tier.cents / 100).toFixed(2)).join(" · ");
+        if (row.state === "published") {
+          const current = row.licensing.startingPrice;
+          prices.textContent = current == null ? "" : `From $${(current / 100).toFixed(2)}`;
+        } else {
+          const basePrices = Object.entries(licensing.licenses).filter(([, tier]) => tier.enabled)
+            .map(([key, tier]) => catalog.tiers[key].name.replace(/ License$/, "") + " $" + (tier.cents / 100).toFixed(2));
+          prices.textContent = basePrices.length ? "Base prices · " + basePrices.join(" · ") : "";
+        }
         const issue = validate({ ...row, convert, values: valueOf(row.inputs), licensing }, true);
         row.status.dataset.state = row.state === "failed" || row.state === "duplicate" ? row.state
           : row.state === "published" || !issue ? "ready" : "draft";
@@ -789,7 +798,6 @@
     function validate(row, publishing) {
       if (!row.values.title || !row.values.artistName) return "Enter the beat title and artist name.";
       if (!row.files.mp3 && !row.files.wav) return "Choose an original MP3 or WAV.";
-      if (!Number.isFinite(Number(row.values.price)) || Number(row.values.price) < 0) return "Enter a valid release price.";
       if (Object.values(row.licensing.licenses).some((license) =>
         !Number.isSafeInteger(license.cents) || license.cents < 50 || license.cents > 9999999 || !license.terms)) {
         return "Enter valid license prices and terms.";
@@ -881,7 +889,8 @@
         await beatFiles.generateBulkMp3(row.id);
         row.generatedMp3 = true;
       }
-      await beatFiles.saveSettings(row.id, row.licensing);
+      const { startingPrice } = await beatFiles.saveSettings(row.id, row.licensing);
+      row.licensing.startingPrice = startingPrice;
       if (publishing) await saveRelease({ ...release, status: "approved", updatedAt: new Date().toISOString() });
       return publishing ? "published" : "draft";
     }

@@ -13,6 +13,35 @@
       .format(minor / (zeroDecimal.has(currency) ? 1 : 100));
   }
 
+  function catalogPrice(release, config) {
+    if (config) {
+      if (config.sold) return "Exclusive sold";
+      const prices = config.offers.filter((offer) => !offer.waiting).map((offer) => offer.pricing.advertisedTotal);
+      return prices.length ? "From " + currency(Math.min(...prices)) : "";
+    }
+    return release.purchasePricing ? priceLabel(release.purchasePricing) : "";
+  }
+
+  function setCatalogPrice(element, label) {
+    if (!element) return;
+    element.hidden = !label;
+    element.textContent = label;
+  }
+
+  async function fillCatalogPrices(container, releases, catalogRequest) {
+    const byId = new Map(releases.map((release) => [release.id, release]));
+    const apply = (catalog) => {
+      for (const element of container.querySelectorAll("[data-catalog-price]")) {
+        const release = byId.get(element.dataset.catalogPrice);
+        if (!release) continue;
+        if (release.releaseType === "Beat / Instrumental" && !catalog) continue;
+        setCatalogPrice(element, catalogPrice(release, catalog?.get(release.id)));
+      }
+    };
+    apply(null);
+    if (catalogRequest) await catalogRequest.then(apply).catch(() => {});
+  }
+
   function renderPriceBreakdown(container, pricing) {
     container.replaceChildren();
     if (!pricing) return;
@@ -32,7 +61,7 @@
   }
 
   async function request(route, params, body) {
-    const response = await fetch(endpoint(route, params), body === undefined ? {} : {
+    const response = await fetch(endpoint(route, params), body === undefined ? { cache: "no-store" } : {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     const data = await response.json();
@@ -236,16 +265,21 @@
   }
 
   window.MBABeatStore = {
-    load() {
-      catalog ??= request("catalog")
-        .then((data) => new Map(data.beats.map((beat) => [beat.releaseId, beat])))
-        .catch((error) => {
-          catalog = undefined;
-          throw error;
-        });
+    load({ refresh = false } = {}) {
+      if (refresh) catalog = undefined;
+      if (!catalog) {
+        const pending = request("catalog").then((data) =>
+          new Map(data.beats.map((beat) => [beat.releaseId, beat])));
+        catalog = pending;
+        pending.catch(() => { if (catalog === pending) catalog = undefined; });
+      }
       return catalog;
     },
-    currency, renderLicenseForm, playback, priceLabel, renderPriceBreakdown,
+    async loadRelease(releaseId) {
+      const { beats } = await request("catalog", { release: releaseId });
+      return beats[0];
+    },
+    currency, renderLicenseForm, playback, priceLabel, renderPriceBreakdown, catalogPrice, fillCatalogPrices,
     stopPreview() {
       const active = player;
       if (!active) return;
