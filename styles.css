@@ -7760,3 +7760,151 @@ select:focus {
   .bulk-beat-picker-grid .bulk-beat-select { min-height: 44px; }
   .bulk-beat-browse { font-size: .8rem; }
 }
+
+/* Shared visual treatment for the artist and producer upload steps. */
+#songEditorSection :is(.release-type-gate, .upload-wizard-progress, .upload-form-group),
+#songEditorSection #videosSection > .artist-console-card,
+.upload-entry-card {
+  border-color: var(--bulk-border, #e2dcd2);
+  border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(17, 20, 27, .06);
+}
+
+#songEditorSection .upload-workflow-title {
+  border-radius: 12px;
+  padding: 14px clamp(14px, 2vw, 22px);
+}
+
+#songEditorSection .upload-workflow-title h3 { font-size: clamp(1.3rem, 2.2vw, 1.8rem); }
+#songEditorSection .release-type-option,
+.upload-entry-options .release-type-option {
+  background: #faf8f4;
+  border-color: #e2dcd2;
+  border-radius: 10px;
+}
+
+#songEditorSection .release-type-option:is(:hover, .is-selected),
+.upload-entry-options .release-type-option:hover {
+  background: #fff8e5;
+  border-color: var(--gold-dark);
+}
+
+#songEditorSection .artwork-uploader.is-active {
+  align-items: stretch;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#songEditorSection :is(.audio-picker, .artwork-button) {
+  align-content: center;
+  aspect-ratio: auto;
+  background: var(--bulk-surface);
+  border: 1px dashed #b7aa90;
+  border-radius: 10px;
+  justify-items: start;
+  min-height: 140px;
+  min-width: 0;
+  place-content: center stretch;
+  text-align: start;
+}
+
+#songEditorSection :is(.audio-picker, .artwork-button):focus-within {
+  outline: 2px solid var(--gold-dark);
+  outline-offset: 2px;
+}
+
+#songEditorSection .upload-dropzone.has-artwork {
+  align-content: center;
+  border-style: solid;
+  place-content: center stretch;
+}
+
+#songEditorSection .upload-dropzone.has-artwork img {
+  max-width: 96px;
+  width: 100%;
+}
+
+#songEditorSection :is(.audio-picker, .artwork-button, .compact-settings-form) input[type="file"],
+#songEditorSection #producerLicenseWizard input[type="file"] {
+  background: #fff;
+  min-height: 44px;
+  min-width: 0;
+  padding: 5px;
+  width: 100%;
+}
+
+#songEditorSection input[type="file"]::file-selector-button {
+  background: #f5ebd3;
+  border: 0;
+  border-radius: 6px;
+  color: #34260e;
+  cursor: pointer;
+  font: inherit;
+  margin-inline-end: 8px;
+  padding: 6px 9px;
+}
+
+#songEditorSection .upload-form-footer.is-active {
+  background: var(--bulk-surface);
+}
+
+#songEditorSection #producerLicenseWizard fieldset {
+  background: var(--bulk-surface);
+  border: 1px solid var(--bulk-border);
+  border-radius: 10px;
+  min-width: 0;
+  padding: 12px;
+}
+
+#songEditorSection #producerLicenseWizard input[type="checkbox"] {
+  min-height: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--gold-dark);
+}
+
+.upload-entry-options .release-type-option {
+  min-height: 118px;
+  padding: 14px 8px;
+}
+
+@media (max-width: 860px) {
+  #songEditorSection .upload-wizard-progress {
+    margin-inline: 0;
+    padding: 10px;
+  }
+
+  #songEditorSection .upload-wizard-progress ol {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-width: 0;
+  }
+
+  #songEditorSection .upload-wizard-progress li::after { display: none; }
+  #songEditorSection .upload-wizard-progress li strong { display: block; }
+}
+
+@media (max-width: 480px) {
+  #songEditorSection .artist-section-heading > .file-editor-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+
+  #songEditorSection .artist-section-heading > .file-editor-actions > * {
+    min-height: 44px;
+    padding: 8px;
+    text-align: center;
+  }
+
+  #songEditorSection :is(.audio-picker, .artwork-button) {
+    gap: 6px;
+    min-height: 128px;
+    padding: 9px;
+  }
+
+  #songEditorSection .creator-form :is(input:not([type="checkbox"]), select, textarea),
+  #songEditorSection .compact-settings-form input:not([type="checkbox"]) {
+    font-size: 16px;
+  }
+
+  #songEditorSection .upload-wizard-actions { gap: 6px; }
+  #songEditorSection .upload-wizard-actions button { padding-inline: 6px; }
+}
