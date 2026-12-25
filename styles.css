@@ -7699,6 +7699,7 @@ select:focus {
 .bulk-beat-table th, .bulk-beat-table td { padding: 7px 8px; vertical-align: middle; }
 .bulk-beat-identity > * { vertical-align: middle; }
 .bulk-beat-name { display: inline-block; max-width: 100%; }
+.bulk-beat-name .bulk-beat-description { color: #55504a; max-width: 42ch; overflow-wrap: anywhere; }
 .bulk-beat-name small:empty { display: none; }
 .bulk-beat-identity img { margin-inline-end: 6px; }
 .bulk-file-status { display: block; white-space: nowrap; color: #55504a; font-size: .8rem; }

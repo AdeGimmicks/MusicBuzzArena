@@ -349,8 +349,8 @@
         ["title", "Beat title", "text"], ["artistName", "Artist display name", "text"],
         ["genre", "Genre", "select"], ["secondaryGenre", "Second genre", "select"],
         ["producer", "Producer", "text"], ["writer", "Writer", "text"],
-        ["releaseDate", "Release date", "date"], ["cityState", "City / state", "text"],
-        ["country", "Country", "select"], ["moodPrimary", "Mood 1", "select"], ["moodSecondary", "Mood 2", "select"],
+        ["releaseDate", "Release date", "date"], ["cityState", "City / state (optional)", "text"],
+        ["country", "Country (optional)", "select"], ["moodPrimary", "Mood 1", "select"], ["moodSecondary", "Mood 2", "select"],
         ["price", "Release price (USD)", "number"],
       ]) {
         if (name === "title" && parent === defaultsForm) continue;
@@ -360,7 +360,7 @@
           value: values[name] ?? "",
         });
       }
-      fields.songBio = field(parent, "Short description", "textarea", { maxLength: 280, rows: 2, value: values.songBio || "" });
+      fields.songBio = field(parent, "Short description (optional)", "textarea", { maxLength: 280, rows: 2, value: values.songBio || "" });
       return fields;
     }
 
@@ -491,10 +491,11 @@
       };
       if (row.files.cover) identity.append(node("img", "", { src: urlFor(row.files.cover), alt: "", width: 36, height: 36 }));
       const title = node("strong", row.values.title);
-      const description = node("small");
+      const metadata = node("small");
+      const description = node("small", "", { className: "bulk-beat-description" });
       const prices = node("small");
       const titleBlock = node("div", "", { className: "bulk-beat-name" });
-      titleBlock.append(title, description);
+      titleBlock.append(title, metadata, description);
       if (review) titleBlock.append(prices);
       identity.append(titleBlock);
       function fileStatus(cell, kind, text) {
@@ -542,7 +543,8 @@
         title.textContent = row.inputs.title.value.trim() || "Untitled beat";
         include.setAttribute("aria-label", "Include " + title.textContent);
         const { bpm, musicalKey } = row.licenseInputs;
-        description.textContent = [row.inputs.genre.value, row.inputs.secondaryGenre.value,
+        description.textContent = row.inputs.songBio.value.trim();
+        metadata.textContent = [row.inputs.genre.value, row.inputs.secondaryGenre.value,
           bpm.value && bpm.value + " BPM", musicalKey.value].filter(Boolean).join(" · ");
         const convert = row.convertInput?.checked ?? row.convert;
         if (!row.files.mp3 && (row.generatedMp3 || convert)) {
@@ -785,11 +787,7 @@
         return "BPM must be a whole number from 1 to 400.";
       }
       if (!publishing) return "";
-      const missing = [
-        !row.files.cover && "artwork", !row.values.songBio && "description",
-        !row.values.cityState && "city / state", !row.values.country && "country",
-      ].filter(Boolean);
-      if (missing.length) return "Add " + missing.join(", ") + ".";
+      if (!row.files.cover) return "Add artwork.";
       const available = new Set(Object.keys(row.files));
       if ((row.convert || row.generatedMp3) && available.has("wav")) available.add("mp3");
       if (!available.has("mp3") && !available.has("preview")) return "Add an MP3 preview or enable WAV-to-MP3 conversion.";
@@ -972,7 +970,9 @@
         row.inputs.songBio.dispatchEvent(new Event("input", { bubbles: true }));
         count++;
       }
-      batchStatus.textContent = `Added ${count} ${count === 1 ? "description" : "descriptions"}.`;
+      batchStatus.textContent = `Added ${count} ${count === 1 ? "description" : "descriptions"}. Use Edit to make changes.`;
+      capture();
+      void persistBatch();
       updateSaveActions();
     }
 

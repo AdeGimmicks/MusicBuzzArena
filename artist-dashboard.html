@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=bulk-folder-picker" />
+    <link rel="stylesheet" href="styles.css?v=optional-beat-details" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -520,8 +520,8 @@
                       </label>
                     </div>
                     <label>
-                      Description
-                      <textarea name="songBio" maxlength="280" rows="4" placeholder="Short meaning, story, or usage note for this audio." required></textarea>
+                      Description (optional)
+                      <textarea name="songBio" maxlength="280" rows="4" placeholder="Short meaning, story, or usage note for this audio."></textarea>
                       <span class="field-note"><span id="songBioCount">0</span>/280 characters</span>
                     </label>
                     <div class="form-row">
@@ -576,12 +576,12 @@
                     </div>
                     <div class="form-row">
                       <label>
-                        City / state
-                        <input name="cityState" type="text" placeholder="Chicago, Illinois" required />
+                        City / state (optional)
+                        <input name="cityState" type="text" placeholder="Chicago, Illinois" />
                       </label>
                       <label>
-                        Country
-                        <select name="country" required>
+                        Country (optional)
+                        <select name="country">
                           <option value="">Choose country</option>
                         </select>
                       </label>
@@ -1041,7 +1041,7 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
-    <script src="/bulk-beat-upload.js?v=8"></script>
+    <script src="/bulk-beat-upload.js?v=9"></script>
     <script src="artist-dashboard.js?v=responsive-audio-actions"></script>
   </body>
 </html>
