@@ -339,6 +339,7 @@ async function saveStore(store, options = {}) {
         "Content-Type": "application/json",
       }),
       credentials: "same-origin",
+      keepalive: options.keepalive === true,
       body: JSON.stringify({
         store,
         deletions: options.deletions || {},

@@ -112,6 +112,20 @@ let currentStore = window.MBA.defaults();
 let activeArtistId = "";
 let artistSession = null;
 let requestedReleaseStatus = "approved";
+let dashboardRestoring = true;
+let dashboardSection = "songEditorSection";
+
+function rememberDashboardView() {
+  if (dashboardRestoring) return;
+  history.replaceState({
+    ...history.state,
+    mbaDashboard: {
+      artist: activeArtistId, section: dashboardSection, step: uploadWizardStep,
+      mode: songEditorSection.dataset.uploadMode, edit: releaseForm.editingId.value,
+      type: [...releaseTypeOptions].find((option) => option.classList.contains("is-selected"))?.dataset.startRelease,
+    },
+  }, "");
+}
 
 function dashboardArtistId() {
   return new URLSearchParams(window.location.search).get("artist") || activeArtistId || "";
@@ -212,6 +226,7 @@ function setText(selector, value) {
 function showDashboardSection(sectionId) {
   const artistId = dashboardArtistId();
   if (artistId && activeArtistId && artistId !== activeArtistId) return;
+  dashboardSection = sectionId;
   dashboardSections.forEach((section) => {
     section.classList.toggle("is-active", section.id === sectionId);
   });
@@ -220,11 +235,12 @@ function showDashboardSection(sectionId) {
   });
   if (sectionId === "songEditorSection") updateBeatUploadGuidance();
   else window.MBAProducerLicenses?.restore();
+  rememberDashboardView();
 }
 
 function artistReleases() {
   const artist = primaryArtist();
-  return currentStore.releases.filter((release) => release.artistId === artist.id);
+  return currentStore.releases.filter((release) => release.artistId === artist.id && !pendingAudioDeletes.has(release.id));
 }
 
 function compareReleaseDisplayOrder(a, b) {
@@ -670,6 +686,7 @@ function setUploadWizardStep(step, { navigate = false } = {}) {
   const flowTitle = document.querySelector("#releaseFlowTitle");
   if (flowTitle) flowTitle.textContent = titles[uploadWizardStep - 1];
   if (uploadWizardStep === 6) updateWizardReview();
+  rememberDashboardView();
   if (navigate) scrollToUploadSection();
 }
 
@@ -817,6 +834,7 @@ async function saveReleaseDraft() {
     ],
   });
   releaseForm.editingId.value = release.id;
+  rememberDashboardView();
   releaseForm.cover.value = "";
   if (audioUrl) releaseForm.audio.value = "";
   updateHomePreview();
@@ -2173,6 +2191,7 @@ function setBeatUploadMode(mode) {
   document.getElementById("bulkBeatFeedback").hidden = mode !== "bulk";
   window.MBABulkBeatUpload.refreshVisibility?.(mode === "bulk");
   if (mode === "bulk") window.MBAProducerLicenses.restore();
+  rememberDashboardView();
 }
 
 function chooseBeatUploadMethod() {
@@ -2458,14 +2477,7 @@ artistSongTable?.addEventListener("click", async (event) => {
   }
 
   if (deleteButton) {
-    const releaseId = deleteButton.dataset.deleteRelease;
-    currentStore.releases = currentStore.releases.filter((release) => release.id !== releaseId);
-    if (releaseForm.editingId.value === releaseId) clearReleaseForm();
-    currentStore = await window.MBA.saveStore(currentStore, {
-      deletions: { releaseIds: [releaseId] },
-    });
-    renderDashboardReleases();
-    message(releaseMessage, "Song deleted.", "pending");
+    await deleteArtistAudio(deleteButton.dataset.deleteRelease);
     return;
   }
 
@@ -2613,20 +2625,48 @@ artistAccountSettingsForm?.addEventListener("submit", async (event) => {
   }
 });
 
-deleteEditingSong?.addEventListener("click", async () => {
-  const releaseId = releaseForm.editingId.value;
-  if (!releaseId) {
-    clearReleaseForm();
-    message(releaseMessage, "No saved song is selected.", "pending");
+const pendingAudioDeletes = new Set();
+let audioDeleteQueue = Promise.resolve();
+
+function deleteArtistAudio(releaseId) {
+  const release = artistReleases().find((item) => item.id === releaseId);
+  if (!release) return;
+  const status = document.getElementById("artistAudioMessage");
+  if (window.MBABulkBeatUpload?.isSavingRelease?.(releaseId)) {
+    message(status, "This beat is uploading. Delete it after its upload finishes.", "error");
     return;
   }
-  currentStore.releases = currentStore.releases.filter((release) => release.id !== releaseId);
-  currentStore = await window.MBA.saveStore(currentStore, {
-    deletions: { releaseIds: [releaseId] },
-  });
-  clearReleaseForm();
+  pendingAudioDeletes.add(releaseId);
+  window.MBABulkBeatUpload?.pauseRelease?.(releaseId);
   renderDashboardReleases();
-  showDashboardSection("songsSection");
+  message(status, "Deleting audio…", "pending");
+  audioDeleteQueue = audioDeleteQueue.then(async () => {
+    try {
+      currentStore = await window.MBA.saveStore({ releases: [] }, {
+        artist: true, keepalive: true, deletions: { releaseIds: [releaseId] },
+      });
+      window.MBABulkBeatUpload?.forgetRelease?.(releaseId);
+      if (releaseForm.editingId.value === releaseId) {
+        clearReleaseForm();
+        showDashboardSection("songsSection");
+      }
+      message(status, "Audio deleted.", "pending");
+    } catch (error) {
+      message(status, error.message || "Audio could not be deleted. Try again.", "error");
+    } finally {
+      pendingAudioDeletes.delete(releaseId);
+      window.MBABulkBeatUpload?.unpauseRelease?.(releaseId);
+      renderDashboardReleases();
+    }
+  });
+  return audioDeleteQueue;
+}
+
+deleteEditingSong?.addEventListener("click", () => {
+  const releaseId = releaseForm.editingId.value;
+  if (releaseId) return deleteArtistAudio(releaseId);
+  clearReleaseForm();
+  message(releaseMessage, "No saved audio is selected.", "pending");
 });
 
 async function selectFeaturedRelease(releaseId) {
@@ -2760,7 +2800,7 @@ async function initDashboard() {
   }
   setupUploadWizard();
   populateCountrySelect();
-  window.MBABulkBeatUpload.init({
+  const restoreBulkBatch = window.MBABulkBeatUpload.init({
     panel: songEditorSection,
     releaseForm,
     artist: primaryArtist(),
@@ -2792,19 +2832,20 @@ async function initDashboard() {
   updateHomePreview();
   renderDashboardReleases();
   const params = new URLSearchParams(window.location.search);
-  const editId = params.get("edit");
-  const requestedSection = params.get("section");
+  const savedView = history.state?.mbaDashboard;
+  const view = savedView?.artist === activeArtistId ? savedView : null;
+  const editId = view ? view.edit : params.get("edit");
   const editRelease = currentStore.releases.find((release) => release.id === editId);
-  if (editRelease) {
-    fillReleaseForm(editRelease);
-    showDashboardSection("songEditorSection");
-  } else if (applyRequestedUploadType()) {
-    showDashboardSection("songEditorSection");
-  } else if (requestedSection === "earnings") {
-    showDashboardSection("earningsSection");
-  } else {
-    showDashboardSection("songEditorSection");
-  }
+  if (editRelease) fillReleaseForm(editRelease);
+  else if (view?.type) showReleaseForm(view.type);
+  else if (!view) applyRequestedUploadType();
+  if (view?.mode === "choose" || view?.mode === "bulk") setBeatUploadMode(view.mode);
+  if (view?.mode !== "bulk" && view?.step) setUploadWizardStep(view.step);
+  const requestedSection = params.get("section") === "earnings" ? "earningsSection" : "songEditorSection";
+  showDashboardSection(dashboardSections.some((section) => section.id === view?.section) ? view.section : requestedSection);
+  dashboardRestoring = false;
+  rememberDashboardView();
+  await restoreBulkBatch;
 }
 
 initDashboard();

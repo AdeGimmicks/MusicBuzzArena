@@ -181,6 +181,7 @@
                 </select>
               </label>
             </div>
+            <p id="artistAudioMessage" class="form-message" role="status"></p>
             <div class="artist-song-table" id="artistSongTable"></div>
           </section>
 
@@ -301,6 +302,7 @@
           </section>
 
           <div id="bulkBeatFeedback" hidden>
+            <p data-bulk-resume-status role="status"></p>
             <p class="form-message" data-bulk-status role="status"></p>
             <progress data-bulk-progress aria-label="Batch upload progress" hidden></progress>
           </div>
@@ -1032,11 +1034,11 @@
       </div>
     </footer>
 
-    <script src="mba-storage.js?v=20261107-upload-fix"></script>
+    <script src="mba-storage.js?v=resume-upload"></script>
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
-    <script src="/bulk-beat-upload.js?v=6"></script>
-    <script src="artist-dashboard.js?v=free-wizard-navigation-2"></script>
+    <script src="/bulk-beat-upload.js?v=7"></script>
+    <script src="artist-dashboard.js?v=resume-upload"></script>
   </body>
 </html>

@@ -211,6 +211,15 @@
     return row;
   }
 
+  function openBatchStorage() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("mba-bulk-upload", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("batches");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
   function init({ panel, releaseForm, artist, getReleases, refreshReleases, saveRelease, uploadArtwork, beatFiles, streamingLinks, renderLinkInputs, formLinks }) {
     const form = panel.querySelector("[data-bulk-review]");
     const filesPanel = panel.querySelector("#bulkBeatUpload");
@@ -237,6 +246,95 @@
     let review = false;
     let retryAction = "";
     const objectUrls = new Set();
+
+    const batchKey = history.state?.mbaBatch?.artist === artist.id
+      ? history.state.mbaBatch.key : crypto.randomUUID();
+    history.replaceState({ ...history.state, mbaBatch: { artist: artist.id, key: batchKey } }, "");
+    const resumeStatus = panel.querySelector("[data-bulk-resume-status]");
+    const storage = openBatchStorage().catch(() => null);
+    let restoring = true;
+    let persistTimer;
+    let restoreFailed = false;
+    let hasBatchSnapshot = false;
+    let savingBeatId = "";
+    const pendingDeletes = new Set();
+    window.MBABulkBeatUpload.pauseRelease = (id) => pendingDeletes.add(id);
+    window.MBABulkBeatUpload.unpauseRelease = (id) => pendingDeletes.delete(id);
+
+    async function persistBatch() {
+      if (restoring || restoreFailed) return;
+      if (!hasBatchSnapshot && !rows.length && !unmatched.length && showFiles) return;
+      const db = await storage;
+      if (!db) {
+        resumeStatus.textContent = "Browser storage is unavailable. Save drafts before refreshing.";
+        return;
+      }
+      hasBatchSnapshot = true;
+      const snapshot = rows.map(({ id, createdAt, values, sourceTitle, files, uploaded, licensing,
+        selected, state, note, fullListen, convert, streaming, streamingEmbeds, coverUrl,
+        generatedMp3, savedToCatalog }) => ({ id, createdAt, values, sourceTitle, files, uploaded,
+        licensing, selected, state, note, fullListen, convert, streaming, streamingEmbeds, coverUrl,
+        generatedMp3, savedToCatalog }));
+      const transaction = db.transaction("batches", "readwrite", { durability: "strict" });
+      transaction.objectStore("batches").put({ rows: snapshot, unmatched, showFiles, review, retryAction }, batchKey);
+      transaction.onabort = () => {
+        resumeStatus.textContent = "This batch could not be stored in your browser. Save drafts before refreshing.";
+      };
+    }
+
+    function queueBatchSave() {
+      clearTimeout(persistTimer);
+      persistTimer = setTimeout(() => {
+        if (!busy) capture();
+        void persistBatch();
+      }, 200);
+    }
+
+    async function restoreBatch() {
+      try {
+        const db = await storage;
+        if (!db) return;
+        const saved = await new Promise((resolve, reject) => {
+          const request = db.transaction("batches").objectStore("batches").get(batchKey);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        if (!saved) return;
+        hasBatchSnapshot = true;
+        if (saved.rows.length || saved.unmatched.length) {
+          catalog = await beatFiles.loadBulkSettings();
+          buildDefaults();
+        }
+        const releases = new Map(getReleases().map((release) => [release.id, release]));
+        rows = saved.rows.filter((row) => !row.savedToCatalog || releases.has(row.id));
+        for (const row of rows) {
+          if (releases.get(row.id)?.status === "approved") {
+            row.state = "published";
+            row.note = "Published";
+          }
+        }
+        unmatched = saved.unmatched;
+        ({ showFiles, review, retryAction } = saved);
+        if (rows.length || unmatched.length) {
+          resumeStatus.textContent = "Batch restored from this browser. Use Save Drafts to continue any unfinished uploads.";
+        }
+      } catch {
+        restoreFailed = true;
+        resumeStatus.textContent = "The saved batch could not be reopened. Refresh to try again.";
+      } finally {
+        restoring = false;
+        render();
+      }
+    }
+
+    window.MBABulkBeatUpload.isSavingRelease = (id) => savingBeatId === id;
+    window.MBABulkBeatUpload.forgetRelease = (id) => {
+      if (!rows.some((row) => row.id === id)) return;
+      if (!busy) capture();
+      rows = rows.filter((row) => row.id !== id);
+      if (!busy) render();
+      else void persistBatch();
+    };
 
     function releaseFields(parent, values) {
       const fields = {};
@@ -566,7 +664,9 @@
       buttons.retry.hidden = !rows.some((row) => row.state === "failed") || !retryAction;
       for (const button of Object.values(buttons)) button.disabled = busy;
       updateSaveActions();
-      for (const picker of pickers) picker.disabled = busy || review;
+      for (const picker of pickers) picker.disabled = restoring || restoreFailed || busy || review;
+      buttons.continue.disabled = restoring || busy;
+      void persistBatch();
       for (const count of selectionCounts) {
         const kind = count.dataset.bulkCount;
         const matched = rows.filter((row) => row.files[kind]).length;
@@ -579,10 +679,10 @@
     }
 
     async function addSelection(files, expected) {
-      if (busy || review || !files.length) return;
+      if (restoring || restoreFailed || busy || review || !files.length) return;
       capture();
       busy = true;
-      status.textContent = "Matching files…";
+      status.textContent = `Matching ${files.length} ${files.length === 1 ? "file" : "files"}…`;
       render();
       try {
         if (!catalog) {
@@ -611,6 +711,7 @@
         });
         const notice = matched.ignored ? ` Skipped ${matched.ignored} files that don't match this picker.` : "";
         status.textContent = `${rows.length} beats detected. ${unmatched.length} files need review.${notice}`;
+        resumeStatus.textContent = "";
       } catch (error) {
         status.textContent = error.message;
       } finally {
@@ -740,6 +841,8 @@
       if (row.coverUrl && row.uploaded.cover === row.files.cover) release.cover = row.coverUrl;
       if (getReleases().some((item) => item.id === row.id && item.status === "approved")) return "published";
       await saveRelease(release);
+      row.savedToCatalog = true;
+      void persistBatch();
       const entries = Object.entries(row.files).filter(([kind, file]) => row.uploaded[kind] !== file);
       for (const [index, [kind, selected]] of entries.entries()) {
         const update = (ratio) => report((index + ratio) / (entries.length + 1), `Uploading ${formats[kind]}…`);
@@ -753,6 +856,7 @@
         }
         row.uploaded[kind] = selected;
         if (kind === "cover") await saveRelease(release);
+        void persistBatch();
       }
       if (row.convert && !row.files.mp3 && row.files.wav && !row.generatedMp3) {
         report(0.95, "Generating MP3 from WAV…");
@@ -792,9 +896,15 @@
           if (row.state === "duplicate" || row.state === "failed") {
             row.status.textContent = row.note;
             progress.value = index + 1;
+            void persistBatch();
+            continue;
+          }
+          if (!rows.includes(row) || pendingDeletes.has(row.id)) {
+            progress.value = index + 1;
             continue;
           }
           try {
+            savingBeatId = row.id;
             status.textContent = `${index + 1} of ${selected.length} · ${row.values.title}`;
             row.state = await saveBeat(row, publish, (ratio, detail) => {
               progress.value = index + ratio;
@@ -804,9 +914,12 @@
           } catch (error) {
             row.state = "failed";
             row.note = error.message;
+          } finally {
+            savingBeatId = "";
           }
           row.status.textContent = row.note;
           progress.value = index + 1;
+          void persistBatch();
         }
         const count = (state) => selected.filter((row) => row.state === state).length;
         const saved = count(publish ? "published" : "draft");
@@ -853,6 +966,12 @@
       updateSaveActions();
     }
 
+    form.addEventListener("input", queueBatchSave);
+    form.addEventListener("change", queueBatchSave);
+    window.addEventListener("pagehide", () => {
+      if (!busy && !restoring) capture();
+      void persistBatch();
+    });
     form.addEventListener("submit", (event) => event.preventDefault());
     for (const [action, button] of Object.entries(buttons)) button.onclick = () => {
       if (action === "files") showStage("files");
@@ -862,6 +981,7 @@
       else void perform(action);
     };
     render();
+    return restoreBatch();
   }
 
   const api = { init, matchFiles, inferGenre, makeStemZip, audioDigests, suggestedDescription };
