@@ -441,14 +441,7 @@ function trackRow(release, artist, artistReleases = []) {
   return row;
 }
 
-function showReleasePrices(container, releases, refresh = false) {
-  const store = window.MBABeatStore;
-  if (!container || !store) return;
-  const hasBeats = releases.some((release) => release.releaseType === "Beat / Instrumental");
-  void store.fillCatalogPrices(container, releases, hasBeats ? store.load({ refresh }) : null);
-}
-
-function renderTopTracks(releases, artist, refreshPrices = false) {
+function renderTopTracks(releases, artist) {
   if (!artistTrackList) return;
   renderedMusicReleases = releases;
   renderedMusicArtist = artist;
@@ -478,7 +471,7 @@ function renderTopTracks(releases, artist, refreshPrices = false) {
   }
   document.title = `${selectedRelease.title || "Music"} | MusicBusiness Arena`;
   artistTrackList.append(trackRow(selectedRelease, artist, releases));
-  showReleasePrices(artistTrackList, releases, refreshPrices);
+  window.MBABeatStore?.fillCatalogPrices(artistTrackList, releases);
   artistTrackList.querySelectorAll(".music-more-card").forEach((card) => {
     card.addEventListener("click", (event) => {
       if (event.target.closest("[data-related-listen]")) return;
@@ -1396,7 +1389,7 @@ async function renderArtistPage(force = false, initial = false) {
       releaseTitle: viewedRelease.title,
     });
   }
-  renderTopTracks(releases, artist, force && !initial);
+  renderTopTracks(releases, artist);
   recordArtistPageAnalytics(artist);
   if (!artistReleaseList) return;
 
@@ -1413,12 +1406,12 @@ async function renderArtistPage(force = false, initial = false) {
 if (document.querySelector(".artist-catalog-page")) {
   const currentRelease = selectedRelease(releases);
   artistReleaseList.append(linkHubPage(currentRelease, artist));
-  showReleasePrices(artistReleaseList, releases, !artistTrackList && force && !initial);
+  window.MBABeatStore?.fillCatalogPrices(artistReleaseList, releases);
   return;
 }
 
   releases.forEach((release) => artistReleaseList.append(releasePanel(release, artist)));
-  showReleasePrices(artistReleaseList, releases, !artistTrackList && force && !initial);
+  window.MBABeatStore?.fillCatalogPrices(artistReleaseList, releases);
 }
 
 renderArtistPage(true, true);

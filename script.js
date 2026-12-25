@@ -275,14 +275,7 @@ function renderHomeCatalog() {
   const grid = document.querySelector("#latestSongsGrid");
   renderShelf(grid, page, artistById,
     query ? "No releases matched your search." : "No releases yet.");
-  updateHomePrices(grid, page);
-}
-
-function updateHomePrices(grid, releases, refresh = false) {
-  const store = window.MBABeatStore;
-  if (!grid || !store) return;
-  const hasBeats = releases.some((release) => release.releaseType === "Beat / Instrumental");
-  void store.fillCatalogPrices(grid, releases, hasBeats ? store.load({ refresh }) : null);
+  window.MBABeatStore?.fillCatalogPrices(grid, page);
 }
 
 function changeHomePage(offset) {
@@ -346,13 +339,7 @@ let lastHomeSnapshot = "";
 async function renderHome(force = false, initial = false) {
   const store = (initial && window.MBA.readInitialCatalog()) || await window.MBA.loadStore({ force });
   const snapshot = renderedSnapshot(store);
-  if (snapshot === lastHomeSnapshot) {
-    if (force) {
-      const grid = document.querySelector("#latestSongsGrid");
-      updateHomePrices(grid, homeReleases, true);
-    }
-    return;
-  }
+  if (snapshot === lastHomeSnapshot) return;
   lastHomeSnapshot = snapshot;
 
   applySiteContent(store);

@@ -26,13 +26,6 @@
   font-weight: 700;
 }
 
-.download-price.download-beat-price {
-  flex: 0 1 16rem;
-  max-width: 100%;
-  font-size: 1rem;
-  line-height: 1.4;
-}
-
 .beat-license-option .beat-license-price-labels {
   min-width: 0;
   max-width: 10rem;

@@ -126,14 +126,6 @@
     let picker;
     if (config?.sold) actions.append(element("span", "Exclusive sold"));
     else if (hasPicker) {
-      const price = element("p", "", "beat-price");
-      const updatePrice = () => {
-        const label = window.MBABeatStore.catalogPrice(release, config);
-        price.textContent = label;
-        price.hidden = !label;
-      };
-      updatePrice();
-      details.append(price);
       const buy = element("button", "Buy Beat", "market-button primary");
       buy.type = "button";
       picker = element("section", "", "market-license-panel");
@@ -161,7 +153,6 @@
           config = latest;
           if (latest) beatCatalog?.set(release.id, latest);
           else beatCatalog?.delete(release.id);
-          updatePrice();
           if (!(config?.licenseOptions || config?.offers)?.length) {
             loading.textContent = config?.sold ? "The exclusive license has been sold." : "No licenses are currently available.";
             return;
@@ -190,11 +181,7 @@
         buy.click();
       });
     } else if (config) actions.append(element("span", "No licenses available"));
-    else {
-      const price = window.MBABeatStore.catalogPrice(release);
-      if (price) details.append(element("p", price, "beat-price"));
-      actions.append(link("View Beat", target, "market-button outline"));
-    }
+    else actions.append(link("View Beat", target, "market-button outline"));
     const producerHome = link("Visit Producer Homepage", profileUrl(artist), "market-producer-home");
     if (artist.name) producerHome.setAttribute("aria-label", `Visit Producer Homepage for ${artist.name}`);
     details.append(producerHome);

@@ -241,7 +241,7 @@
     const pricing = isSuccess ? downloadState?.pricing : release.purchasePricing;
     const price = pricing ? window.MBABeatStore.priceLabel(pricing, pricing.totalAmountDue ?? pricing.advertisedTotal) : "";
     const isBeat = release.releaseType === "Beat / Instrumental";
-    const headlinePrice = !isSuccess && isBeat ? window.MBABeatStore.catalogPrice(release) : price;
+    const headlinePrice = isBeat && !isSuccess ? "" : price;
     const supportMessage = supportState === "cancelled"
       ? "Support payment was cancelled. You can choose another amount whenever you are ready."
       : supportState === "success" && supportSessionId
@@ -261,7 +261,7 @@
                 <h1>${escapeHtml(release.title || "Untitled Song")}</h1>
                 <p class="download-subtitle">${escapeHtml(artistName)} · ${escapeHtml(releaseDateLabel(release))}</p>
               </div>
-              <p class="download-price${isBeat ? " download-beat-price" : ""}" id="downloadPrice">${release.licensedBeat && !isSuccess ? "" : escapeHtml(headlinePrice)}</p>
+              ${headlinePrice ? `<p class="download-price">${escapeHtml(headlinePrice)}</p>` : ""}
             </div>
             ${renderPreview(release)}
             <div class="download-notice">
@@ -332,16 +332,8 @@
     const button = page.querySelector("#chooseBeatLicense");
     if (!button) return;
     const panel = page.querySelector("#beatLicensePanel");
-    const price = page.querySelector("#downloadPrice");
     const store = window.MBABeatStore;
     const loadOptions = () => store.loadRelease(release.id);
-    const updatePrice = (config) => {
-      price.textContent = config ? store.catalogPrice(release, config) : "";
-    };
-    const refreshPrice = () => { void loadOptions().then(updatePrice).catch(() => {}); };
-    refreshPrice();
-    window.addEventListener("pageshow", (event) => { if (event.persisted) refreshPrice(); });
-
     function setExpanded(expanded) {
       panel.hidden = !expanded;
       button.setAttribute("aria-expanded", String(expanded));
@@ -360,7 +352,6 @@
       try {
         const config = await loadOptions();
         if (panel.hidden || panel.firstChild !== status) return;
-        updatePrice(config);
         if (!(config?.licenseOptions || config?.offers)?.length) {
           status.textContent = config?.sold ? "The exclusive license has been sold." : "No licenses are currently available.";
           return;

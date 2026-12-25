@@ -13,42 +13,19 @@
       .format(minor / (zeroDecimal.has(currency) ? 1 : 100));
   }
 
-  function beatPriceLabel(pricing, from = false) {
-    const base = priceLabel(pricing, pricing.productSubtotal, "symbol");
-    const total = priceLabel(pricing, pricing.advertisedTotal, "symbol");
-    return `${from ? "Beat price from" : "Beat price"} ${base} · ${total} total before tax`;
+  function catalogPrice(release) {
+    if (release.releaseType === "Beat / Instrumental" || !release.purchasePricing) return "";
+    return priceLabel(release.purchasePricing);
   }
 
-  function catalogPrice(release, config) {
-    if (config) {
-      if (config.sold) return "Exclusive sold";
-      const offer = config.offers.filter((item) => !item.waiting)
-        .sort((a, b) => a.pricing.advertisedTotal - b.pricing.advertisedTotal)[0];
-      return offer ? beatPriceLabel(offer.pricing, true) : "";
-    }
-    const pricing = release.purchasePricing;
-    if (!pricing) return "";
-    return release.releaseType === "Beat / Instrumental" ? beatPriceLabel(pricing) : priceLabel(pricing);
-  }
-
-  function setCatalogPrice(element, label) {
-    if (!element) return;
-    element.hidden = !label;
-    element.textContent = label;
-  }
-
-  async function fillCatalogPrices(container, releases, catalogRequest) {
+  function fillCatalogPrices(container, releases) {
     const byId = new Map(releases.map((release) => [release.id, release]));
-    const apply = (catalog) => {
-      for (const element of container.querySelectorAll("[data-catalog-price]")) {
-        const release = byId.get(element.dataset.catalogPrice);
-        if (!release) continue;
-        if (release.releaseType === "Beat / Instrumental" && !catalog) continue;
-        setCatalogPrice(element, catalogPrice(release, catalog?.get(release.id)));
-      }
-    };
-    apply(null);
-    if (catalogRequest) await catalogRequest.then(apply).catch(() => {});
+    for (const element of container.querySelectorAll("[data-catalog-price]")) {
+      const release = byId.get(element.dataset.catalogPrice);
+      const label = release ? catalogPrice(release) : "";
+      element.hidden = !label;
+      element.textContent = label;
+    }
   }
 
   function renderPriceBreakdown(container, pricing, subtotalLabel = "Product subtotal") {
@@ -106,7 +83,7 @@
     hide.onclick = collapse;
     const form = node("form", "", container);
     const list = node("fieldset", "", form);
-    node("legend", "Select your license", list);
+    node("legend", "Choose a beat license", list);
     const options = node("div", "", list);
     options.className = "beat-license-options";
     const checkout = node("div", "", form);
