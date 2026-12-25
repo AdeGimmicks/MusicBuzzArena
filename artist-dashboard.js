@@ -901,10 +901,10 @@ async function goToUploadWizardStep(targetStep) {
   try {
     // Keep incomplete files and track details editable when jumping between steps.
     // Save once the current step is valid, or when leaving the optional Video step.
-    const hasDraftContent = releaseForm.editingId.value || releaseForm.title.value.trim() ||
-      releaseForm.cover.files.length || releaseForm.audio.files.length || uploadTracks.length;
+    const hasDraftMedia = releaseForm.editingId.value || releaseForm.cover.files.length ||
+      releaseForm.audio.files.length || uploadTracks.length;
     const hasReleaseType = [...releaseTypeOptions].some((option) => option.classList.contains("is-selected"));
-    if (currentStep === 5 || (hasReleaseType && hasDraftContent && currentStep >= 2 && currentStep <= 4 &&
+    if (currentStep === 5 || (hasReleaseType && hasDraftMedia && currentStep >= 2 && currentStep <= 4 &&
         (currentStep !== 2 || !isMultiTrackRelease(type) || uploadTracks.length >= trackLimits(type).min) &&
         visibleStepFields(currentStep).every((field) => field.disabled || field.validity.valid))) {
       await autoSaveCurrentWizardStep();
