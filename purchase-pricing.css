@@ -25,3 +25,26 @@
   padding-top: .55rem;
   font-weight: 700;
 }
+
+.download-price.download-beat-price {
+  flex: 0 1 16rem;
+  max-width: 100%;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.beat-license-option .beat-license-price-labels {
+  min-width: 0;
+  max-width: 10rem;
+  text-align: right;
+  font-size: .85rem;
+  line-height: 1.35;
+}
+
+.beat-license-price-labels strong {
+  display: block;
+}
+
+.beat-license-price-labels span {
+  font-weight: 600;
+}

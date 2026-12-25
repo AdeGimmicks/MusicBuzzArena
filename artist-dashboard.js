@@ -235,7 +235,7 @@ window.addEventListener("mba:beat-prices-loaded", ({ detail }) => {
 function beatPriceLabel(id) {
   const record = dashboardBeatPrices.get(id);
   if (record?.sold) return "Exclusive sold";
-  return record?.startingPrice != null ? `From ${money(record.startingPrice / 100)}` : "See licenses";
+  return record?.startingPrice != null ? `Buyer total from ${money(record.startingPrice / 100)}` : "See licenses";
 }
 
 function showDashboardSection(sectionId) {

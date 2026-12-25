@@ -240,6 +240,8 @@
     const isCancelled = checkoutState === "cancelled";
     const pricing = isSuccess ? downloadState?.pricing : release.purchasePricing;
     const price = pricing ? window.MBABeatStore.priceLabel(pricing, pricing.totalAmountDue ?? pricing.advertisedTotal) : "";
+    const isBeat = release.releaseType === "Beat / Instrumental";
+    const headlinePrice = !isSuccess && isBeat ? window.MBABeatStore.catalogPrice(release) : price;
     const supportMessage = supportState === "cancelled"
       ? "Support payment was cancelled. You can choose another amount whenever you are ready."
       : supportState === "success" && supportSessionId
@@ -259,7 +261,7 @@
                 <h1>${escapeHtml(release.title || "Untitled Song")}</h1>
                 <p class="download-subtitle">${escapeHtml(artistName)} · ${escapeHtml(releaseDateLabel(release))}</p>
               </div>
-              <p class="download-price" id="downloadPrice">${release.licensedBeat ? "" : price}</p>
+              <p class="download-price${isBeat ? " download-beat-price" : ""}" id="downloadPrice">${release.licensedBeat && !isSuccess ? "" : escapeHtml(headlinePrice)}</p>
             </div>
             ${renderPreview(release)}
             <div class="download-notice">
@@ -314,7 +316,8 @@
     `;
 
     if (pricing && (!release.licensedBeat || isSuccess)) {
-      window.MBABeatStore.renderPriceBreakdown(page.querySelector("#downloadPriceBreakdown"), pricing);
+      window.MBABeatStore.renderPriceBreakdown(page.querySelector("#downloadPriceBreakdown"), pricing,
+        isBeat ? "Beat price" : "Product subtotal");
     }
     setupPreview(release);
     setupBeatLicenses(release);

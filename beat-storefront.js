@@ -7,19 +7,28 @@
 
   const zeroDecimal = new Set("bif clp djf gnf jpy kmf krw mga pyg rwf ugx vnd vuv xaf xof xpf".split(" "));
 
-  function priceLabel(pricing, minor = pricing.advertisedTotal) {
+  function priceLabel(pricing, minor = pricing.advertisedTotal, currencyDisplay = "code") {
     const { currency } = pricing;
-    return new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code" })
+    return new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay })
       .format(minor / (zeroDecimal.has(currency) ? 1 : 100));
+  }
+
+  function beatPriceLabel(pricing, from = false) {
+    const base = priceLabel(pricing, pricing.productSubtotal, "symbol");
+    const total = priceLabel(pricing, pricing.advertisedTotal, "symbol");
+    return `${from ? "Beat price from" : "Beat price"} ${base} · ${total} total before tax`;
   }
 
   function catalogPrice(release, config) {
     if (config) {
       if (config.sold) return "Exclusive sold";
-      const prices = config.offers.filter((offer) => !offer.waiting).map((offer) => offer.pricing.advertisedTotal);
-      return prices.length ? "From " + currency(Math.min(...prices)) : "";
+      const offer = config.offers.filter((item) => !item.waiting)
+        .sort((a, b) => a.pricing.advertisedTotal - b.pricing.advertisedTotal)[0];
+      return offer ? beatPriceLabel(offer.pricing, true) : "";
     }
-    return release.purchasePricing ? priceLabel(release.purchasePricing) : "";
+    const pricing = release.purchasePricing;
+    if (!pricing) return "";
+    return release.releaseType === "Beat / Instrumental" ? beatPriceLabel(pricing) : priceLabel(pricing);
   }
 
   function setCatalogPrice(element, label) {
@@ -42,7 +51,7 @@
     if (catalogRequest) await catalogRequest.then(apply).catch(() => {});
   }
 
-  function renderPriceBreakdown(container, pricing) {
+  function renderPriceBreakdown(container, pricing, subtotalLabel = "Product subtotal") {
     container.replaceChildren();
     if (!pricing) return;
     const list = node("dl", "", container);
@@ -53,7 +62,7 @@
       node("dd", typeof value === "number" ? priceLabel(pricing, value) : value, line);
     };
     if (pricing.productSubtotal != null) {
-      row("Product subtotal", pricing.productSubtotal);
+      row(subtotalLabel, pricing.productSubtotal);
       row("Payment Processing Fee (included in advertised price)", pricing.paymentProcessingFee);
       row("Applicable taxes", pricing.taxAmount ?? "Calculated at checkout");
     }
@@ -120,10 +129,13 @@
       node("span", included, details);
       if (offer.waiting) node("small", "Available after earlier checkout links expire.", details);
       if (offer.unavailable) node("small", offer.unavailable, details);
-      node("strong", priceLabel(offer.pricing), card);
+      const prices = node("span", "", card);
+      prices.className = "beat-license-price-labels";
+      node("strong", priceLabel(offer.pricing, offer.pricing.productSubtotal, "symbol") + " beat price", prices);
+      if (selectable) node("span", priceLabel(offer.pricing, offer.pricing.advertisedTotal, "symbol") + " total before tax", prices);
       input.onchange = () => {
         current = offer;
-        renderPriceBreakdown(price, offer.pricing);
+        renderPriceBreakdown(price, offer.pricing, "Beat license price");
         accepted.checked = false;
         terms.open = true;
         fullTerms.textContent = offer.terms;
@@ -181,7 +193,7 @@
     try {
       const result = await request("receipt", params);
       status.textContent = result.title + " · " + result.license;
-      renderPriceBreakdown(node("div", "", dialog), result.pricing);
+      renderPriceBreakdown(node("div", "", dialog), result.pricing, "Beat license price");
       for (const kind of ["pdf", ...result.kinds]) {
         const link = node("a", "Download " + formats[kind], dialog);
         link.className = "market-button outline";
