@@ -388,7 +388,7 @@
         const saved = values.licenses?.[key];
         licenses[key] = {
           enabled: field(group, "Enable license", "checkbox", { checked: saved?.enabled ?? true }),
-          price: field(group, "Price (USD)", "number", { min: ".50", max: "99999.99", step: ".01", required: true, value: ((saved?.cents ?? tier.cents) / 100).toFixed(2) }),
+          price: field(group, "Base price (USD)", "number", { min: ".50", max: "99999.99", step: ".01", required: true, value: ((saved?.cents ?? tier.cents) / 100).toFixed(2) }),
           terms: field(group, "License terms", "textarea", { maxLength: 2400, required: true, rows: 2, value: saved?.terms || tier.terms }),
         };
         grid.append(group);

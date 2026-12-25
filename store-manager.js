@@ -477,7 +477,7 @@ function payoutCsvRows(artists) {
 }
 
 function exportPayoutCsv(artists, filename = "musicbusinessarena-payouts.csv") {
-  const header = ["Artist", "Stripe", "Downloads", "Gross Sales", "Processing 5%", "Service 10%", "Operations 5%", "Net 80%", "Available", "Payout Status"];
+  const header = ["Artist", "Stripe", "Downloads", "Gross Sales", "Processing Fee", "MBA Commission", "Operations Fee", "Artist Net", "Available", "Payout Status"];
   downloadCsv(filename, header, payoutCsvRows(artists));
 }
 
@@ -1010,7 +1010,7 @@ function renderPayouts() {
 
   managerPayoutTable.innerHTML = artists.length
     ? `
-      <div class="manager-table-header payout-columns"><span>Artist</span><span>Stripe</span><span>Downloads</span><span>Gross Sales</span><span>Processing 5%</span><span>Service 10%</span><span>Operations 5%</span><span>Net 80%</span><span>Available</span><span>Payout Status</span><span>Actions</span></div>
+      <div class="manager-table-header payout-columns"><span>Artist</span><span>Stripe</span><span>Downloads</span><span>Gross Sales</span><span>Processing Fee</span><span>MBA Commission</span><span>Operations Fee</span><span>Artist Net</span><span>Available</span><span>Payout Status</span><span>Actions</span></div>
       ${artists.map((artist) => {
         const summary = payoutSummaryForArtist(artist);
         return `
@@ -2560,7 +2560,7 @@ managerNavLinks.forEach((link) => {
 
 document.querySelector("#exportDownloadsCsv")?.addEventListener("click", () => {
   const rows = filteredDownloads();
-  const header = ["Release", "Artist", "Country", "Gross Sales", "Processing Fee 5%", "Service Fee 10%", "Operations Fee 5%", "Artist Net 80%", "Downloads", "Status"];
+  const header = ["Release", "Artist", "Country", "Gross Sales", "Payment Processing Fee", "MBA Commission", "Operations Fee", "Artist Net", "Downloads", "Status"];
   const lines = rows.map((release) => {
     const txns = (currentStore.transactions || []).filter((transaction) => String(transaction.releaseId) === String(release.id));
     const grossSales = txns.length ? txns.reduce((sum, transaction) => sum + transactionGross(transaction), 0) : releaseRevenue(release);

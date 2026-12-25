@@ -96,7 +96,11 @@ PUBLIC_SITE_URL=https://musicbusinessarena.com
 STRIPE_DEFAULT_CURRENCY=usd
 ```
 
-Stripe can show cards, Apple Pay, Google Pay, and supported international payment methods depending on your Stripe account settings, domain verification, visitor device, and country. Paid downloads use Stripe Connect destination charges when an artist has connected Stripe: MusicBusiness Arena keeps 20% total deductions and transfers 80% to the artist's connected Stripe Express account.
+Stripe can show cards, Apple Pay, Google Pay, and supported international payment methods depending on your Stripe account settings, domain verification, visitor device, and country. Paid downloads use Stripe Connect destination charges when an artist has connected Stripe: the platform transfers 80% of the product subtotal to the artist’s connected Stripe Express account and records its existing 10% commission on that subtotal.
+
+New purchases include one processing-cost component in the advertised price for every payment method. The default USD estimate is 290 basis points plus 30 cents. Override it or configure another currency with `STRIPE_PROCESSING_RATES`, for example `{"usd":{"basisPoints":290,"fixedMinor":30}}`. Unconfigured currencies have no processing cost recovery. Stripe’s actual fees can vary by payment and settlement currency.
+
+Set `STRIPE_AUTOMATIC_TAX=true` after setting up the applicable registrations and digital-product tax codes in Stripe Tax. Checkout then calculates applicable taxes from the buyer’s billing address and records them separately. The platform absorbs any difference between the configured estimate and the actual processor fee, including processing costs attributable to tax.
 
 ## Custom Domain
 

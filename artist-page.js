@@ -109,10 +109,6 @@ function applySite(store) {
   });
 }
 
-function money(value) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value || 0));
-}
-
 function escapeAttribute(value) {
   return String(value || "")
     .replace(/&/g, "&amp;")
@@ -511,7 +507,7 @@ function renderTopTracks(releases, artist) {
    release metadata, buttons, streaming platforms, and track
    list.
 =================================================== */
-function releasePanel(release) {
+function releasePanel(release, artist) {
   const article = document.createElement("article");
   article.className = "artist-release";
   article.innerHTML = `
@@ -530,40 +526,11 @@ function releasePanel(release) {
           : `<p class="empty-state">No audio file has been uploaded yet.</p>`
       }
       <div class="download-row">
-        <button class="primary-button unlock-button" type="button">Pay ${new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: "USD",
-        }).format(release.price || 0)} to Unlock</button>
-        <a class="secondary-button download-link disabled" href="${release.audioUrl || "#"}" download>Download</a>
+        <a class="secondary-button" href="${escapeAttribute(releasePublicUrl("download", release, artist))}">Download</a>
       </div>
     </div>
   `;
   article.append(streamingLinks(release));
-
-  const unlock = article.querySelector(".unlock-button");
-  const download = article.querySelector(".download-link");
-  unlock.addEventListener("click", async () => {
-    const store = await window.MBA.loadStore({ force: true });
-    const saved = store.releases.find((item) => item.id === release.id);
-    const commissionRate = Number(store.site?.commissionRate || 10);
-    const price = Number(release.price || 0);
-    if (saved) {
-      saved.downloads = Number(saved.downloads || 0) + 1;
-      saved.earnings = Number(saved.earnings || 0) + price * (1 - commissionRate / 100);
-      store.transactions.push({
-        id: window.MBA.uid("txn"),
-        releaseId: release.id,
-        type: "download",
-        amount: price,
-        platformFee: price * (commissionRate / 100),
-        artistPayout: price * (1 - commissionRate / 100),
-        createdAt: new Date().toISOString(),
-      });
-      await window.MBA.saveStore(store);
-    }
-    download.classList.remove("disabled");
-    download.textContent = "Download Now";
-  });
 
   return article;
 }
@@ -822,7 +789,7 @@ function linkHubPage(release, artist) {
   const artistHandle = artist?.handle || `@${artistLabel.replace(/\s+/g, "").toLowerCase()}`;
   const releaseCoverSrc = release.cover || "Mba Logos/MusicBusiness Logo.png";
   const artistPhotoSrc = releaseCoverSrc;
-  const downloadAmount = money(release.price || 0);
+
   const shareUrl = `${window.location.origin}${releasePublicUrl("listen", release, artist)}`;
   const encodedShareUrl = encodeURIComponent(shareUrl);
   const encodedShareText = encodeURIComponent(`Listen to ${release.title || "this song"} by ${artistLabel}`);
@@ -909,12 +876,10 @@ function linkHubPage(release, artist) {
         <section class="payment-panel" id="download" aria-label="Download ${release.title || "song"}">
           <p class="eyebrow">Download</p>
           <h2>Download ${release.title || "this song"}</h2>
-          <p>Pay ${downloadAmount} to unlock the full audio download set by ${artistLabel}.</p>
-          <div class="payment-price">${downloadAmount}</div>
+
           <div class="payment-actions">
-            <button type="button" data-checkout-type="download" data-payment-label="Pay Now">Pay Now</button>
+            <a class="secondary-button" href="${escapeAttribute(releasePublicUrl("download", release, artist))}">View Download Options</a>
           </div>
-          <small>After payment is connected, this section will unlock the song file automatically.</small>
         </section>
       `
       : "";
@@ -1124,33 +1089,7 @@ function linkHubPage(release, artist) {
     });
   }
 
-  wrap.querySelectorAll("[data-checkout-type]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const label = button.dataset.paymentLabel || button.textContent;
-      button.disabled = true;
-      button.textContent = "Opening Stripe...";
 
-      try {
-        const response = await fetch("/api/create-checkout-session", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            releaseId: release.id,
-            type: "download",
-          }),
-        });
-        const payload = await response.json();
-        if (!response.ok || !payload.url) throw new Error(payload.error || "Stripe checkout could not be started.");
-        window.location.href = payload.url;
-      } catch (error) {
-        button.textContent = error.message || "Payment setup issue";
-        window.setTimeout(() => {
-          button.disabled = false;
-          button.textContent = label;
-        }, 2400);
-      }
-    });
-  });
 
   const closeModals = () => {
     wrap.querySelectorAll(".link-modal").forEach((modal) => modal.setAttribute("aria-hidden", "true"));
@@ -1465,7 +1404,7 @@ if (document.querySelector(".artist-catalog-page")) {
   return;
 }
 
-  releases.forEach((release) => artistReleaseList.append(releasePanel(release)));
+  releases.forEach((release) => artistReleaseList.append(releasePanel(release, artist)));
 }
 
 renderArtistPage(true, true);

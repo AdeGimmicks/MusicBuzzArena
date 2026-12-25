@@ -5,12 +5,31 @@
   const currency = (cents) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
   const formats = { mp3: "MP3", wav: "WAV", stems: "Stems (ZIP)", pdf: "License agreement (PDF)" };
 
-  const formatLabel = { unlimited: "MP3 + WAV + available stems", exclusive: "All available files" };
-  const tierDescriptions = {
-    "Non-exclusive use in one original song, up to 50,000 streams.": "Up to 50,000 streams",
-    "Non-exclusive use in one original song, up to 250,000 streams.": "Up to 250,000 streams",
-    "Non-exclusive use in one original song, with unlimited streams.": "Unlimited streams",
-  };
+  const zeroDecimal = new Set("bif clp djf gnf jpy kmf krw mga pyg rwf ugx vnd vuv xaf xof xpf".split(" "));
+
+  function priceLabel(pricing, minor = pricing.advertisedTotal) {
+    const { currency } = pricing;
+    return new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code" })
+      .format(minor / (zeroDecimal.has(currency) ? 1 : 100));
+  }
+
+  function renderPriceBreakdown(container, pricing) {
+    container.replaceChildren();
+    if (!pricing) return;
+    const list = node("dl", "", container);
+    list.className = "purchase-price-breakdown";
+    const row = (label, value) => {
+      const line = node("div", "", list);
+      node("dt", label, line);
+      node("dd", typeof value === "number" ? priceLabel(pricing, value) : value, line);
+    };
+    if (pricing.productSubtotal != null) {
+      row("Product subtotal", pricing.productSubtotal);
+      row("Payment Processing Fee (included in advertised price)", pricing.paymentProcessingFee);
+      row("Applicable taxes", pricing.taxAmount ?? "Calculated at checkout");
+    }
+    row("Total Amount Due", pricing.totalAmountDue ?? priceLabel(pricing) + " before applicable taxes");
+  }
 
   async function request(route, params, body) {
     const response = await fetch(endpoint(route, params), body === undefined ? {} : {
@@ -55,7 +74,8 @@
     const checkout = node("div", "", form);
     checkout.className = "beat-license-checkout";
     let current;
-    const price = node("strong", "", checkout);
+    const price = node("div", "", checkout);
+    price.setAttribute("aria-live", "polite");
     const terms = node("details", "", checkout);
     node("summary", "Full license terms", terms);
     const fullTerms = node("p", "", terms);
@@ -68,18 +88,18 @@
       const details = node("span", "", card);
       node("strong", offer.name, details);
       const included = offer.kinds.map((kind) => formats[kind]).join(" + ");
-      node("span", formatLabel[offer.key] || included, details);
-      node("span", Object.hasOwn(tierDescriptions, offer.terms) ? tierDescriptions[offer.terms] : offer.terms, details);
+      node("span", included, details);
       if (offer.waiting) node("small", "Available after earlier checkout links expire.", details);
       if (offer.unavailable) node("small", offer.unavailable, details);
-      node("strong", currency(offer.cents), card);
+      node("strong", priceLabel(offer.pricing), card);
       input.onchange = () => {
         current = offer;
-        price.textContent = "Total " + currency(offer.cents);
-        terms.open = false;
+        renderPriceBreakdown(price, offer.pricing);
+        accepted.checked = false;
+        terms.open = true;
         fullTerms.textContent = offer.terms;
       };
-      if (!current && selectable) { input.checked = true; input.onchange(); }
+      if (selectable && !list.querySelector("input:checked")) input.checked = true;
     }
     const name = node("label", "Name on license", checkout);
     const buyer = node("input", "", name);
@@ -89,6 +109,8 @@
     const accepted = node("input", "", consent);
     Object.assign(accepted, { type: "checkbox", required: true });
     consent.append(" I accept the selected license terms.");
+    list.querySelector("input:checked")?.onchange();
+    if (!current) terms.hidden = true;
     node("p", "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.", terms);
     const message = node("p", "", checkout);
     message.setAttribute("role", "status");
@@ -102,7 +124,7 @@
       message.textContent = "Opening secure checkout…";
       try {
         const result = await request("checkout", null, { releaseId: release.id, license: current.key,
-          revision: config.revision, buyer: buyer.value, accepted: accepted.checked });
+          revision: config.revision, buyer: buyer.value, accepted: accepted.checked, pricing: current.pricing });
         location.assign(result.url);
       } catch (error) {
         message.textContent = error.message;
@@ -130,6 +152,7 @@
     try {
       const result = await request("receipt", params);
       status.textContent = result.title + " · " + result.license;
+      renderPriceBreakdown(node("div", "", dialog), result.pricing);
       for (const kind of ["pdf", ...result.kinds]) {
         const link = node("a", "Download " + formats[kind], dialog);
         link.className = "market-button outline";
@@ -222,7 +245,7 @@
         });
       return catalog;
     },
-    currency, renderLicenseForm, playback,
+    currency, renderLicenseForm, playback, priceLabel, renderPriceBreakdown,
     stopPreview() {
       const active = player;
       if (!active) return;

@@ -58,12 +58,12 @@ test("Beat No 1 offers use producer prices and only promise available formats", 
     bpm: 100, musicalKey: "A minor",
     licenses: Object.fromEntries(Object.keys(TIERS).map((key) => [key, { enabled: true }])),
   }) };
-  assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999, 7999, 29999]);
-  for (const key of ["unlimited", "exclusive"]) {
-    assert.deepEqual(offers(config).find((offer) => offer.key === key).kinds, ["mp3", "wav"]);
-  }
+  assert.deepEqual(offers(config).map(({ cents }) => cents), [499, 999, 29999]);
+  assert.deepEqual(offers(config).find((offer) => offer.key === "exclusive").kinds, ["mp3", "wav"]);
+  const legacyConfig = { files: config.files, licenses: { unlimited: { enabled: true, cents: 7999, terms: "Legacy terms" } } };
+  assert.deepEqual(offers(legacyConfig)[0].kinds, ["mp3", "wav"]);
   config.files.stems = {};
-  assert.deepEqual(offers(config).map(({ cents }) => cents), [1999, 3999, 7999, 29999]);
+  assert.deepEqual(offers(config).map(({ cents }) => cents), [499, 999, 2499, 29999]);
   for (const key of ["unlimited", "exclusive"]) {
     assert.deepEqual(offers(config).find((offer) => offer.key === key).kinds, ["mp3", "wav", "stems"]);
   }
@@ -191,7 +191,7 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     assert.deepEqual(mp3Only.licenseOptions.map(({ key }) => key), ["basic", "premium", "unlimited", "exclusive"]);
     assert.deepEqual(mp3Only.offers.map(({ key }) => key), ["basic", "exclusive"]);
     assert.match(mp3Only.licenseOptions[1].unavailable, /WAV not available/);
-    assert.match(mp3Only.licenseOptions[2].unavailable, /WAV not available/);
+    assert.match(mp3Only.licenseOptions[2].unavailable, /WAV.*not available/);
     assert.equal((await call("checkout", {
       releaseId: release.id, revision: mp3Only.revision, license: "premium", buyer: "Fixture Buyer", accepted: true,
     })).status, 409);
@@ -202,23 +202,28 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     assert.deepEqual(catalog.offers.map(({ cents }) => cents), [2400, 4500, 8400, 33000]);
     assert.deepEqual(catalog.offers[2].kinds, ["mp3", "wav", "stems"]);
     assert.equal(catalog.offers[0].terms, "Producer-supplied terms");
-    const checkout = (license) => call("checkout", { releaseId: release.id, revision: catalog.revision, license, buyer: "Fixture Buyer", accepted: true, cents: 1 });
+    const checkout = (license, pricing = catalog.offers.find((offer) => offer.key === license)?.pricing) =>
+      call("checkout", { releaseId: release.id, revision: catalog.revision, license, buyer: "Fixture Buyer", accepted: true, pricing, cents: 1 });
     const receipt = (id, access) => {
       const session = sessionById.get(id);
       return call("receipt?" + new URLSearchParams({ order: session.metadata.orderId, access: access || session.success.hash.slice(1), session_id: id }));
     };
     const complete = (session) => Object.assign(session, { status: "complete", payment_status: "paid", customer_details: { email: "buyer@example.com" } });
     assert.equal((await call("settings")).status, 403);
+    assert.equal((await checkout("basic", { ...catalog.offers[0].pricing, advertisedTotal: 1 })).status, 409);
     assert.equal((await checkout("basic")).status, 200);
-    assert.equal(sessionById.get("test_1").amount_total, 2400);
+    assert.equal(sessionById.get("test_1").amount_total, 2503);
     assert.equal((await checkout("exclusive")).status, 409);
     assert.equal((await receipt("test_1")).status, 403);
     assert.equal((await receipt("test_1", "f".repeat(64))).status, 404);
     complete(sessionById.get("test_1"));
-    assert.deepEqual((await receipt("test_1")).body.kinds, ["mp3"]);
+    const basicReceipt = (await receipt("test_1")).body;
+    assert.deepEqual(basicReceipt.kinds, ["mp3"]);
+    assert.equal(basicReceipt.pricing.paymentProcessingFee, 103);
+    assert.equal(basicReceipt.pricing.totalAmountDue, 2503);
     const attempts = await Promise.all([checkout("exclusive"), checkout("exclusive")]);
     assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
-    assert.equal(sessionById.get("test_2").amount_total, 33000);
+    assert.equal(sessionById.get("test_2").amount_total, 34016);
     complete(sessionById.get("test_2"));
     await service.reconcilePending();
     assert.equal(beats.rows.get(release.id).sold, true);

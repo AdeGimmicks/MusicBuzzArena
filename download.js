@@ -238,7 +238,8 @@
     const artwork = release.cover || artist.photo || "Mba Logos/MusicBusiness Logo.png";
     const isSuccess = checkoutState === "success";
     const isCancelled = checkoutState === "cancelled";
-    const price = money(release.price, release.currency);
+    const pricing = isSuccess ? downloadState?.pricing : release.purchasePricing;
+    const price = pricing ? window.MBABeatStore.priceLabel(pricing, pricing.totalAmountDue ?? pricing.advertisedTotal) : "";
     const supportMessage = supportState === "cancelled"
       ? "Support payment was cancelled. You can choose another amount whenever you are ready."
       : supportState === "success" && supportSessionId
@@ -267,6 +268,7 @@
                 ? "Choose a license to download the full beat in the included formats."
                 : "This preview stops after 30 seconds. Buy and download the song to hear it in full, or listen on a streaming platform below."}</p>
             </div>
+            <div id="downloadPriceBreakdown"></div>
             <div class="download-actions">
               ${renderDownloadAction(release, isSuccess, downloadState, price)}
               <button class="download-secondary-link" id="supportScrollButton" type="button"><span aria-hidden="true">&#9829;</span> Support ${escapeHtml(artistName)}</button>
@@ -311,6 +313,9 @@
       </div>
     `;
 
+    if (pricing && (!release.licensedBeat || isSuccess)) {
+      window.MBABeatStore.renderPriceBreakdown(page.querySelector("#downloadPriceBreakdown"), pricing);
+    }
     setupPreview(release);
     setupBeatLicenses(release);
     setupCheckout(release);
@@ -332,7 +337,7 @@
     void loadOptions().then((config) => {
       const available = config?.offers.filter((offer) => !offer.waiting) || [];
       if (available.length) {
-        price.textContent = "From " + store.currency(Math.min(...available.map((offer) => offer.cents)));
+        price.textContent = "From " + store.currency(Math.min(...available.map((offer) => offer.pricing.advertisedTotal)));
       }
     }).catch(() => {});
 
@@ -601,7 +606,13 @@
     const button = document.getElementById("payNowButton");
     const status = document.getElementById("downloadStatus");
     if (!button) return;
+    if (!release.purchasePricing) {
+      button.disabled = true;
+      status.textContent = "Pricing is unavailable. Refresh to try again.";
+      return;
+    }
 
+    const checkoutAttempt = crypto.randomUUID();
     button.addEventListener("click", async () => {
       button.disabled = true;
       button.textContent = "Opening Checkout...";
@@ -615,8 +626,8 @@
           body: JSON.stringify({
             releaseId: release.id,
             type: "download",
-            amount: Number(release.price || 0.99),
-            currency: release.currency || "usd",
+            pricing: release.purchasePricing,
+            checkoutAttempt,
           }),
         });
         const data = await response.json().catch(() => ({}));
@@ -628,7 +639,7 @@
         status.textContent = error.message || "Unable to start checkout.";
         status.className = "download-status is-error";
         button.disabled = false;
-        button.innerHTML = `<span class="download-button-icon" aria-hidden="true">&#8595;</span> Buy &amp; Download — ${escapeHtml(money(release.price, release.currency))}`;
+        button.innerHTML = `<span class="download-button-icon" aria-hidden="true">&#8595;</span> Buy &amp; Download — ${escapeHtml(window.MBABeatStore.priceLabel(release.purchasePricing))}`;
       }
     });
   }

@@ -27,6 +27,11 @@
     return data.records.find((item) => item.releaseId === selectedId());
   }
 
+  function requiredFormats(key, tier, record = selectedRecord()) {
+    const saved = record?.licenses?.[key];
+    return key === "unlimited" && saved && !saved.requiresStems ? ["mp3", "wav"] : tier.required;
+  }
+
   function getOrCreateRecord(id) {
     let record = data.records.find((item) => item.releaseId === id);
     if (!record) {
@@ -84,9 +89,9 @@
       title.textContent = tier.name;
       group.append(title);
       const formats = document.createElement("p");
-      const requiredFormats = tier.required.map((kind) => formatNames[kind]).join(" + ");
+      const formatsLabel = requiredFormats(key, tier, record).map((kind) => formatNames[kind]).join(" + ");
       formats.textContent = key === "exclusive" ? "All available files" :
-        key === "unlimited" ? requiredFormats + " + available stems" : requiredFormats;
+        key === "unlimited" && !requiredFormats(key, tier, record).includes("stems") ? formatsLabel + " + available stems" : formatsLabel;
       group.append(formats);
       const availability = document.createElement("p");
       availability.dataset.licenseAvailability = key;
@@ -95,14 +100,14 @@
       const saved = record?.licenses?.[key];
       const enabled = field(group, "Enable license", "checkbox", { name: key + "-enabled", checked: saved?.enabled ?? true });
       enabled.addEventListener("change", updateAvailability);
-      field(group, "Price (USD)", "number", { name: key + "-price", min: ".50", max: "99999.99", step: ".01", required: true, value: ((saved?.cents ?? tier.cents) / 100).toFixed(2) });
+      field(group, "Base price (USD)", "number", { name: key + "-price", min: ".50", max: "99999.99", step: ".01", required: true, value: ((saved?.cents ?? tier.cents) / 100).toFixed(2) });
       field(group, "License terms", "textarea", { name: key + "-terms", maxLength: 2400, required: true, value: saved?.terms || tier.terms });
       group.disabled = !!record?.sold;
       fields.append(group);
     }
     for (const [kind, label, accept] of [
       ["preview", "Custom preview (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
-      ["wav", "Original WAV", ".wav"], ["stems", "Optional stems (ZIP)", ".zip"],
+      ["wav", "Original WAV", ".wav"], ["stems", "Stems (ZIP)", ".zip"],
     ]) {
       const box = document.createElement("div");
       const attachment = document.createElement("p");
@@ -278,7 +283,7 @@
     if (convert) convert.hidden = !selectedRecord()?.files.includes("wav");
     for (const [key, tier] of Object.entries(data.tiers)) {
       const note = fields.querySelector(`[data-license-availability="${key}"]`);
-      const missing = tier.required.filter((kind) => !uploaded.has(kind));
+      const missing = requiredFormats(key, tier).filter((kind) => !uploaded.has(kind));
       if (key === "exclusive" && !uploaded.has("mp3") && !uploaded.has("preview")) missing.push("preview");
       if (key === "exclusive" && !uploaded.has("mp3") && !uploaded.has("wav")) {
         missing.push("original MP3 or WAV");
@@ -327,8 +332,8 @@
         const bpm = form.elements.bpm.value;
         const musicalKey = form.elements.musicalKey.value;
         const id = await ensureRelease();
-        await saveSettings(id, { bpm, musicalKey, licenses });
-        Object.assign(getOrCreateRecord(id), { bpm, musicalKey, licenses });
+        const { licenses: savedLicenses } = await saveSettings(id, { bpm, musicalKey, licenses });
+        Object.assign(getOrCreateRecord(id), { bpm, musicalKey, licenses: savedLicenses });
         status.textContent = "Beat license settings saved.";
       });
     } catch (error) {
@@ -373,7 +378,7 @@
       const pendingFiles = selectedFiles();
       const uploaded = availableFiles();
       const usable = Object.entries(data.tiers).some(([key, tier]) =>
-        form.elements[key + "-enabled"].checked && tier.required.every((kind) => uploaded.has(kind)));
+        form.elements[key + "-enabled"].checked && requiredFormats(key, tier, record).every((kind) => uploaded.has(kind)));
       if (!published && !uploaded.has("mp3") && !(uploaded.has("wav") && uploaded.has("preview"))) {
         throw new Error("Add an original MP3, select Generate MP3 from WAV, or add a WAV and a custom MP3 preview.");
       }

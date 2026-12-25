@@ -19,6 +19,8 @@
 
    Editing this section affects backend configuration only.
 =================================================== */
+const { quotePurchase, matchesQuote, paidPricing, taxCheckoutOptions, checkoutTaxBehavior,
+  checkoutPriceDescription } = require("./purchase-pricing");
 const { createBeatLicenses } = require("./beat-licenses");
 const http = require("http");
 const crypto = require("crypto");
@@ -1295,7 +1297,9 @@ function publicStore(store) {
   delete sanitized.contactMessages;
   delete sanitized.visitorEvents;
   delete sanitized.artistSubscribers;
-  sanitized.releases = (sanitized.releases || []).filter((release) => release.status === "approved");
+  delete sanitized.transactions;
+  sanitized.releases = (sanitized.releases || []).filter((release) => release.status === "approved")
+    .map((release) => ({ ...release, purchasePricing: releasePurchasePricing(release) }));
   if (sanitized.site) delete sanitized.site.subscriberTemplates;
   sanitized.artists = (sanitized.artists || []).map((artist) => {
     const publicArtist = { ...artist };
@@ -1316,7 +1320,7 @@ function artistScopedStore(store, artistId) {
   const scoped = publicStore(store);
   scoped.artists = (scoped.artists || []).filter((artist) => String(artist.id) === String(artistId));
   scoped.releases = cloneValue(store.releases || []).filter((release) => String(release.artistId) === String(artistId));
-  scoped.transactions = (scoped.transactions || []).filter((transaction) => String(transaction.artistId) === String(artistId));
+  scoped.transactions = cloneValue((store.transactions || []).filter((transaction) => String(transaction.artistId) === String(artistId)));
   scoped.analyticsArchive = (scoped.analyticsArchive || []).filter((item) => String(item.artistId) === String(artistId));
   scoped.donations = (scoped.donations || []).filter((donation) => String(donation.artistId) === String(artistId));
   return scoped;
@@ -3085,6 +3089,36 @@ function salePayoutBreakdownMinor(amountMinor) {
   };
 }
 
+function releasePurchasePricing(release) {
+  const currency = normalizedCurrency(release.currency);
+  const subtotal = toMinorUnits(cleanCheckoutAmount(release.price, 0.99, 0.5), currency);
+  return quotePurchase(subtotal, currency);
+}
+
+function purchasePayout(pricing) {
+  const base = salePayoutBreakdownMinor(pricing.productSubtotal);
+  return {
+    ...base,
+    platformOperationsFee: base.totalDeductions - base.platformServiceFee,
+    paymentProcessingFee: pricing.paymentProcessingFee,
+    totalDeductions: base.totalDeductions + pricing.paymentProcessingFee,
+  };
+}
+
+function paidPriceRecord(pricing) {
+  return {
+    pricing,
+    productSubtotal: fromMinorUnits(pricing.productSubtotal, pricing.currency),
+    taxAmount: fromMinorUnits(pricing.taxAmount, pricing.currency),
+    totalAmountDue: fromMinorUnits(pricing.totalAmountDue, pricing.currency),
+  };
+}
+
+function checkoutMoney(minor, currency) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency })
+    .format(fromMinorUnits(minor, currency));
+}
+
 function cleanCheckoutAmount(value, fallback, minimum) {
   const amount = Number(value || fallback || 0);
   if (!Number.isFinite(amount)) return minimum;
@@ -3296,21 +3330,22 @@ const beatLicenses = createBeatLicenses({
   database: async () => await connectMongo() ? mongoClient.db(MONGODB_DB_NAME) : null,
   readStore, artistSession: getArtistSession, adminSession: getAdminSession, stripe: hasValidStripeSecretKey ? stripe : null,
   origin: requestOrigin, privateDir: path.join(UPLOAD_DIR, ".beat-private"), uploadDir: UPLOAD_DIR,
-  async payout(artist, cents) {
+  async payout(artist, pricing) {
     if (!artist.stripeAccountId) return {};
     const account = await stripe.accounts.retrieve(artist.stripeAccountId);
     if (!account.charges_enabled || !account.payouts_enabled) return {};
-    return { application_fee_amount: salePayoutBreakdownMinor(cents).totalDeductions,
-      transfer_data: { destination: account.id } };
+    return { transfer_data: { destination: account.id, amount: purchasePayout(pricing).artistPayout } };
   },
+  recordDownload: (session) => paidDownloadPurchase(session.id, session.metadata.releaseId, { recordOnly: true }),
   recordSale: (order, session) => mutateStore((store) => {
     if (store.transactions.some((transaction) => transaction.checkoutSessionId === session.id)) return;
-    const amount = order.offer.cents / 100;
-    const breakdown = salePayoutBreakdownMinor(order.offer.cents);
+    const amount = (order.pricing?.advertisedTotal ?? order.offer.cents) / 100;
+    const breakdown = order.pricing ? purchasePayout(order.pricing) : salePayoutBreakdownMinor(order.offer.cents);
     const destination = session.metadata?.stripeTransferDestination || "";
     store.transactions.push({
       id: `beat-${session.id}`, checkoutSessionId: session.id, artistId: order.artistId, releaseId: order.releaseId,
       type: "download", license: order.offer.key, amount, grossAmount: amount, currency: "usd", paymentStatus: "paid",
+      ...(order.pricing ? paidPriceRecord(order.pricing) : {}),
       artistPayout: breakdown.artistPayout / 100, platformFee: breakdown.platformServiceFee / 100,
       paymentProcessingFee: breakdown.paymentProcessingFee / 100, platformOperationsFee: breakdown.platformOperationsFee / 100,
       totalDeductions: breakdown.totalDeductions / 100, payoutModel: "mba_80_20",
@@ -3351,21 +3386,25 @@ async function createCheckoutSession(request, response) {
   }
 
   const artist = (store.artists || []).find((item) => item.id === release.artistId) || {};
-  if (artist.stripeAccountId) await refreshArtistStripeStatus(store, artist);
   const checkoutType = body.type === "support" ? "support" : "download";
   const artistLabel = artist.name || release.artistName || "Independent Artist";
-  const currency = normalizedCurrency(body.currency || release.currency);
-  const fallbackAmount = checkoutType === "support" ? 5 : Number(release.price || 0.99);
-  const amountMajor = cleanCheckoutAmount(body.amount, fallbackAmount, checkoutType === "support" ? 1 : 0.5);
-  const unitAmount = toMinorUnits(amountMajor, currency);
+  const pricing = checkoutType === "download" ? releasePurchasePricing(release) : null;
+  const currency = pricing?.currency || normalizedCurrency(body.currency || release.currency);
+  const unitAmount = pricing?.advertisedTotal ?? toMinorUnits(cleanCheckoutAmount(body.amount, 5, 1), currency);
 
-  if (!unitAmount) {
-    sendJson(response, 400, { error: "A valid payment amount is required." });
-    return;
+  if (pricing && !matchesQuote(body.pricing, pricing)) {
+    return sendJson(response, 409, { error: "Price changed. Refresh this page to review the current total." });
+  }
+  if (!Number.isSafeInteger(unitAmount) || unitAmount < 1 || unitAmount > 99999999) {
+    return sendJson(response, 400, { error: "This price is outside the supported payment range." });
+  }
+  if (pricing && !/^[a-f0-9-]{36}$/.test(body.checkoutAttempt || "")) {
+    return sendJson(response, 400, { error: "Refresh this page to start a new checkout." });
   }
 
+  if (artist.stripeAccountId) await refreshArtistStripeStatus(store, artist);
   const origin = requestOrigin(request);
-  const payoutBreakdown = salePayoutBreakdownMinor(unitAmount);
+  const payoutBreakdown = pricing ? purchasePayout(pricing) : salePayoutBreakdownMinor(unitAmount);
   const connectedAccountId =
     artist.stripeAccountStatus === "connected" && artist.stripeAccountId
       ? artist.stripeAccountId
@@ -3382,13 +3421,15 @@ async function createCheckoutSession(request, response) {
     releaseTitle: release.title || "",
     artistPayoutPercent: String(ARTIST_PAYOUT_PERCENT),
     platformFeePercent: String(PLATFORM_SERVICE_FEE_PERCENT),
-    paymentProcessingFeePercent: String(PAYMENT_PROCESSING_FEE_PERCENT),
-    platformOperationsFeePercent: String(PLATFORM_OPERATIONS_FEE_PERCENT),
+    ...(pricing ? { purchasePricing: JSON.stringify(pricing) }
+      : { paymentProcessingFeePercent: String(PAYMENT_PROCESSING_FEE_PERCENT) }),
+    ...(pricing ? {} : { platformOperationsFeePercent: String(PLATFORM_OPERATIONS_FEE_PERCENT) }),
     platformFeeMinor: String(payoutBreakdown.platformServiceFee),
     paymentProcessingFeeMinor: String(payoutBreakdown.paymentProcessingFee),
     platformOperationsFeeMinor: String(payoutBreakdown.platformOperationsFee),
     totalDeductionMinor: String(payoutBreakdown.totalDeductions),
     artistTransferMinor: String(artistTransferMinor),
+    artistPayoutMinor: String(payoutBreakdown.artistPayout),
     stripeTransferDestination: connectedAccountId,
     stripeTransferMode: connectedAccountId ? "automatic_destination" : "pending_connect",
   };
@@ -3396,7 +3437,7 @@ async function createCheckoutSession(request, response) {
     name: productName,
     description: checkoutType === "support"
       ? `Artist support payment on MusicBusiness Arena.`
-      : `Paid music download on MusicBusiness Arena.`,
+      : checkoutPriceDescription(pricing, (minor) => checkoutMoney(minor, currency)),
   };
   const imageUrl = checkoutImageUrl(origin, release.cover);
   if (imageUrl) productData.images = [imageUrl];
@@ -3404,6 +3445,7 @@ async function createCheckoutSession(request, response) {
 
   const sessionParams = {
     mode: "payment",
+    ...(pricing ? { adaptive_pricing: { enabled: false }, ...taxCheckoutOptions() } : {}),
     payment_method_types: ["card"],
     line_items: [
       {
@@ -3411,6 +3453,7 @@ async function createCheckoutSession(request, response) {
         price_data: {
           currency,
           unit_amount: unitAmount,
+          ...(pricing ? checkoutTaxBehavior() : {}),
           product_data: productData,
         },
       },
@@ -3426,9 +3469,10 @@ async function createCheckoutSession(request, response) {
   };
 
   if (connectedAccountId) {
-    sessionParams.payment_intent_data.application_fee_amount = payoutBreakdown.totalDeductions;
+    if (!pricing) sessionParams.payment_intent_data.application_fee_amount = payoutBreakdown.totalDeductions;
     sessionParams.payment_intent_data.transfer_data = {
       destination: connectedAccountId,
+      ...(pricing ? { amount: artistTransferMinor } : {}),
     };
   }
 
@@ -3436,9 +3480,10 @@ async function createCheckoutSession(request, response) {
     if (await beatLicenses.usesLicenses(release.id)) {
       return sendJson(response, 409, { error: "Choose this beat’s license from the MBA Music Hub Beats page." });
     }
-    sessionParams.expires_at = Math.floor(Date.now() / 1000) + 23 * 3600;
+    sessionParams.expires_at = Math.floor(Date.now() / 3600_000) * 3600 + 23 * 3600;
   }
-  const session = await stripe.checkout.sessions.create(sessionParams);
+  const requestOptions = pricing ? { idempotencyKey: `download-${release.id}-${body.checkoutAttempt}` } : {};
+  const session = await stripe.checkout.sessions.create(sessionParams, requestOptions);
   sendJson(response, 200, { url: session.url });
 }
 
@@ -3565,7 +3610,7 @@ async function supportPaymentStatus(request, response, url) {
    - Download Song File button
    - Download Count analytics
 =================================================== */
-async function paidDownloadPurchase(sessionId, releaseId) {
+async function paidDownloadPurchase(sessionId, releaseId, { recordOnly = false } = {}) {
   if (!stripe || !hasValidStripeSecretKey) {
     return { status: 503, error: "Stripe is not configured." };
   }
@@ -3589,9 +3634,13 @@ async function paidDownloadPurchase(sessionId, releaseId) {
     return { status: 403, error: "This purchase does not match this song." };
   }
 
+  const quote = session.metadata?.purchasePricing ? JSON.parse(session.metadata.purchasePricing) : null;
+  const pricing = quote && paidPricing(quote, session);
+  if (quote && !pricing) return { status: 403, error: "Payment does not match the purchase price." };
+
   const store = await readStore();
-  const release = (store.releases || []).find((item) => item.id === session.metadata?.releaseId && item.status === "approved");
-  if (!release) return { status: 404, error: "Release not found." };
+  const release = (store.releases || []).find((item) => item.id === session.metadata?.releaseId);
+  if (!recordOnly && release?.status !== "approved") return { status: 404, error: "Release not found." };
 
   const paymentIntentId =
     typeof session.payment_intent === "string"
@@ -3602,13 +3651,13 @@ async function paidDownloadPurchase(sessionId, releaseId) {
   );
 
   if (!transaction) {
-    const currency = normalizedCurrency(session.currency || release.currency || "usd");
-    const amountMinor = Number(session.amount_total || 0);
+    const currency = normalizedCurrency(session.currency || release?.currency || "usd");
+    const amountMinor = pricing?.advertisedTotal ?? Number(session.amount_total || 0);
     const amount = fromMinorUnits(amountMinor, currency);
     const paymentIntent = typeof session.payment_intent === "string" ? null : session.payment_intent;
     const balanceTransaction = paymentIntent?.latest_charge?.balance_transaction;
-    const stripeActualFee = fromMinorUnits(Number(balanceTransaction?.fee || 0), currency);
-    const payoutBreakdown = salePayoutBreakdownMinor(amountMinor);
+    const stripeActualFee = balanceTransaction?.currency ? fromMinorUnits(balanceTransaction.fee, balanceTransaction.currency) : undefined;
+    const payoutBreakdown = pricing ? purchasePayout(pricing) : salePayoutBreakdownMinor(amountMinor);
     const platformFee = fromMinorUnits(
       Number(session.metadata?.platformFeeMinor || payoutBreakdown.platformServiceFee),
       currency
@@ -3626,17 +3675,18 @@ async function paidDownloadPurchase(sessionId, releaseId) {
       currency
     );
     const artistPayout = fromMinorUnits(
-      Number(session.metadata?.artistTransferMinor || payoutBreakdown.artistPayout),
+      Number(session.metadata?.artistPayoutMinor ?? (Number(session.metadata?.artistTransferMinor) || payoutBreakdown.artistPayout)),
       currency
     );
     const stripeTransferDestination = session.metadata?.stripeTransferDestination || "";
     transaction = {
       id: `txn-${session.id}`,
-      releaseId: release.id,
-      artistId: release.artistId || "",
+      releaseId: session.metadata.releaseId,
+      artistId: session.metadata.artistId || release?.artistId || "",
       type: "download",
       amount,
       grossAmount: amount,
+      ...(pricing ? paidPriceRecord(pricing) : {}),
       paymentProcessingFee,
       platformFee,
       platformOperationsFee,
@@ -3644,11 +3694,14 @@ async function paidDownloadPurchase(sessionId, releaseId) {
       artistPayout,
       artistPayoutPercent: ARTIST_PAYOUT_PERCENT,
       platformFeePercent: PLATFORM_SERVICE_FEE_PERCENT,
-      paymentProcessingFeePercent: PAYMENT_PROCESSING_FEE_PERCENT,
-      platformOperationsFeePercent: PLATFORM_OPERATIONS_FEE_PERCENT,
+      ...(pricing ? {} : {
+        paymentProcessingFeePercent: PAYMENT_PROCESSING_FEE_PERCENT,
+        platformOperationsFeePercent: PLATFORM_OPERATIONS_FEE_PERCENT,
+      }),
       stripeActualFee,
-      stripeApplicationFeeAmount: totalDeductions,
-      stripeTransferAmount: artistPayout,
+      stripeActualFeeCurrency: balanceTransaction?.currency,
+      stripeApplicationFeeAmount: pricing ? 0 : totalDeductions,
+      stripeTransferAmount: stripeTransferDestination ? artistPayout : 0,
       stripeTransferDestination,
       stripeTransferMode: session.metadata?.stripeTransferMode || (stripeTransferDestination ? "automatic_destination" : "pending_connect"),
       currency,
@@ -3661,8 +3714,17 @@ async function paidDownloadPurchase(sessionId, releaseId) {
       payoutModel: "mba_80_20",
       createdAt: new Date((session.created || Math.floor(Date.now() / 1000)) * 1000).toISOString(),
     };
+    const next = transaction;
+    transaction = await mutateStore((current) => {
+      const existing = current.transactions.find(
+        (item) => item.checkoutSessionId === session.id || (paymentIntentId && item.paymentIntentId === paymentIntentId)
+      );
+      if (existing) return existing;
+      current.transactions.push(next);
+      return next;
+    });
+    // Keep the caller's snapshot in sync when this request created the record.
     store.transactions.push(transaction);
-    await writeStore(store);
   }
 
   return { status: 200, store, release, transaction, session };
@@ -3675,12 +3737,13 @@ async function sendDownloadStatus(request, response, url) {
     return;
   }
 
-  sendJson(response, 200, {
+  sendJsonWithHeaders(response, 200, {
     ok: true,
     releaseId: result.release.id,
     downloaded: Boolean(result.transaction.downloaded),
     downloadedAt: result.transaction.downloadedAt || "",
-  });
+    pricing: result.transaction.pricing || { currency: result.session.currency, totalAmountDue: result.session.amount_total },
+  }, { "Cache-Control": "private, no-store" });
 }
 
 function downloadFilename(release, filePath) {
@@ -3878,7 +3941,10 @@ async function releaseSocialContextForPath(request, pathname, queryReleaseId = "
   if (parts[0] === "download" && release.status === "approved") {
     const select = (record, fields) => Object.fromEntries(fields.map((field) => [field, record[field]]));
     context.download = {
-      release: select(release, ["id", "title", "artistName", "cover", "releaseDate", "price", "currency", "releaseType", "audioUrl", "previewStart", "streaming", "allowComplimentaryFullListen"]),
+      release: {
+        ...select(release, ["id", "title", "artistName", "cover", "releaseDate", "price", "currency", "releaseType", "audioUrl", "previewStart", "streaming", "allowComplimentaryFullListen"]),
+        purchasePricing: releasePurchasePricing(release),
+      },
       artist: select(releaseArtist, ["id", "name", "photo", "slug", "handle", "publicCatalogLabel"]),
     };
   }
@@ -3976,7 +4042,7 @@ function embedPublicCatalog(html, store, artistId) {
   });
   const releases = (store.releases || []).filter((release) => release.status === "approved" && (!artistId || release.artistId === artistId))
     .map((release) => {
-      const data = select(release, releaseFields);
+      const data = { ...select(release, releaseFields), purchasePricing: releasePurchasePricing(release) };
       if (Array.isArray(release.tracks)) data.tracks = release.tracks.map((track) => select(track, ["id", "title", "order"]));
       return data;
     });

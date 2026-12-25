@@ -123,7 +123,7 @@
     let picker;
     if (config?.sold) actions.append(element("span", "Exclusive sold"));
     else if (hasPicker) {
-      const prices = config.offers.filter((offer) => !offer.waiting).map((offer) => offer.cents);
+      const prices = config.offers.filter((offer) => !offer.waiting).map((offer) => offer.pricing.advertisedTotal);
       if (prices.length) details.append(element("p", "From " + window.MBABeatStore.currency(Math.min(...prices)), "beat-price"));
       const buy = element("button", "Buy Beat", "market-button primary");
       buy.type = "button";

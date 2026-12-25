@@ -1,0 +1,27 @@
+.purchase-price-breakdown {
+  display: grid;
+  gap: .45rem;
+  margin: .85rem 0;
+  font-size: .92rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.purchase-price-breakdown > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .75rem;
+}
+
+.purchase-price-breakdown dd {
+  margin: 0;
+  text-align: right;
+  max-width: 11rem;
+}
+
+.purchase-price-breakdown > div:last-child {
+  border-top: 1px solid currentColor;
+  padding-top: .55rem;
+  font-weight: 700;
+}
