@@ -44,6 +44,17 @@
     return genreRules.find(([pattern]) => pattern.test(title))?.slice(1) || ["", ""];
   }
 
+  function suggestedDescription({ title, genre, secondaryGenre }) {
+    const cleanGenre = (value) => value.replace(/(?:\s+instrumental|\s+beats)$/i, "").trim();
+    const genres = [...new Set([genre, secondaryGenre].filter(Boolean).map(cleanGenre))];
+    const style = genres.length ? genres.join(" and ") : "";
+    const name = title.trim().slice(0, 120);
+    if (/\bdance\b/i.test(title)) {
+      return `“${name}” is a dance-focused instrumental${style ? " blending " + style : ""}, suited to dance videos and vocal performances.`;
+    }
+    return `“${name}” is an instrumental${style ? " with " + style + " influences" : ""} for vocal recording and music projects.`;
+  }
+
   function matchFiles(files, expected = "") {
     const groups = new Map();
     const stemFolders = new Map();
@@ -208,6 +219,9 @@
     const reviewHeading = panel.querySelector("#bulkBeatReviewHeading");
     const defaultsForm = panel.querySelector("[data-bulk-defaults]");
     const common = panel.querySelector("[data-bulk-common]");
+    const batchTools = panel.querySelector("[data-bulk-tools]");
+    const batchStatus = panel.querySelector("[data-bulk-tools-status]");
+    const convertAll = panel.querySelector("[data-bulk-convert-all]");
     const rowsElement = panel.querySelector("[data-bulk-rows]");
     const status = panel.querySelector("[data-bulk-status]");
     const progress = panel.querySelector("progress");
@@ -447,7 +461,12 @@
 
       }
       mediaEditors(body, row, updateSummary);
-      row.convertInput?.addEventListener("change", updateSummary);
+      row.convertInput?.addEventListener("change", () => {
+        updateSummary();
+        updateSaveActions();
+      });
+      row.inputs.title.addEventListener("input", updateSaveActions);
+      row.inputs.songBio.addEventListener("input", updateSaveActions);
       const links = node("details");
       links.append(node("summary", "Streaming links and embeds"));
       row.links = node("div", "", { className: "form-row" });
@@ -503,8 +522,17 @@
     window.MBABulkBeatUpload.refreshVisibility = refreshVisibility;
 
     function updateSaveActions() {
-      const hasSelection = rows.some((row) => row.selected && editable(row));
-      buttons.draft.disabled = buttons.publish.disabled = busy || !hasSelection;
+      const selected = rows.filter((row) => row.selected && editable(row));
+      const eligible = selected.filter((row) => row.convertInput);
+      const enabled = eligible.filter((row) => row.convertInput.checked).length;
+      buttons.draft.disabled = buttons.publish.disabled = busy || !selected.length;
+      batchTools.hidden = busy || review || !rows.some(editable);
+      batchStatus.hidden = batchTools.hidden || !batchStatus.textContent;
+      convertAll.disabled = !eligible.length;
+      convertAll.checked = eligible.length > 0 && enabled === eligible.length;
+      convertAll.indeterminate = enabled > 0 && enabled < eligible.length;
+      buttons.describe.disabled = !selected.some((row) =>
+        row.inputs?.title.value.trim() && !row.inputs.songBio.value.trim());
     }
 
     function render(openId) {
@@ -799,8 +827,30 @@
       showFiles = stage === "files";
       review = stage === "publish";
       status.textContent = "";
+      batchStatus.textContent = "";
       render();
       (showFiles ? filesHeading : reviewHeading).focus();
+    }
+
+    convertAll.onchange = () => {
+      const checked = convertAll.checked;
+      for (const row of rows.filter((row) => row.selected && row.convertInput)) {
+        row.convertInput.checked = checked;
+        row.convertInput.dispatchEvent(new Event("change"));
+      }
+    };
+
+    function fillMissingDescriptions() {
+      let count = 0;
+      for (const row of rows.filter((row) => row.selected && editable(row))) {
+        const values = valueOf(row.inputs);
+        if (!values.title || values.songBio) continue;
+        row.inputs.songBio.value = suggestedDescription(values);
+        row.inputs.songBio.dispatchEvent(new Event("input", { bubbles: true }));
+        count++;
+      }
+      batchStatus.textContent = `Added ${count} ${count === 1 ? "description" : "descriptions"}.`;
+      updateSaveActions();
     }
 
     form.addEventListener("submit", (event) => event.preventDefault());
@@ -808,12 +858,13 @@
       if (action === "files") showStage("files");
       else if (action === "continue" || action === "edit") showStage("review");
       else if (action === "review") showStage("publish");
+      else if (action === "describe") fillMissingDescriptions();
       else void perform(action);
     };
     render();
   }
 
-  const api = { init, matchFiles, inferGenre, makeStemZip, audioDigests };
+  const api = { init, matchFiles, inferGenre, makeStemZip, audioDigests, suggestedDescription };
   if (typeof module === "object" && module.exports) module.exports = api;
   else window.MBABulkBeatUpload = api;
 })();

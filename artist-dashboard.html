@@ -281,6 +281,14 @@
               <form class="creator-form" data-bulk-defaults></form>
             </details>
             <form class="creator-form" data-bulk-review>
+              <div class="file-editor-actions" data-bulk-tools hidden>
+                <label class="inline-check">
+                  <input type="checkbox" data-bulk-convert-all />
+                  Generate MP3s from WAV for selected beats
+                </label>
+                <button class="secondary-button" type="button" data-bulk-action="describe">Generate Missing Descriptions</button>
+              </div>
+              <p class="field-note" data-bulk-tools-status role="status" hidden></p>
               <div data-bulk-rows></div>
               <div class="file-editor-actions">
                 <button class="secondary-button" type="button" data-bulk-action="draft">Save Drafts</button>
@@ -1028,7 +1036,7 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
-    <script src="/bulk-beat-upload.js?v=5"></script>
+    <script src="/bulk-beat-upload.js?v=6"></script>
     <script src="artist-dashboard.js?v=free-wizard-navigation-2"></script>
   </body>
 </html>
