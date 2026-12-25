@@ -104,8 +104,6 @@ const uploadWizardProgress = document.querySelector("#uploadWizardProgress");
 const uploadWizardActions = document.querySelector("#uploadWizardActions");
 const uploadWizardBack = document.querySelector("#uploadWizardBack");
 const uploadWizardNext = document.querySelector("#uploadWizardNext");
-const uploadWizardPublish = document.querySelector("#uploadWizardPublish");
-const uploadWizardUnpublish = document.querySelector("#uploadWizardUnpublish");
 const uploadWizardUnpublishBottom = document.querySelector("#uploadWizardUnpublishBottom");
 const artistAccountSettingsForm = document.querySelector("#artistAccountSettingsForm");
 const artistAccountSettingsMessage = document.querySelector("#artistAccountSettingsMessage");
@@ -635,12 +633,12 @@ function updateWizardReview() {
   updateArtistPreview();
   updateVideoPreview();
   const editingRelease = currentStore.releases.find((release) => release.id === releaseForm.editingId.value);
-  if (uploadWizardUnpublish) {
-    uploadWizardUnpublish.textContent = editingRelease?.status === "approved" ? "Unpublish Release" : "Save Unpublished";
+  if (uploadWizardUnpublishBottom) {
+    uploadWizardUnpublishBottom.textContent = editingRelease?.status === "approved" ? "Unpublish Release" : "Save Unpublished";
   }
 }
 
-function setUploadWizardStep(step) {
+function setUploadWizardStep(step, { navigate = false } = {}) {
   if (songEditorSection.dataset.uploadMode === "bulk") return;
   uploadWizardStep = Math.min(6, Math.max(1, Number(step) || 1));
   const showReleaseShell = [2, 3, 4, 6].includes(uploadWizardStep);
@@ -650,11 +648,12 @@ function setUploadWizardStep(step) {
   });
   uploadWizardProgress?.querySelectorAll("[data-wizard-progress]").forEach((item) => {
     const itemStep = Number(item.dataset.wizardProgress);
-    item.classList.toggle("is-active", itemStep === uploadWizardStep);
-    item.classList.toggle("is-complete", itemStep < uploadWizardStep);
+    item.parentElement.classList.toggle("is-active", itemStep === uploadWizardStep);
+    item.parentElement.classList.toggle("is-complete", itemStep < uploadWizardStep);
     if (itemStep === uploadWizardStep) item.setAttribute("aria-current", "step");
     else item.removeAttribute("aria-current");
   });
+  uploadWizardActions.hidden = uploadWizardStep === 1;
   if (uploadWizardBack) uploadWizardBack.hidden = uploadWizardStep === 1;
   if (uploadWizardNext) {
     uploadWizardNext.hidden = false;
@@ -662,12 +661,6 @@ function setUploadWizardStep(step) {
     uploadWizardNext.setAttribute("aria-label", uploadWizardStep === 6 ? "Publish release" : "Continue to the next upload step");
   }
 
-  if (uploadWizardPublish) {
-    uploadWizardPublish.style.display = uploadWizardStep === 6 ? "inline-flex" : "none";
-  }
-  if (uploadWizardUnpublish) {
-    uploadWizardUnpublish.style.display = uploadWizardStep === 6 ? "inline-flex" : "none";
-  }
   if (uploadWizardUnpublishBottom) {
     uploadWizardUnpublishBottom.hidden = uploadWizardStep !== 6;
   }
@@ -677,7 +670,12 @@ function setUploadWizardStep(step) {
   const flowTitle = document.querySelector("#releaseFlowTitle");
   if (flowTitle) flowTitle.textContent = titles[uploadWizardStep - 1];
   if (uploadWizardStep === 6) updateWizardReview();
-  songEditorSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (navigate) scrollToUploadSection();
+}
+
+function scrollToUploadSection() {
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  songEditorSection.scrollIntoView({ behavior, block: "start" });
 }
 
 function updateBeatUploadGuidance() {
@@ -688,6 +686,7 @@ function updateBeatUploadGuidance() {
   note.hidden = !isBeat || uploadWizardStep !== 2;
   input.disabled = isBeat;
   input.closest("label").style.display = isBeat ? "none" : "";
+  document.getElementById("producerLicenseWizard").hidden = !isBeat || ![2, 6].includes(uploadWizardStep);
   const beatListen = document.getElementById("beatFullListenSettings");
   beatListen.hidden = !isBeat || uploadWizardStep !== 3;
   beatListen.classList.toggle("is-active", !beatListen.hidden);
@@ -725,7 +724,7 @@ function visibleStepFields(step) {
     .flatMap((panel) => [...panel.querySelectorAll("input, select, textarea")]);
 }
 
-function validateUploadWizardStep(step) {
+function validateUploadWizardStep(step, { report = true } = {}) {
   if (step === 1 && !document.querySelector("[data-start-release].is-selected")) {
     message(releaseMessage, "Choose Single Song, Beat / Instrumental, EP, or Album to continue.", "error");
     return false;
@@ -737,7 +736,7 @@ function validateUploadWizardStep(step) {
   if (step === 2 && !validateTrackList()) return false;
   const invalid = visibleStepFields(step).find((field) => !field.disabled && !field.checkValidity());
   if (!invalid) return true;
-  invalid.reportValidity();
+  if (report) invalid.reportValidity();
   message(releaseMessage, "Complete the required fields in this step before continuing.", "error");
   return false;
 }
@@ -895,32 +894,40 @@ async function advanceUploadWizard() {
     return;
   }
   if (!validateUploadWizardStep(uploadWizardStep)) return;
-  const currentStep = uploadWizardStep;
-  const nextLabel = uploadWizardNext.textContent;
-  uploadWizardNext.disabled = true;
-  uploadWizardNext.textContent = currentStep === 5 ? "Preparing..." : "Saving...";
-  message(releaseMessage, currentStep >= 2 && currentStep <= 5 ? "Saving this step..." : "Moving to next step...", "pending");
-  try {
-    await autoSaveCurrentWizardStep();
-    setUploadWizardStep(currentStep + 1);
-  } catch (error) {
-    message(releaseMessage, error.message || "This step could not be saved.", "error");
-  } finally {
-    uploadWizardNext.disabled = false;
-    if (uploadWizardStep === currentStep) uploadWizardNext.textContent = nextLabel;
-  }
+  await goToUploadWizardStep(uploadWizardStep + 1);
 }
 
 async function goToUploadWizardStep(targetStep) {
-  const nextStep = Math.min(6, Math.max(1, Number(targetStep) || 1));
-  if (nextStep === uploadWizardStep) return;
-  const editing = Boolean(releaseForm.editingId.value);
-  if (!editing && nextStep > uploadWizardStep) return;
-  if (uploadWizardStep >= 2 && uploadWizardStep <= 5) {
-    if (!validateUploadWizardStep(uploadWizardStep)) return;
-    await autoSaveCurrentWizardStep();
+  const nextStep = Number(targetStep);
+  if (!Number.isInteger(nextStep) || nextStep < 1 || nextStep > 6 ||
+      nextStep === uploadWizardStep || uploadWizardProgress.getAttribute("aria-busy") === "true") return;
+  if (nextStep > 1 && !validateUploadWizardStep(1)) {
+    if (songEditorSection.dataset.uploadMode !== "choose") releaseTypeOptions[0]?.focus();
+    return;
   }
-  setUploadWizardStep(nextStep);
+
+  const currentStep = uploadWizardStep;
+  const type = releaseTypeValue();
+  uploadWizardProgress.setAttribute("aria-busy", "true");
+  uploadWizardNext.disabled = uploadWizardBack.disabled = true;
+  try {
+    // Keep incomplete files and track details editable when jumping between steps.
+    // Save once the current step is valid, or when leaving the optional Video step.
+    const hasDraftContent = releaseForm.editingId.value || releaseForm.title.value.trim() ||
+      releaseForm.cover.files.length || releaseForm.audio.files.length || uploadTracks.length;
+    if (currentStep === 5 || (hasDraftContent && currentStep >= 2 && currentStep <= 4 &&
+        (currentStep !== 2 || !isMultiTrackRelease(type) || uploadTracks.length >= trackLimits(type).min) &&
+        visibleStepFields(currentStep).every((field) => field.disabled || field.validity.valid))) {
+      await autoSaveCurrentWizardStep();
+    }
+    message(releaseMessage, "", "pending");
+    setUploadWizardStep(nextStep, { navigate: true });
+  } catch (error) {
+    message(releaseMessage, error.message || "This step could not be saved. Try again.", "error");
+  } finally {
+    uploadWizardProgress.removeAttribute("aria-busy");
+    uploadWizardNext.disabled = uploadWizardBack.disabled = false;
+  }
 }
 
 /* ===================================================
@@ -983,6 +990,7 @@ function updateArtistPublicLinks(artist = primaryArtist()) {
   const urls = artistPublicUrls(artist);
 
   if (dashboardBrandLink) dashboardBrandLink.href = urls.home;
+  document.getElementById("previewPublicSong").href = urls.home;
   if (dashboardSiteNav) {
     dashboardSiteNav.innerHTML = `
       <a href="${urls.home}">Home</a>
@@ -2160,7 +2168,10 @@ trackManagerList?.addEventListener("click", (event) => {
 });
 
 clearReleaseButton?.addEventListener("click", () => {
+  if (uploadWizardProgress.getAttribute("aria-busy") === "true") return;
   clearReleaseForm();
+  releaseTypeOptions[0]?.focus({ preventScroll: true });
+  scrollToUploadSection();
   message(releaseMessage, "Choose a release type to start a new upload.", "pending");
 });
 
@@ -2183,12 +2194,22 @@ beatUploadMode.addEventListener("click", (event) => {
   const mode = event.target.closest("[data-beat-upload-mode]")?.dataset.beatUploadMode;
   if (!mode) return;
   setBeatUploadMode(mode);
-  if (mode === "single") setUploadWizardStep(2);
-  else document.querySelector("#bulkBeatUpload input").focus();
+  if (mode === "single") setUploadWizardStep(2, { navigate: true });
+  else {
+    document.getElementById("bulkBeatHeading").focus({ preventScroll: true });
+    scrollToUploadSection();
+  }
+});
+
+document.getElementById("bulkBeatBack").addEventListener("click", () => {
+  chooseBeatUploadMethod();
+  beatUploadMode.querySelector('[data-beat-upload-mode="bulk"]').focus({ preventScroll: true });
+  scrollToUploadSection();
 });
 
 releaseTypeOptions.forEach((button) => {
   button.addEventListener("click", () => {
+    if (uploadWizardProgress.getAttribute("aria-busy") === "true") return;
     const releaseType = button.dataset.startRelease || "Single";
     setSelectValue(releaseForm.releaseType, releaseType);
     releaseTypeOptions.forEach((option) => option.classList.toggle("is-selected", option === button));
@@ -2198,22 +2219,15 @@ releaseTypeOptions.forEach((button) => {
     }
     setBeatUploadMode("single");
     message(releaseMessage, `${releaseType === "Single" ? "Single song" : releaseType} selected. Continue with files.`, "pending");
-    setUploadWizardStep(2);
+    setUploadWizardStep(2, { navigate: true });
   });
 });
 
-uploadWizardBack?.addEventListener("click", () => setUploadWizardStep(uploadWizardStep - 1));
+uploadWizardBack?.addEventListener("click", () => goToUploadWizardStep(uploadWizardStep - 1));
 uploadWizardNext?.addEventListener("click", advanceUploadWizard);
 uploadWizardProgress?.addEventListener("click", (event) => {
   const item = event.target.closest("[data-wizard-progress]");
   if (item) goToUploadWizardStep(item.dataset.wizardProgress);
-});
-uploadWizardProgress?.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" && event.key !== " ") return;
-  const item = event.target.closest("[data-wizard-progress]");
-  if (!item) return;
-  event.preventDefault();
-  goToUploadWizardStep(item.dataset.wizardProgress);
 });
 /* ===================================================
    SAVE, PUBLISH, AND FORM ACTIONS
@@ -2227,8 +2241,9 @@ uploadWizardProgress?.addEventListener("keydown", (event) => {
 =================================================== */
 function publishReleaseFromWizard(status = "approved") {
   for (const step of [2, 3]) {
-    if (!validateUploadWizardStep(step)) {
-      setUploadWizardStep(step);
+    if (!validateUploadWizardStep(step, { report: false })) {
+      setUploadWizardStep(step, { navigate: true });
+      validateUploadWizardStep(step);
       return;
     }
   }
@@ -2236,8 +2251,6 @@ function publishReleaseFromWizard(status = "approved") {
   releaseForm.requestSubmit();
 }
 
-uploadWizardPublish?.addEventListener("click", () => publishReleaseFromWizard("approved"));
-uploadWizardUnpublish?.addEventListener("click", () => publishReleaseFromWizard("unpublished"));
 uploadWizardUnpublishBottom?.addEventListener("click", () => publishReleaseFromWizard("unpublished"));
 
 function updateVideoPreview() {

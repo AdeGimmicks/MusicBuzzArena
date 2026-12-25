@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=compact-bulk-beats" />
+    <link rel="stylesheet" href="styles.css?v=upload-step-navigation" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -232,7 +232,10 @@
           </div>
 
           <section class="artist-console-card creator-form" id="bulkBeatUpload" aria-labelledby="bulkBeatHeading" hidden>
-            <h3 id="bulkBeatHeading">Bulk beat upload</h3>
+            <div class="bulk-beat-heading">
+              <h3 id="bulkBeatHeading" tabindex="-1">Bulk beat upload</h3>
+              <button class="secondary-button" type="button" id="bulkBeatBack">Back to release type</button>
+            </div>
             <p class="field-note">Add what you have, then save drafts or review for publishing. Use the same beat name across formats so the files match automatically.</p>
             <div class="bulk-beat-picker-grid">
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="mp3">
@@ -256,13 +259,6 @@
                 <p class="field-note" data-bulk-count="cover">No artwork selected</p>
               </fieldset>
             </div>
-            <details data-bulk-zone="">
-              <summary>Add a mixed folder or multiple file types</summary>
-              <div class="form-row bulk-beat-file-picker">
-                <label>Select files <input type="file" data-bulk-files="" multiple accept=".mp3,.wav,.zip,.jpg,.jpeg,.png,.webp,.gif"></label>
-                <label>Select folder <input type="file" data-bulk-files="" webkitdirectory multiple></label>
-              </div>
-            </details>
             <details data-bulk-common hidden>
               <summary>Common settings</summary>
               <form class="creator-form" data-bulk-defaults></form>
@@ -283,12 +279,12 @@
 
           <nav class="upload-wizard-progress" id="uploadWizardProgress" aria-label="Upload progress">
             <ol>
-              <li data-wizard-progress="1" role="button" tabindex="0"><span>1</span><strong>Release Type</strong></li>
-              <li data-wizard-progress="2" role="button" tabindex="0"><span>2</span><strong>Files</strong></li>
-              <li data-wizard-progress="3" role="button" tabindex="0"><span>3</span><strong>Track Info</strong></li>
-              <li data-wizard-progress="4" role="button" tabindex="0"><span>4</span><strong>Streaming</strong></li>
-              <li data-wizard-progress="5" role="button" tabindex="0"><span>5</span><strong>Video</strong></li>
-              <li data-wizard-progress="6" role="button" tabindex="0"><span>6</span><strong>Review</strong></li>
+              <li><button type="button" data-wizard-progress="1"><span>1</span><strong>Release Type</strong></button></li>
+              <li><button type="button" data-wizard-progress="2"><span>2</span><strong>Files</strong></button></li>
+              <li><button type="button" data-wizard-progress="3"><span>3</span><strong>Track Info</strong></button></li>
+              <li><button type="button" data-wizard-progress="4"><span>4</span><strong>Streaming</strong></button></li>
+              <li><button type="button" data-wizard-progress="5"><span>5</span><strong>Video</strong></button></li>
+              <li><button type="button" data-wizard-progress="6"><span>6</span><strong>Review</strong></button></li>
             </ol>
           </nav>
 
@@ -613,10 +609,6 @@
                       <strong id="homePreviewSong">Track title</strong>
                       <span id="homePreviewArtist">Artist name</span>
                     </div>
-                    <div class="file-editor-actions">
-                      <button class="secondary-button" id="uploadWizardUnpublish" type="button">Save Unpublished</button>
-                      <button class="primary-button" id="uploadWizardPublish" type="button">Publish Release</button>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -624,7 +616,7 @@
             <div id="producerLicenseWizard"></div>
           </section>
             <p class="form-message" id="releaseMessage" role="status"></p>
-            <div class="upload-wizard-actions" id="uploadWizardActions">
+            <div class="upload-wizard-actions" id="uploadWizardActions" hidden>
               <button class="secondary-button" id="uploadWizardBack" type="button">Back</button>
               <button class="secondary-button" id="uploadWizardUnpublishBottom" type="button" hidden>Save Unpublished</button>
               <button class="primary-button" id="uploadWizardNext" type="button">Next</button>
@@ -1017,6 +1009,6 @@
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
     <script src="/bulk-beat-upload.js?v=3"></script>
-    <script src="artist-dashboard.js?v=beat-full-listen"></script>
+    <script src="artist-dashboard.js?v=upload-step-navigation"></script>
   </body>
 </html>
