@@ -249,8 +249,9 @@
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="wav">
                 <legend class="sr-only">WAV</legend>
                 <div class="bulk-beat-file-title" aria-hidden="true"><span>▥</span><div><strong>WAV</strong><small>WAV files</small></div></div>
-                <label class="bulk-beat-select"><span class="bulk-beat-drop-text" aria-hidden="true">↓ &nbsp; Drop files here</span><span class="bulk-beat-browse" aria-hidden="true">Browse files</span><input aria-label="Choose WAV files" type="file" data-bulk-files="wav" multiple accept=".wav"></label>
+                <label class="bulk-beat-select"><span class="bulk-beat-drop-text" aria-hidden="true">↓ &nbsp; Drop files here</span><span class="bulk-beat-browse" aria-hidden="true">Browse files</span><input aria-label="Choose WAV files" aria-describedby="bulkWavConversionNote" type="file" data-bulk-files="wav" multiple accept=".wav"></label>
                 <p class="field-note" data-bulk-count="wav">No WAVs selected</p>
+                <p class="field-note" id="bulkWavConversionNote">No MP3? You can generate one from your WAV on the Review Beats screen.</p>
               </fieldset>
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="stems">
                 <legend class="sr-only">Stems ZIP</legend>
