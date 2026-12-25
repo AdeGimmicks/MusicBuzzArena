@@ -211,6 +211,21 @@
     return card;
   }
 
+  function applyArtistCatalogOrder(listings) {
+    const artists = new Map();
+    for (const listing of listings) {
+      const id = listing.artist.id;
+      if (!artists.has(id)) artists.set(id, []);
+      artists.get(id).push(listing);
+    }
+    for (const queue of artists.values()) {
+      // Use the saved order within each creator's slots in the marketplace.
+      queue.sort((a, b) => (a.release.catalogOrder ?? Infinity) - (b.release.catalogOrder ?? Infinity));
+      queue.reverse();
+    }
+    return listings.map(({ artist }) => artists.get(artist.id).pop());
+  }
+
   function publicListings(store) {
     const artists = (store.artists || []).filter((artist) => (artist.status || "approved") === "approved");
     const byId = new Map(artists.map((artist) => [artist.id, artist]));
@@ -231,6 +246,8 @@
       listings.artists.push(listing);
       if (producerIds.has(artist.id)) listings.producers.push(listing);
     }
+    listings.beats = applyArtistCatalogOrder(listings.beats);
+    listings.music = applyArtistCatalogOrder(listings.music);
     return listings;
   }
 

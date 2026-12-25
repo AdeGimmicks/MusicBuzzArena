@@ -44,6 +44,48 @@
     return genreRules.find(([pattern]) => pattern.test(title))?.slice(1) || ["", ""];
   }
 
+  function shuffleCatalog(items, random = Math.random) {
+    const groupCounts = new Map();
+    const genreCounts = new Map();
+    const increment = (counts, name, amount) => counts.set(name, (counts.get(name) || 0) + amount);
+    const remaining = items.map((item) => {
+      const title = item.title || "";
+      const group = key(title.replace(/(?:[\s_-]+(?:v(?:er(?:sion)?)?\.?\s*)?\d+(?:[.\d]*)?)+\s*$/i, ""));
+      const genre = key(item.genre || item.secondaryGenre || inferGenre(title)[0]);
+      increment(groupCounts, group, 1);
+      increment(genreCounts, genre, 1);
+      return { item, group, genre, tie: random() };
+    });
+    const result = [];
+    const recent = [];
+    while (remaining.length) {
+      const score = (entry) => [
+        Number(Boolean(entry.group) && recent[0]?.group === entry.group),
+        Number(Boolean(entry.genre) && recent[0]?.genre === entry.genre),
+        Number(Boolean(entry.group) && recent[1]?.group === entry.group),
+        -groupCounts.get(entry.group),
+        -genreCounts.get(entry.genre),
+        entry.tie,
+      ];
+      let best = 0;
+      let bestScore = score(remaining[0]);
+      for (let index = 1; index < remaining.length; index++) {
+        const candidate = score(remaining[index]);
+        const difference = candidate.findIndex((value, position) => value !== bestScore[position]);
+        if (difference < 0 || candidate[difference] > bestScore[difference]) continue;
+        best = index;
+        bestScore = candidate;
+      }
+      const [entry] = remaining.splice(best, 1);
+      result.push(entry.item);
+      increment(groupCounts, entry.group, -1);
+      increment(genreCounts, entry.genre, -1);
+      recent.unshift(entry);
+      recent.length = Math.min(recent.length, 2);
+    }
+    return result;
+  }
+
   function suggestedDescription({ title, genre, secondaryGenre }) {
     const cleanGenre = (value) => value.replace(/(?:\s+instrumental|\s+beats)$/i, "").trim();
     const genres = [...new Set([genre, secondaryGenre].filter(Boolean).map(cleanGenre))];
@@ -258,6 +300,7 @@
     let rows = [];
     let unmatched = [];
     let catalog;
+    let batchOrderRequested = false;
     let busy = false;
     let showFiles = true;
     let review = false;
@@ -293,7 +336,7 @@
         licensing, selected, state, note, fullListen, convert, streaming, streamingEmbeds, coverUrl,
         generatedMp3, savedToCatalog }));
       const transaction = db.transaction("batches", "readwrite", { durability: "strict" });
-      transaction.objectStore("batches").put({ rows: snapshot, unmatched, showFiles, review, retryAction }, batchKey);
+      transaction.objectStore("batches").put({ rows: snapshot, unmatched, showFiles, review, retryAction, batchOrderRequested }, batchKey);
       transaction.onabort = () => {
         resumeStatus.textContent = "This batch could not be stored in your browser. Save drafts before refreshing.";
       };
@@ -336,6 +379,7 @@
           }
         }
         unmatched = saved.unmatched;
+        batchOrderRequested = saved.batchOrderRequested === true;
         ({ showFiles, review, retryAction } = saved);
         if (rows.length || unmatched.length) {
           resumeStatus.textContent = "Batch restored from this browser. Use Save Drafts to continue any unfinished uploads.";
@@ -657,6 +701,7 @@
       convertAll.disabled = !eligible.length;
       convertAll.checked = eligible.length > 0 && enabled === eligible.length;
       convertAll.indeterminate = enabled > 0 && enabled < eligible.length;
+      buttons.shuffle.disabled = rows.filter((row) => row.selected && editable(row)).length < 2;
       buttons.describe.disabled = !selected.some((row) =>
         row.inputs?.title.value.trim() && !row.inputs.songBio.value.trim());
     }
@@ -854,7 +899,7 @@
       }
     }
 
-    async function saveBeat(row, publishing, report) {
+    async function saveBeat(row, publishing, report, catalogOrder) {
       const { title, artistName, songBio, producer, writer, genre, secondaryGenre, releaseDate, country, cityState, price, moodPrimary, moodSecondary } = row.values;
       const release = {
         id: row.id, artistId: artist.id, releaseType, downloadOnly: true,
@@ -863,6 +908,7 @@
         price: Number(price || 0), mood: [moodPrimary, moodSecondary].filter(Boolean),
         location: [cityState, country].filter(Boolean).join(", "), streaming: row.streaming || {}, streamingEmbeds: row.streamingEmbeds || {},
         status: "draft", createdAt: row.createdAt, updatedAt: new Date().toISOString(),
+        ...(catalogOrder == null ? {} : { catalogOrder }),
       };
       if (row.coverUrl && row.uploaded.cover === row.files.cover) release.cover = row.coverUrl;
       if (getReleases().some((item) => item.id === row.id && item.status === "approved")) return "published";
@@ -919,6 +965,11 @@
       try {
         for (const row of selected) { row.state = ""; row.note = ""; }
         await markDuplicates(selected);
+        const ordered = new Map();
+        if (batchOrderRequested) {
+          const catalogOrder = Math.max(-1, ...getReleases().map((release) => Number(release.catalogOrder ?? -1)));
+          selected.forEach((row, index) => ordered.set(row.id, catalogOrder + index + 1));
+        }
         let finished = 0;
         const activeProgress = new Map();
 
@@ -940,7 +991,7 @@
                 activeProgress.set(row.id, Math.max(activeProgress.get(row.id), ratio));
                 row.status.textContent = detail;
                 updateProgress();
-              });
+              }, ordered.get(row.id));
               row.note = row.state === "published" ? "Published" : "Draft saved";
             } catch (error) {
               row.state = "failed";
@@ -987,6 +1038,20 @@
       }
     };
 
+    function shuffleSelectedBeats() {
+      if (busy || review) return;
+      capture();
+      const selected = rows.filter((row) => row.selected && editable(row));
+      if (selected.length < 2) return;
+      const shuffled = shuffleCatalog(selected.map((row) => ({ ...row.values, row })));
+      const selection = new Set(selected);
+      let index = 0;
+      rows = rows.map((row) => selection.has(row) ? shuffled[index++].row : row);
+      batchOrderRequested = true;
+      batchStatus.textContent = "Selected beats mixed by title and genre. Publishing saves this order.";
+      render();
+    }
+
     function fillMissingDescriptions() {
       let count = 0;
       for (const row of rows.filter((row) => row.selected && editable(row))) {
@@ -1015,13 +1080,14 @@
       else if (action === "continue" || action === "edit") showStage("review");
       else if (action === "review") showStage("publish");
       else if (action === "describe") fillMissingDescriptions();
+      else if (action === "shuffle") shuffleSelectedBeats();
       else void perform(action);
     };
     render();
     return restoreBatch();
   }
 
-  const api = { init, matchFiles, inferGenre, makeStemZip, audioDigests, suggestedDescription, processBeatQueue };
+  const api = { init, matchFiles, inferGenre, makeStemZip, audioDigests, suggestedDescription, processBeatQueue, shuffleCatalog };
   if (typeof module === "object" && module.exports) module.exports = api;
   else window.MBABulkBeatUpload = api;
 })();

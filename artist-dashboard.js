@@ -1528,7 +1528,11 @@ function renderSongTable() {
 const audioListMessage = document.querySelector("#artistAudioMessage");
 let savingAudioOrder = false;
 
-async function saveArtistReleaseOrder(releaseIds) {
+const catalogShuffleButtons = [...document.querySelectorAll("[data-shuffle-catalog], [data-undo-catalog-shuffle]")];
+const uploadCatalogMessage = document.getElementById("uploadCatalogMessage");
+let previousCatalogOrder;
+
+async function saveArtistReleaseOrder(releaseIds, { status = audioListMessage, shuffled = false } = {}) {
   if (savingAudioOrder) return;
   const artist = primaryArtist();
   const orderById = new Map(releaseIds.map((id, index) => [String(id), index]));
@@ -1545,10 +1549,11 @@ async function saveArtistReleaseOrder(releaseIds) {
   savingAudioOrder = true;
   const releases = artistReleases().filter((release) => orderById.has(String(release.id)));
   renderSongTable();
-  message(audioListMessage, "Saving audio order…", "pending");
+  message(status, "Saving audio order…", "pending");
   try {
-    currentStore = await window.MBA.saveStore({ releases });
-    message(audioListMessage, "Audio order saved.", "pending");
+    currentStore = await window.MBA.saveStore({ releases }, { artist: true });
+    message(status, shuffled ? "Catalog shuffled. The public catalog now uses this order." : "Audio order saved.", "pending");
+    return true;
   } catch (error) {
     currentStore.releases.forEach((release) => {
       if (release.artistId !== artist.id) return;
@@ -1556,11 +1561,47 @@ async function saveArtistReleaseOrder(releaseIds) {
       if (previous === undefined) delete release.catalogOrder;
       else release.catalogOrder = previous;
     });
-    message(audioListMessage, "The audio order could not be saved. Try again.", "error");
+    message(status, "The audio order could not be saved. Try again.", "error");
+    return false;
   } finally {
     savingAudioOrder = false;
     renderDashboardReleases();
   }
+}
+
+for (const button of catalogShuffleButtons) {
+  button.addEventListener("click", async () => {
+    if (savingAudioOrder) return;
+    const status = button.closest("#songEditorSection") ? uploadCatalogMessage : audioListMessage;
+    const releases = artistReleases().slice().sort(compareReleaseDisplayOrder);
+    if (releases.length < 2) {
+      message(status, "Add at least two releases to shuffle the catalog.", "pending");
+      return;
+    }
+
+    const ids = releases.map((release) => release.id);
+    const canUndo = previousCatalogOrder?.length === ids.length &&
+      previousCatalogOrder.every((id) => ids.includes(id));
+    const undo = button.hasAttribute("data-undo-catalog-shuffle");
+    if (undo && !canUndo) {
+      message(status, "The catalog changed after the shuffle. Use Reorder in Audio to adjust it.", "pending");
+      return;
+    }
+    const order = undo ? previousCatalogOrder : window.MBABulkBeatUpload.shuffleCatalog(releases).map((release) => release.id);
+    if (songSortSelect) songSortSelect.value = "custom";
+    catalogShuffleButtons.forEach((control) => { control.disabled = true; });
+    try {
+      if (await saveArtistReleaseOrder(order, { status, shuffled: !undo })) {
+        previousCatalogOrder = undo ? null : ids;
+        for (const control of catalogShuffleButtons) {
+          if (control.hasAttribute("data-undo-catalog-shuffle")) control.hidden = undo;
+        }
+        if (undo) message(status, "Previous catalog order restored.", "pending");
+      }
+    } finally {
+      catalogShuffleButtons.forEach((control) => { control.disabled = false; });
+    }
+  });
 }
 
 async function moveReleaseInCustomOrder(releaseId, direction) {

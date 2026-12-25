@@ -125,3 +125,20 @@ test("bulk queue runs two beats at a time and advances without waiting for the s
   await enqueue;
   assert.equal(finished, true);
 });
+
+
+test("catalog shuffle spreads numbered versions and genres without dropping releases", () => {
+  const { shuffleCatalog } = require("../bulk-beat-upload");
+  const releases = [
+    { id: 1, title: "Afro Trap Crownbeat 5.1", genre: "Trap Beats" },
+    { id: 2, title: "Afro Trap Crownbeat 5.2", genre: "Trap Beats" },
+    { id: 3, title: "Afro Trap Crownbeat 5.3", genre: "Trap Beats" },
+    { id: 4, title: "Afropop Mix 4 3.2", genre: "Pop Beats" },
+    { id: 5, title: "Afropop Mix 3.1", genre: "Pop Beats" },
+    { id: 6, title: "Dancehall 19.1", genre: "Dancehall Beats" },
+  ];
+  const shuffled = shuffleCatalog(releases, () => 0);
+  assert.deepEqual(shuffled.map(({ id }) => id).sort(), releases.map(({ id }) => id));
+  assert.ok(shuffled.every((item, index) => !index || item.genre !== shuffled[index - 1].genre));
+  assert.deepEqual(releases.map(({ id }) => id), [1, 2, 3, 4, 5, 6]);
+});

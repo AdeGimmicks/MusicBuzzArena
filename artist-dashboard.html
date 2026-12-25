@@ -181,6 +181,10 @@
                 </select>
               </label>
             </div>
+            <div class="file-editor-actions">
+              <button class="secondary-button" type="button" data-shuffle-catalog>Shuffle Catalog</button>
+              <button class="secondary-button" type="button" data-undo-catalog-shuffle hidden>Undo Shuffle</button>
+            </div>
             <p id="artistAudioMessage" class="form-message" role="status"></p>
             <div class="artist-song-table" id="artistSongTable"></div>
           </section>
@@ -229,9 +233,12 @@
             <div class="file-editor-actions">
               <a class="secondary-button" id="previewPublicSong" href="/music" target="_blank" rel="noreferrer">Preview Public Page</a>
               <button class="secondary-button" type="button" data-clear-release>New Audio</button>
+              <button class="secondary-button" type="button" data-shuffle-catalog>Shuffle Catalog</button>
+              <button class="secondary-button" type="button" data-undo-catalog-shuffle hidden>Undo Shuffle</button>
             </div>
           </div>
 
+          <p id="uploadCatalogMessage" class="form-message" role="status"></p>
           <section class="artist-console-card creator-form" id="bulkBeatUpload" aria-labelledby="bulkBeatHeading" hidden>
             <div class="bulk-beat-heading">
               <div>
@@ -290,6 +297,7 @@
                   <input type="checkbox" data-bulk-convert-all />
                   Generate MP3s from WAV for selected beats
                 </label>
+                <button class="secondary-button" type="button" data-bulk-action="shuffle">Shuffle Selected Beats</button>
                 <button class="secondary-button" type="button" data-bulk-action="describe">Generate Missing Descriptions</button>
               </div>
               <p class="field-note" data-bulk-tools-status role="status" hidden></p>
@@ -1041,7 +1049,7 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=live-beat-prices"></script>
-    <script src="/bulk-beat-upload.js?v=live-beat-prices"></script>
-    <script src="artist-dashboard.js?v=live-beat-prices"></script>
+    <script src="/bulk-beat-upload.js?v=catalog-shuffle"></script>
+    <script src="artist-dashboard.js?v=catalog-shuffle"></script>
   </body>
 </html>
