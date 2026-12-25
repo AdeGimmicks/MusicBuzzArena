@@ -40,7 +40,7 @@
     };
     if (pricing.productSubtotal != null) {
       row(subtotalLabel, pricing.productSubtotal);
-      row("Payment Processing Fee (included in advertised price)", pricing.paymentProcessingFee);
+      row("Stripe processing fee (included in total)", pricing.paymentProcessingFee);
       row("Applicable taxes", pricing.taxAmount ?? "Calculated at checkout");
     }
     row("Total Amount Due", pricing.totalAmountDue ?? priceLabel(pricing) + " before applicable taxes");

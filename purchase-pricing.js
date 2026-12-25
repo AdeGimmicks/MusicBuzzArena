@@ -50,8 +50,8 @@ function checkoutTaxBehavior() {
   return automaticTax ? { tax_behavior: "exclusive" } : {};
 }
 
-function checkoutPriceDescription(pricing, format) {
-  return `Product subtotal ${format(pricing.productSubtotal)}. Payment Processing Fee ${format(pricing.paymentProcessingFee)} is included in the advertised price.`;
+function checkoutPriceDescription(pricing, format, subtotalLabel = "Product subtotal") {
+  return `${subtotalLabel} ${format(pricing.productSubtotal)}. Stripe processing fee ${format(pricing.paymentProcessingFee)} is included in the total.`;
 }
 
 module.exports = { quotePurchase, matchesQuote, paidPricing, taxCheckoutOptions, checkoutTaxBehavior, checkoutPriceDescription };

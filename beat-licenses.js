@@ -115,7 +115,7 @@ function licensePdf(order, response) {
     ["Licensed to", order.buyer], ["Email", order.email], ["License", order.offer.name],
     ...(order.pricing ? [
       ["Product subtotal", usd(order.pricing.productSubtotal)],
-      ["Payment Processing Fee (included)", usd(order.pricing.paymentProcessingFee)],
+      ["Stripe processing fee (included in total)", usd(order.pricing.paymentProcessingFee)],
       ["Taxes", usd(order.pricing.taxAmount)],
     ] : []),
     ["Paid", usd(order.pricing?.totalAmountDue ?? order.offer.cents)], ["Date", order.paidAt.toISOString().slice(0, 10)],
@@ -241,7 +241,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       adaptive_pricing: { enabled: false }, ...taxCheckoutOptions(),
       payment_intent_data: { metadata, ...transfer },
       line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: pricing.advertisedTotal, ...checkoutTaxBehavior(),
-        product_data: { name: `${release.title} - ${offer.name}`, description: checkoutPriceDescription(pricing, usd) } } }],
+        product_data: { name: `${release.title} - ${offer.name}`, description: checkoutPriceDescription(pricing, usd, "Beat license price") } } }],
       success_url: `${site}/marketplace/beats?purchase=${id}&session_id={CHECKOUT_SESSION_ID}#${access}`,
       cancel_url: `${site}/marketplace/beats?cancelled=${id}#${access}`,
     }, { idempotencyKey: id }).catch(async (error) => {
