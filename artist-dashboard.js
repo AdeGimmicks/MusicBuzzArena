@@ -2181,6 +2181,8 @@ function setBeatUploadMode(mode) {
   songEditorSection.dataset.uploadMode = mode;
   beatUploadMode.hidden = mode !== "choose";
   document.getElementById("bulkBeatUpload").hidden = mode !== "bulk";
+  document.getElementById("bulkBeatFeedback").hidden = mode !== "bulk";
+  window.MBABulkBeatUpload.refreshVisibility?.(mode === "bulk");
   if (mode === "bulk") window.MBAProducerLicenses.restore();
 }
 
@@ -2764,7 +2766,7 @@ async function initDashboard() {
   setupUploadWizard();
   populateCountrySelect();
   window.MBABulkBeatUpload.init({
-    panel: document.getElementById("bulkBeatUpload"),
+    panel: songEditorSection,
     releaseForm,
     artist: primaryArtist(),
     getReleases: () => artistReleases(),

@@ -7628,3 +7628,93 @@ select:focus {
   .upload-wizard-progress li strong { display: block; }
   .upload-wizard-progress li::after { display: none; }
 }
+
+/* Artist Center upload workspace */
+.artist-console:has(#songEditorSection.is-active) .artist-console-sidebar {
+  background: #141414;
+  gap: 14px;
+}
+.artist-console:has(#songEditorSection.is-active) .artist-console-nav {
+  gap: 4px;
+}
+.artist-console:has(#songEditorSection.is-active) .artist-console-nav a {
+  min-height: 38px;
+  padding-block: 8px;
+}
+#songEditorSection {
+  --bulk-surface: #faf8f4;
+  --bulk-border: #e2dcd2;
+}
+#songEditorSection .artist-section-heading #uploadStatusTitle {
+  letter-spacing: -.035em;
+}
+#bulkBeatUpload, #bulkBeatReview {
+  border-color: var(--bulk-border);
+  border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(17, 20, 27, .06);
+  min-width: 0;
+}
+#bulkBeatReview[hidden], #bulkBeatFeedback[hidden], #bulkBeatReview [hidden] { display: none !important; }
+.bulk-beat-review { display: grid; gap: 10px; padding: clamp(12px, 2vw, 22px); }
+.bulk-beat-heading h3 { margin: 0; letter-spacing: -.02em; }
+.bulk-beat-heading p { margin: 4px 0 0; }
+.bulk-beat-picker-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+.bulk-beat-picker-grid fieldset {
+  display: grid;
+  gap: 8px;
+  background: var(--bulk-surface);
+  border: 1px solid var(--bulk-border);
+  padding: 10px;
+}
+.bulk-beat-file-title { display: flex; align-items: center; gap: 8px; }
+.bulk-beat-file-title > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  color: #775512;
+  background: #f5ebd3;
+  border-radius: 8px;
+}
+.bulk-beat-file-title strong, .bulk-beat-file-title small { display: block; }
+.bulk-beat-file-title small { color: #55504a; font-size: .72rem; }
+.bulk-beat-picker-grid .bulk-beat-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  min-height: 38px;
+  margin: 0;
+  padding: 6px;
+  border-style: dashed;
+}
+.bulk-beat-drop-text { color: #58544c; font-size: .75rem; }
+.bulk-beat-browse { background: #eee6d7; color: #211c14; border-radius: 4px; padding: 3px 7px; }
+.bulk-beat-select:hover .bulk-beat-browse { background: #f6d87e; }
+.bulk-beat-picker-grid .field-note { margin: 0; font-size: .75rem; }
+.bulk-beat-table th { background: #f3eee5; white-space: nowrap; }
+.bulk-beat-table th, .bulk-beat-table td { padding: 7px 8px; vertical-align: middle; }
+.bulk-beat-identity > * { vertical-align: middle; }
+.bulk-beat-name { display: inline-block; max-width: 100%; }
+.bulk-beat-name small:empty { display: none; }
+.bulk-beat-identity img { margin-inline-end: 6px; }
+.bulk-file-status { display: block; white-space: nowrap; color: #55504a; font-size: .8rem; }
+.bulk-file-status.is-present { color: #225f38; font-weight: 750; }
+.bulk-beat-row-status { font-weight: 800; }
+.bulk-beat-row-status[data-state="ready"] { color: #225f38; }
+.bulk-beat-row-status[data-state="draft"] { color: #79530d; }
+.bulk-beat-row-status[data-state="failed"] { color: #9a3128; }
+.bulk-beat-issue { color: #55504a; }
+.bulk-beat-issue:empty { display: none; }
+#bulkBeatReview .secondary-button { background: #fff; border: 1px solid #a5adba; color: #11141b; }
+#bulkBeatReview .bulk-beat-edit { min-height: 32px; padding: 5px 8px; }
+#bulkBeatReview [data-bulk-review] > .file-editor-actions { justify-content: flex-end; gap: 8px; }
+#bulkBeatFeedback > p { margin: 0; }
+#bulkBeatFeedback > p:empty { display: none; }
+#bulkBeatFeedback progress { width: 100%; accent-color: var(--gold); }
+@media (max-width: 720px) {
+  .bulk-beat-table .bulk-beat-identity { grid-column: 1 / -1; }
+  .bulk-beat-table .bulk-beat-identity::before,
+  .bulk-beat-table td[data-column="Edit"]::before { display: none; }
+}

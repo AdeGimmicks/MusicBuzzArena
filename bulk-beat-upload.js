@@ -202,6 +202,7 @@
 
   function init({ panel, releaseForm, artist, getReleases, refreshReleases, saveRelease, uploadArtwork, beatFiles, streamingLinks, renderLinkInputs, formLinks }) {
     const form = panel.querySelector("[data-bulk-review]");
+    const reviewPanel = panel.querySelector("#bulkBeatReview");
     const defaultsForm = panel.querySelector("[data-bulk-defaults]");
     const common = panel.querySelector("[data-bulk-common]");
     const rowsElement = panel.querySelector("[data-bulk-rows]");
@@ -353,62 +354,93 @@
 
     function renderRow(table, row, openId) {
       const tr = table.insertRow();
-      const identity = tr.insertCell();
+      const columns = ["Beat title", "MP3", "WAV", "Stems ZIP", "Artwork", "Status", "Edit"];
+      const [identity, mp3, wav, stems, artwork, progressCell, actions] = columns.map((label) => {
+        const cell = tr.insertCell();
+        cell.dataset.column = label;
+        return cell;
+      });
+      identity.className = "bulk-beat-identity";
       const include = field(identity, "", "checkbox", { checked: row.selected, disabled: busy || review || !editable(row) });
       include.setAttribute("aria-label", "Include " + row.values.title);
       include.onchange = () => { row.selected = include.checked; };
+      if (row.files.cover) identity.append(node("img", "", { src: urlFor(row.files.cover), alt: "", width: 36, height: 36 }));
       const title = node("strong", row.values.title);
-      identity.append(title);
-      const artwork = tr.insertCell();
-      if (row.files.cover) artwork.append(node("img", "", { src: urlFor(row.files.cover), alt: "", width: 42, height: 42 }));
-      else artwork.textContent = "—";
-      const genre = tr.insertCell();
-      const tempo = tr.insertCell();
-      const musicalKey = tr.insertCell();
-      const media = tr.insertCell();
-      for (const [kind, file] of Object.entries(row.files)) media.append(node("small", formats[kind] + " · " + file.name));
-      row.convertInput = null;
-      if (!row.files.mp3 && row.files.wav) {
-        if (row.generatedMp3) {
-          media.append(node("small", "MP3 generated from WAV"));
-        } else if (review || busy) {
-          if (row.convert) media.append(node("small", "MP3 will be generated from WAV"));
-        } else if (editable(row)) {
-          row.convertInput = field(media, "Generate MP3 from WAV", "checkbox", { checked: Boolean(row.convert) });
-        }
+      const description = node("small");
+      const prices = node("small");
+      const titleBlock = node("div", "", { className: "bulk-beat-name" });
+      titleBlock.append(title, description);
+      if (review) titleBlock.append(prices);
+      identity.append(titleBlock);
+      function fileStatus(cell, kind, text) {
+        const file = row.files[kind];
+        const badge = node("span", file ? "✓ Added" : text, { className: file ? "bulk-file-status is-present" : "bulk-file-status" });
+        if (file) badge.title = file.name;
+        cell.append(badge);
+        return badge;
       }
-      const price = tr.insertCell();
-      price.className = "bulk-beat-price-summary";
-      const progressCell = tr.insertCell();
-      row.status = node("small", row.note || "Ready to edit");
-      progressCell.append(row.status);
-      [...tr.cells].forEach((cell, index) => {
-        cell.dataset.column = ["Beat title", "Artwork", "Genre", "BPM", "Key", "Files", "Licenses", "Status"][index];
-      });
+      const mp3Status = fileStatus(mp3, "mp3", "— Missing");
+      fileStatus(wav, "wav", "— Missing");
+      fileStatus(stems, "stems", "— Optional");
+      fileStatus(artwork, "cover", "— Missing");
+      row.convertInput = null;
+      if (!row.files.mp3 && row.files.wav && !row.generatedMp3 && !review && !busy && editable(row)) {
+        row.convertInput = field(mp3, "Generate MP3 from WAV", "checkbox", { checked: Boolean(row.convert) });
+      }
+      row.status = node("small", "", { className: "bulk-beat-row-status" });
+      const issueNote = node("small", "", { className: "bulk-beat-issue" });
+      progressCell.append(row.status, issueNote);
       const detail = table.insertRow().insertCell();
       detail.colSpan = tr.cells.length;
-      const editor = node("details", "", { open: openId === row.id });
-      editor.hidden = busy || review || !editable(row);
-      detail.parentElement.hidden = editor.hidden;
-      editor.append(node("summary", "Edit beat details and licenses"));
+      detail.parentElement.id = "edit-" + row.id;
+      const edit = node("button", "Edit", { type: "button", className: "secondary-button bulk-beat-edit" });
+      edit.hidden = busy || review || !editable(row);
+      edit.setAttribute("aria-controls", detail.parentElement.id);
+      function toggleEditor(open) {
+        detail.parentElement.hidden = !open;
+        edit.setAttribute("aria-expanded", String(open));
+        edit.setAttribute("aria-label", (open ? "Close editor for " : "Edit ") + title.textContent);
+        edit.textContent = open ? "Done" : "Edit";
+      }
+      edit.onclick = () => {
+        toggleEditor(detail.parentElement.hidden);
+        if (!detail.parentElement.hidden) row.inputs.title.focus();
+      };
+      actions.append(edit);
+      toggleEditor(!edit.hidden && openId === row.id);
       const body = node("div", "", { className: "bulk-beat-editor" });
-      editor.append(body);
-      detail.append(editor);
+      detail.append(body);
       row.inputs = releaseFields(body, row.values);
       row.licenseInputs = licenseFields(body, row.licensing);
       row.fullListenInput = field(body, "Allow one free full listen", "checkbox", { checked: row.fullListen === true });
       function updateSummary() {
         title.textContent = row.inputs.title.value.trim() || "Untitled beat";
         include.setAttribute("aria-label", "Include " + title.textContent);
-        genre.textContent = [row.inputs.genre.value, row.inputs.secondaryGenre.value].filter(Boolean).join(" / ") || "—";
-        tempo.textContent = row.licenseInputs.bpm.value || "—";
-        musicalKey.textContent = row.licenseInputs.musicalKey.value || "—";
-        const selected = Object.entries(row.licenseInputs.licenses).filter(([, entry]) => entry.enabled.checked);
-        price.replaceChildren(...selected.map(([key, entry]) =>
-          node("small", catalog.tiers[key].name.replace(/ License$/, "") + " · $" + Number(entry.price.value).toFixed(2))));
-        if (!selected.length) price.textContent = "No enabled licenses";
+        const { bpm, musicalKey } = row.licenseInputs;
+        description.textContent = [row.inputs.genre.value, row.inputs.secondaryGenre.value,
+          bpm.value && bpm.value + " BPM", musicalKey.value].filter(Boolean).join(" · ");
+        const convert = row.convertInput?.checked ?? row.convert;
+        if (!row.files.mp3 && (row.generatedMp3 || convert)) {
+          mp3Status.textContent = row.generatedMp3 ? "✓ Generated" : "Will generate";
+          mp3Status.classList.toggle("is-present", row.generatedMp3 === true);
+        } else if (!row.files.mp3) {
+          mp3Status.textContent = row.files.preview ? "Preview only" : "— Missing";
+        }
+
+        const licensing = licensingOf(row.licenseInputs);
+        prices.textContent = Object.entries(licensing.licenses).filter(([, tier]) => tier.enabled)
+          .map(([key, tier]) => catalog.tiers[key].name.replace(/ License$/, "") + " $" + (tier.cents / 100).toFixed(2)).join(" · ");
+        const issue = validate({ ...row, convert, values: valueOf(row.inputs), licensing }, true);
+        row.status.dataset.state = row.state === "failed" || row.state === "duplicate" ? row.state
+          : row.state === "published" || !issue ? "ready" : "draft";
+        row.status.textContent = row.state === "draft" && issue ? "Draft saved"
+          : row.note && row.state !== "draft" ? row.note : issue ? "Needs attention" : "Ready to publish";
+        row.status.title = issue;
+        issueNote.textContent = editable(row) && !busy ? issue : "";
+
       }
       mediaEditors(body, row, updateSummary);
+      row.convertInput?.addEventListener("change", updateSummary);
       const links = node("details");
       links.append(node("summary", "Streaming links and embeds"));
       row.links = node("div", "", { className: "form-row" });
@@ -457,18 +489,24 @@
       rowsElement.append(section);
     }
 
+    function refreshVisibility(inBulk) {
+      reviewPanel.hidden = !inBulk || form.hidden;
+    }
+    window.MBABulkBeatUpload.refreshVisibility = refreshVisibility;
+
     function render(openId) {
       for (const url of objectUrls) URL.revokeObjectURL(url);
       objectUrls.clear();
       rowsElement.replaceChildren();
       form.hidden = !catalog || (!rows.length && !unmatched.length);
+      refreshVisibility(panel.dataset.uploadMode === "bulk");
       common.hidden = busy || review || !rows.some(editable);
       renderUnmatched();
       if (rows.length) {
         const wrapper = node("div", "", { className: "bulk-beat-table" });
         const table = node("table");
         const heading = table.createTHead().insertRow();
-        for (const label of ["Beat title", "Artwork", "Genre", "BPM", "Key", "Files", "Licenses", "Status"]) {
+        for (const label of ["Beat title", "MP3", "WAV", "Stems ZIP", "Artwork", "Status", "Edit"]) {
           heading.append(node("th", label, { scope: "col" }));
         }
         for (const row of rows) {
@@ -492,7 +530,7 @@
           ? `${matched} matched${unassigned ? ` · ${unassigned} to match` : ""}`
           : `No ${{ mp3: "MP3s", wav: "WAVs", stems: "stems", cover: "artwork" }[kind]} selected`;
       }
-      if (openId) rowsElement.querySelector("details[open] .bulk-beat-editor input")?.focus();
+      if (openId) rowsElement.querySelector('[aria-expanded="true"].bulk-beat-edit')?.focus();
     }
 
     async function addSelection(files, expected) {
@@ -591,9 +629,11 @@
         return "BPM must be a whole number from 1 to 400.";
       }
       if (!publishing) return "";
-      if (!row.files.cover || !row.values.songBio || !row.values.cityState || !row.values.country) {
-        return "Add artwork, a description, city / state, and country before publishing.";
-      }
+      const missing = [
+        !row.files.cover && "artwork", !row.values.songBio && "description",
+        !row.values.cityState && "city / state", !row.values.country && "country",
+      ].filter(Boolean);
+      if (missing.length) return "Add " + missing.join(", ") + ".";
       const available = new Set(Object.keys(row.files));
       if ((row.convert || row.generatedMp3) && available.has("wav")) available.add("mp3");
       if (!available.has("mp3") && !available.has("preview")) return "Add an MP3 preview or enable WAV-to-MP3 conversion.";

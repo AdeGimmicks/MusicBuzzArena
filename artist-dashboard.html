@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=upload-step-navigation" />
+    <link rel="stylesheet" href="styles.css?v=bulk-review-workspace" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -233,31 +233,43 @@
 
           <section class="artist-console-card creator-form" id="bulkBeatUpload" aria-labelledby="bulkBeatHeading" hidden>
             <div class="bulk-beat-heading">
-              <h3 id="bulkBeatHeading" tabindex="-1">Bulk beat upload</h3>
+              <div>
+                <h3 id="bulkBeatHeading" tabindex="-1">Bulk beat upload</h3>
+                <p class="field-note">Files with matching beat names are grouped automatically.</p>
+              </div>
               <button class="secondary-button" type="button" id="bulkBeatBack">Back to release type</button>
             </div>
-            <p class="field-note">Add what you have, then save drafts or review for publishing. Use the same beat name across formats so the files match automatically.</p>
             <div class="bulk-beat-picker-grid">
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="mp3">
-                <legend>MP3</legend>
-                <label class="bulk-beat-select"><span>Choose MP3 files</span><input type="file" data-bulk-files="mp3" multiple accept=".mp3"></label>
+                <legend class="sr-only">MP3</legend>
+                <div class="bulk-beat-file-title" aria-hidden="true"><span>♫</span><div><strong>MP3</strong><small>MP3 files</small></div></div>
+                <label class="bulk-beat-select"><span class="bulk-beat-drop-text" aria-hidden="true">↓ &nbsp; Drop files here</span><span class="bulk-beat-browse" aria-hidden="true">Browse files</span><input aria-label="Choose MP3 files" type="file" data-bulk-files="mp3" multiple accept=".mp3"></label>
                 <p class="field-note" data-bulk-count="mp3">No MP3s selected</p>
               </fieldset>
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="wav">
-                <legend>WAV</legend>
-                <label class="bulk-beat-select"><span>Choose WAV files</span><input type="file" data-bulk-files="wav" multiple accept=".wav"></label>
+                <legend class="sr-only">WAV</legend>
+                <div class="bulk-beat-file-title" aria-hidden="true"><span>▥</span><div><strong>WAV</strong><small>WAV files</small></div></div>
+                <label class="bulk-beat-select"><span class="bulk-beat-drop-text" aria-hidden="true">↓ &nbsp; Drop files here</span><span class="bulk-beat-browse" aria-hidden="true">Browse files</span><input aria-label="Choose WAV files" type="file" data-bulk-files="wav" multiple accept=".wav"></label>
                 <p class="field-note" data-bulk-count="wav">No WAVs selected</p>
               </fieldset>
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="stems">
-                <legend>Stems ZIP</legend>
-                <label class="bulk-beat-select"><span>Choose stems ZIPs</span><input type="file" data-bulk-files="stems" multiple accept=".zip"></label>
+                <legend class="sr-only">Stems ZIP</legend>
+                <div class="bulk-beat-file-title" aria-hidden="true"><span>▤</span><div><strong>Stems ZIP</strong><small>ZIP packages</small></div></div>
+                <label class="bulk-beat-select"><span class="bulk-beat-drop-text" aria-hidden="true">↓ &nbsp; Drop files here</span><span class="bulk-beat-browse" aria-hidden="true">Browse files</span><input aria-label="Choose stems ZIPs" type="file" data-bulk-files="stems" multiple accept=".zip"></label>
                 <p class="field-note" data-bulk-count="stems">No stems selected</p>
               </fieldset>
               <fieldset class="bulk-beat-file-picker" data-bulk-zone="cover">
-                <legend>Artwork</legend>
-                <label class="bulk-beat-select"><span>Choose artwork</span><input type="file" data-bulk-files="cover" multiple accept=".jpg,.jpeg,.png,.webp,.gif"></label>
+                <legend class="sr-only">Artwork</legend>
+                <div class="bulk-beat-file-title" aria-hidden="true"><span>▧</span><div><strong>Artwork</strong><small>JPG, PNG, WebP or GIF</small></div></div>
+                <label class="bulk-beat-select"><span class="bulk-beat-drop-text" aria-hidden="true">↓ &nbsp; Drop files here</span><span class="bulk-beat-browse" aria-hidden="true">Browse files</span><input aria-label="Choose artwork" type="file" data-bulk-files="cover" multiple accept=".jpg,.jpeg,.png,.webp,.gif"></label>
                 <p class="field-note" data-bulk-count="cover">No artwork selected</p>
               </fieldset>
+            </div>
+          </section>
+
+          <section class="artist-console-card bulk-beat-review" id="bulkBeatReview" aria-labelledby="bulkBeatReviewHeading" hidden>
+            <div class="bulk-beat-heading">
+              <h3 id="bulkBeatReviewHeading">Review beats</h3>
             </div>
             <details data-bulk-common hidden>
               <summary>Common settings</summary>
@@ -267,15 +279,18 @@
               <div data-bulk-rows></div>
               <div class="file-editor-actions">
                 <button class="secondary-button" type="button" data-bulk-action="draft">Save Drafts</button>
-                <button class="primary-button" type="button" data-bulk-action="review">Review All Beats</button>
+                <button class="primary-button" type="button" data-bulk-action="review">Review &amp; publish</button>
                 <button class="secondary-button" type="button" data-bulk-action="edit" hidden>Back to Editing</button>
                 <button class="primary-button" type="button" data-bulk-action="publish" hidden>Publish Reviewed Beats</button>
                 <button class="secondary-button" type="button" data-bulk-action="retry" hidden>Retry Failed Uploads</button>
               </div>
             </form>
+          </section>
+
+          <div id="bulkBeatFeedback" hidden>
             <p class="form-message" data-bulk-status role="status"></p>
             <progress data-bulk-progress aria-label="Batch upload progress" hidden></progress>
-          </section>
+          </div>
 
           <nav class="upload-wizard-progress" id="uploadWizardProgress" aria-label="Upload progress">
             <ol>
@@ -1008,7 +1023,7 @@
     <script src="public-context.js"></script>
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=bulk-beat-transport"></script>
-    <script src="/bulk-beat-upload.js?v=3"></script>
-    <script src="artist-dashboard.js?v=upload-step-navigation"></script>
+    <script src="/bulk-beat-upload.js?v=4"></script>
+    <script src="artist-dashboard.js?v=bulk-review-workspace"></script>
   </body>
 </html>
