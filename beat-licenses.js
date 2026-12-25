@@ -516,11 +516,17 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     const store = await readStore();
     if (route === "checkout" && method === "POST") return checkout(request, response, collections, store);
     if (route === "catalog" && method === "GET") {
-      const ids = (store.releases || []).filter((release) => release.status === "approved" && release.releaseType === "Beat / Instrumental").map((release) => release.id);
+      const releases = new Map((store.releases || [])
+        .filter((release) => release.status === "approved" && release.releaseType === "Beat / Instrumental")
+        .map((release) => [release.id, release]));
+      const ids = [...releases.keys()];
       const records = await beats.find({ _id: { $in: ids }, activatedAt: { $exists: true } }).toArray();
       return sendJson(response, 200, { beats: records.map((config) => ({
         releaseId: config._id, bpm: config.bpm, key: config.musicalKey, sold: !!config.sold,
-        preview: hasPreview(config.files), licenseOptions: config.sold ? [] : licenseOptions(config),
+        preview: hasPreview(config.files),
+        allowComplimentaryFullListen: releases.get(config._id)?.allowComplimentaryFullListen === true &&
+          Boolean(config.files?.mp3?.id || config.files?.wav?.id),
+        licenseOptions: config.sold ? [] : licenseOptions(config),
         offers: offers(config).map((offer) => ({
           ...offer, waiting: offer.key === "exclusive" && config.legacyCheckoutUntil > new Date(),
         })), revision: config.revision,

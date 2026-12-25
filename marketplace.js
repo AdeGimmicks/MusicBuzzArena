@@ -108,10 +108,11 @@
     const tempo = Number(config?.bpm || release.bpm);
     details.append(title, element("p", [release.genre, tempo > 0 ? tempo + " BPM" : "", config?.key, artist.name].filter(Boolean).join(" · ")));
     const actions = element("div", "", "market-beat-actions");
-    if (config?.preview) {
-      const preview = element("button", release.allowComplimentaryFullListen ? "Listen" : "Preview", "market-button outline");
+    const allowFullListen = config?.allowComplimentaryFullListen ?? release.allowComplimentaryFullListen === true;
+    if (config?.preview || allowFullListen) {
+      const preview = element("button", allowFullListen ? "Listen" : "Preview", "market-button outline");
       preview.type = "button";
-      preview.onclick = () => window.MBABeatStore.preview(release, preview);
+      preview.onclick = () => window.MBABeatStore.preview({ ...release, allowComplimentaryFullListen: allowFullListen }, preview);
       actions.append(preview);
     } else if (release.audioUrl && !config) {
       const preview = link("", target + "#previewButton", "market-preview");
@@ -237,6 +238,7 @@
 
   function render() {
     if (!listings) return;
+    window.MBABeatStore?.stopPreview?.();
     const { category, query } = state;
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     let matches = 0;

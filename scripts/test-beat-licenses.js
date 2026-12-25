@@ -287,7 +287,9 @@ test("an opted-in beat grants a single private full listen per browser and prefe
     }
     const route = "full-listen?release=beat";
     assert.deepEqual((await call(route, { browser })).json(), { available: false });
+    assert.equal((await call("catalog")).json().beats[0].allowComplimentaryFullListen, false);
     beat.allowComplimentaryFullListen = true;
+    assert.equal((await call("catalog")).json().beats[0].allowComplimentaryFullListen, true);
     const claims = await Promise.all([call(route, { browser }), call(route, { browser })]);
     const available = claims.map((claim) => claim.json()).filter((claim) => claim.available);
     assert.equal(available.length, 1);

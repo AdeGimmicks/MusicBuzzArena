@@ -313,7 +313,8 @@ function trackRow(release, artist, artistReleases = []) {
   const platformLinks = releasePlatformLinks(release);
   const tracks = releaseTracks(release);
   const downloadUrl = releasePublicUrl("download", release, artist);
-  const listenUrl = isDownloadOnlyRelease(release) ? downloadUrl : releasePublicUrl("listen", release, artist);
+  const isBeat = isDownloadOnlyRelease(release);
+  const listenUrl = releasePublicUrl("listen", release, artist);
   const trackList = tracks.length > 1
     ? `<div class="music-track-list">
         <p>Track List</p>
@@ -349,7 +350,9 @@ function trackRow(release, artist, artistReleases = []) {
           ${moods[1] ? `<div><dt>Mood 2</dt><dd>${moods[1]}</dd></div>` : ""}
         </dl>
         <div class="music-release-actions" aria-label="${title} actions">
-          <a class="music-capsule music-capsule-listen" href="${listenUrl}">Listen</a>
+          ${isBeat
+            ? `<button class="music-capsule music-capsule-listen" type="button" data-catalog-beat-player>${release.allowComplimentaryFullListen === true ? "Listen" : "Preview"}</button>`
+            : `<a class="music-capsule music-capsule-listen" href="${listenUrl}">Listen</a>`}
           <a class="music-capsule music-capsule-download" href="${downloadUrl}">Download</a>
         </div>
         ${trackList}
@@ -389,6 +392,8 @@ function trackRow(release, artist, artistReleases = []) {
     }
   `;
 
+  const beatPlayer = row.querySelector("[data-catalog-beat-player]");
+  beatPlayer?.addEventListener("click", () => window.MBABeatStore.preview(release, beatPlayer));
   row.querySelector(".music-capsule-listen")?.addEventListener("click", () => {
     window.MBA.trackVisitorEvent({
       eventType: "listen_click",
@@ -443,6 +448,7 @@ function renderTopTracks(releases, artist) {
   renderedMusicReleases = releases;
   renderedMusicArtist = artist;
   artistTrackList.setAttribute("aria-busy", "false");
+  window.MBABeatStore?.stopPreview?.();
   artistTrackList.replaceChildren();
 
   if (!releases.length) {
