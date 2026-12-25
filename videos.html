@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Videos | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=artist-catalog-navigation" />
   </head>
   <body class="artist-body">
     <!-- ==================================================
@@ -58,7 +58,7 @@
               <iframe
                 id="mainVideoFrame"
                 loading="lazy"
-                title="Too Late To Quit by Focuzman"
+                title="Artist music video"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 referrerpolicy="strict-origin-when-cross-origin"
                 allowfullscreen
@@ -66,12 +66,12 @@
             </div>
             <div class="video-copy">
               <p class="eyebrow">YouTube</p>
-              <h2 id="mainVideoTitle">Focuzman Video</h2>
-              <a id="mainVideoLink" class="primary-button" href="https://www.youtube.com/watch?v=5-YcPo7bsqs" target="_blank" rel="noreferrer">Watch on YouTube</a>
+              <h2 id="mainVideoTitle">Music video</h2>
+              <a id="mainVideoLink" class="primary-button" hidden target="_blank" rel="noreferrer">Watch on YouTube</a>
             </div>
           </article>
         </div>
-        <a id="moreVideosLink" class="video-more-link" href="https://www.youtube.com/@Focuzman/videos" target="_blank" rel="noreferrer">Watch more videos from Focuzman</a>
+        <a id="moreVideosLink" class="video-more-link" hidden target="_blank" rel="noreferrer">Watch more videos</a>
 
         <div class="video-section-heading">
           <h2>Short videos</h2>
@@ -82,7 +82,7 @@
               <iframe
                 id="shortVideoFrame"
                 loading="lazy"
-                title="Focuzman YouTube Short"
+                title="Artist YouTube Short"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 referrerpolicy="strict-origin-when-cross-origin"
                 allowfullscreen
@@ -90,20 +90,14 @@
             </div>
             <div>
               <strong>YouTube Shorts</strong>
-              <span>Watch this short on the website.</span>
+              <a id="shortVideoLink" class="video-more-link" target="_blank" rel="noreferrer" hidden>Watch on YouTube</a>
             </div>
           </article>
-          <article class="short-video-card">
-            <div class="short-video-placeholder">
-              <span>TikTok</span>
-            </div>
-            <div>
-              <strong>TikTok</strong>
-              <span>TikTok videos will appear here.</span>
-            </div>
+          <article class="short-video-card" id="externalShortCard" hidden>
+            <a id="externalShortLink" class="video-more-link" target="_blank" rel="noreferrer" hidden>Watch short video</a>
           </article>
         </div>
-        <a id="moreShortsLink" class="video-more-link" href="https://www.youtube.com/@Focuzman/shorts" target="_blank" rel="noreferrer">Watch more shorts from Focuzman</a>
+        <a id="moreShortsLink" class="video-more-link" hidden target="_blank" rel="noreferrer">Watch more shorts</a>
       </section>
     </main>
 
@@ -152,6 +146,6 @@
     <script defer src="mba-storage.js?v=public-catalog"></script>
     <script defer src="public-context.js?v=public-catalog"></script>
     <script defer src="platform-config.js"></script>
-    <script defer src="videos.js?v=public-catalog"></script>
+    <script defer src="videos.js?v=saved-video-links"></script>
   </body>
 </html>

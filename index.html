@@ -13,7 +13,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=balanced-artist-profile" />
+    <link rel="stylesheet" href="styles.css?v=artist-catalog-navigation" />
   </head>
   <body class="site-page-body">
 
@@ -56,17 +56,17 @@
             <h2 id="homeArtistName">Independent Artist</h2>
             <div class="home-socials icon-links" id="homeSocialLinks" aria-label="Artist social links"></div>
           </div>
-          <div class="feature-bio-block">
-            <p id="homeArtistBio">Artist biography will appear here after the artist saves a profile.</p>
+          <div class="feature-bio-block" hidden>
+            <p id="homeArtistBio"></p>
             <button class="bio-toggle" id="homeBioToggle" type="button" hidden>More</button>
           </div>
-
+          <a class="bio-toggle" id="homeVideoLink" hidden>Watch videos</a>
         </div>
       </section>
 
       <section class="section-shell artist-home-shell" id="artistHome">
         <div class="section-heading">
-          <h2 id="homeSongsHeading">Singles by Artist</h2>
+          <h2 id="homeSongsHeading" tabindex="-1">Music by Artist</h2>
         </div>
 
         <!-- ==================================================
@@ -83,6 +83,11 @@
             <div class="home-release-loading" aria-hidden="true"></div>
           </div>
         </section>
+        <nav class="home-catalog-pagination" id="homeCatalogPagination" aria-label="Release pages" hidden>
+          <button type="button" class="secondary-button" id="homeCatalogPrevious">← Previous</button>
+          <span id="homeCatalogRange" aria-live="polite"></span>
+          <button type="button" class="secondary-button" id="homeCatalogNext">Next →</button>
+        </nav>
       </section>
 
     </main>
@@ -125,6 +130,7 @@
     <script defer src="mba-storage.js?v=public-catalog"></script>
     <script defer src="public-context.js?v=public-catalog"></script>
     <script defer src="platform-config.js"></script>
-    <script defer src="script.js?v=artist-profile-banner"></script>
+    <script defer src="beat-storefront.js?v=home-preview"></script>
+    <script defer src="script.js?v=full-artist-catalog"></script>
   </body>
 </html>

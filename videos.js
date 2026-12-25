@@ -56,14 +56,21 @@ function applyFrame(frame, url) {
 }
 
 function applyLink(link, href) {
-  if (!link) return;
+  if (!link) return false;
+  try {
+    const url = new URL(href);
+    href = ["https:", "http:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    href = "";
+  }
   if (!href) {
     link.hidden = true;
     link.removeAttribute("href");
-    return;
+    return false;
   }
   link.hidden = false;
   link.href = href;
+  return true;
 }
 
 function slugify(value) {
@@ -139,6 +146,9 @@ async function renderVideos() {
   if (title) title.textContent = videos.mainVideoTitle || `${artistName} Video`;
 
   applyLink(document.querySelector("#mainVideoLink"), videos.mainVideoUrl);
+  applyLink(document.querySelector("#shortVideoLink"), videos.shortVideoUrl);
+  const externalShort = document.querySelector("#externalShortCard");
+  if (externalShort) externalShort.hidden = !applyLink(document.querySelector("#externalShortLink"), videos.tiktokUrl);
   applyLink(document.querySelector("#moreVideosLink"), videos.moreVideosUrl);
   applyLink(document.querySelector("#moreShortsLink"), videos.moreShortsUrl);
 

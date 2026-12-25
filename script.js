@@ -113,7 +113,7 @@ function setArtistNav(artist) {
 function renderHomeArtist(artist) {
   const name = artist?.name || "Independent Artist";
   const photo = artist?.photo || "Mba Logos/MusicBusiness Logo.png";
-  const bio = artist?.bio || "Artist biography will appear here after the artist saves a profile.";
+  const bio = String(artist?.bio || "").trim();
   const bannerNode = document.querySelector("#homeArtistBanner");
   const photoNode = document.querySelector("#homeArtistPhoto");
   const nameNode = document.querySelector("#homeArtistName");
@@ -138,8 +138,9 @@ function renderHomeArtist(artist) {
     photoNode.alt = `${name} profile photo`;
   }
   if (nameNode) nameNode.textContent = name;
-  if (songsHeading) songsHeading.textContent = `Singles by ${name}`;
+  if (songsHeading) songsHeading.textContent = `${artist?.publicCatalogLabel === "Beats" ? "Beats" : "Music"} by ${name}`;
   if (bioNode) {
+    bioNode.closest(".feature-bio-block").hidden = !bio;
     bioNode.textContent = bio;
     bioNode.classList.remove("is-expanded");
   }
@@ -152,7 +153,12 @@ function renderHomeArtist(artist) {
       bioToggle.textContent = expanded ? "Less" : "More";
     };
   }
-  if (videoLink && artist?.id) videoLink.href = `/${artistSlug(artist)}/videos`;
+  if (videoLink) {
+    const hasVideos = ["mainVideoUrl", "shortVideoUrl", "tiktokUrl", "moreVideosUrl", "moreShortsUrl"]
+      .some((key) => artist?.videos?.[key]);
+    videoLink.hidden = !hasVideos;
+    if (hasVideos) videoLink.href = `/${artistSlug(artist)}/videos`;
+  }
 
   if (!socialsNode) return;
   socialsNode.replaceChildren();
@@ -180,18 +186,9 @@ function renderHomeArtist(artist) {
 function releaseCard(release, artist) {
   const card = document.createElement("article");
   card.className = "release-card";
-  const actionUrl = releasePublicUrl(isDownloadOnlyRelease(release) ? "download" : "listen", release, artist);
-  const actionLabel = isDownloadOnlyRelease(release) ? "Download" : "Listen";
-  card.dataset.search = [
-    release.title,
-    artist?.name || release.artistName,
-    release.genre,
-    release.secondaryGenre,
-    release.releaseType,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
+  const isBeat = isDownloadOnlyRelease(release);
+  const actionUrl = releasePublicUrl(isBeat ? "download" : "listen", release, artist);
+  const actionLabel = isBeat ? "Download" : "Listen";
   card.dataset.href = actionUrl;
   card.tabIndex = 0;
   card.setAttribute("role", "link");
@@ -205,11 +202,14 @@ function releaseCard(release, artist) {
       <h3>${release.title || "Untitled release"}</h3>
       <span>${artist?.name || release.artistName || "Independent Artist"}</span>
       <div class="mini-actions">
+        ${isBeat ? `<button type="button" class="listen-action" data-home-beat-player>${release.allowComplimentaryFullListen === true ? "Listen" : "Preview"}</button>` : ""}
         <a class="listen-action" href="${actionUrl}">${actionLabel}</a>
       </div>
     </div>
   `;
-  card.querySelector(".listen-action")?.addEventListener("click", () => {
+  const preview = card.querySelector("[data-home-beat-player]");
+  preview?.addEventListener("click", () => window.MBABeatStore.preview(release, preview));
+  card.querySelector("a.listen-action")?.addEventListener("click", () => {
     window.MBA.trackVisitorEvent({
       eventType: isDownloadOnlyRelease(release) ? "download_click" : "listen_click",
       activity: isDownloadOnlyRelease(release) ? "Clicked Download" : "Clicked Listen",
@@ -221,11 +221,11 @@ function releaseCard(release, artist) {
     });
   });
   card.addEventListener("click", (event) => {
-    if (event.target.closest("a")) return;
+    if (event.target.closest("a, button")) return;
     window.location.href = actionUrl;
   });
   card.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
+    if (event.target !== card || (event.key !== "Enter" && event.key !== " ")) return;
     event.preventDefault();
     window.location.href = actionUrl;
   });
@@ -247,24 +247,36 @@ function artistCard(artist, releases) {
   return card;
 }
 
-function applyHomeSearch() {
-  const input = document.querySelector("#homeSearch");
-  const grid = document.querySelector("#latestSongsGrid");
-  if (!input || !grid) return;
+const homePageSize = 20;
+let homePage = 0;
+let homeReleases = [];
+let homeStore;
 
-  const query = input.value.trim().toLowerCase();
-  const cards = [...grid.querySelectorAll(".release-card")];
-  grid.querySelector(".search-empty-state")?.remove();
+function renderHomeCatalog() {
+  if (!homeStore) return;
+  const query = document.querySelector("#homeSearch").value.trim().toLowerCase();
+  const artistById = new Map(homeStore.artists.map((artist) => [artist.id, artist]));
+  const filtered = homeReleases.filter((release) => [
+    release.title, artistById.get(release.artistId)?.name || release.artistName,
+    release.genre, release.secondaryGenre, release.releaseType,
+  ].filter(Boolean).join(" ").toLowerCase().includes(query));
+  const lastPage = Math.max(0, Math.ceil(filtered.length / homePageSize) - 1);
+  homePage = Math.min(homePage, lastPage);
+  const start = homePage * homePageSize;
+  const page = filtered.slice(start, start + homePageSize);
+  const pagination = document.querySelector("#homeCatalogPagination");
+  pagination.hidden = lastPage === 0;
+  document.querySelector("#homeCatalogPrevious").disabled = homePage === 0;
+  document.querySelector("#homeCatalogNext").disabled = homePage === lastPage;
+  document.querySelector("#homeCatalogRange").textContent = `${start + 1}–${start + page.length} of ${filtered.length}`;
+  renderShelf(document.querySelector("#latestSongsGrid"), page, artistById,
+    query ? "No releases matched your search." : "No releases yet.");
+}
 
-  cards.forEach((card) => {
-    card.hidden = Boolean(query) && !card.dataset.search.includes(query);
-  });
-
-  if (query && cards.length && !cards.some((card) => !card.hidden)) {
-    const empty = emptyShelf("No songs matched your search.");
-    empty.classList.add("search-empty-state");
-    grid.append(empty);
-  }
+function changeHomePage(offset) {
+  homePage += offset;
+  renderHomeCatalog();
+  document.querySelector("#homeSongsHeading").focus();
 }
 
 function emptyShelf(text) {
@@ -274,19 +286,19 @@ function emptyShelf(text) {
   return empty;
 }
 
-function renderShelf(container, releases, store, emptyText) {
+function renderShelf(container, releases, artistById, emptyText) {
   if (!container) return;
   container.setAttribute("aria-busy", "false");
+  window.MBABeatStore?.stopPreview();
   container.replaceChildren();
-  const visibleReleases = releases.slice(0, 20);
 
-  if (!visibleReleases.length) {
+  if (!releases.length) {
     container.append(emptyShelf(emptyText));
     return;
   }
 
-  visibleReleases.forEach((release) => {
-    const artist = store.artists.find((item) => item.id === release.artistId);
+  releases.forEach((release) => {
+    const artist = artistById.get(release.artistId);
     container.append(releaseCard(release, artist));
   });
 }
@@ -294,9 +306,12 @@ function renderShelf(container, releases, store, emptyText) {
 function currentStoreSnapshot(store) {
   const page = window.location.pathname || "/home";
   const releaseKey = (store.releases || [])
-    .map((release) => `${release.id}:${release.title}:${release.genre}:${release.status}:${release.cover}:${release.audioUrl}:${release.allowComplimentaryFullListen}`)
+    .map((release) => JSON.stringify([release.id, release.title, release.genre, release.secondaryGenre,
+      release.status, release.cover, release.audioUrl, release.allowComplimentaryFullListen,
+      release.catalogOrder, release.createdAt, release.releaseDate, release.releaseType, release.downloadOnly, release.slug]))
     .join("|");
-  const artistKey = (store.artists || []).map((artist) => `${artist.id}:${artist.status}`).join("|");
+  const artistKey = JSON.stringify((store.artists || []).map(({ id, status, slug, handle, name, photo, banner, bio, socials, videos }) =>
+    [id, status, slug, handle, name, photo, banner, bio, socials, videos]));
   return `${page}::${releaseKey}::${artistKey}`;
 }
 
@@ -319,7 +334,7 @@ let lastHomeSnapshot = "";
 async function renderHome(force = false, initial = false) {
   const store = (initial && window.MBA.readInitialCatalog()) || await window.MBA.loadStore({ force });
   const snapshot = renderedSnapshot(store);
-  if (!force && snapshot === lastHomeSnapshot) return;
+  if (snapshot === lastHomeSnapshot) return;
   lastHomeSnapshot = snapshot;
 
   applySiteContent(store);
@@ -355,22 +370,22 @@ async function renderHome(force = false, initial = false) {
   }
   renderHomeArtist(pageArtist);
 
-  const artistReleases = approved
+  homeStore = store;
+  homeReleases = approved
     .filter((release) => release.artistId === pageArtist?.id)
     .sort(compareReleaseDisplayOrder);
-  renderShelf(
-    document.querySelector("#latestSongsGrid"),
-    artistReleases,
-    store,
-    "Approved songs will appear here after this artist uploads music."
-  );
-  applyHomeSearch();
+  renderHomeCatalog();
 }
 
 renderHome(true, true);
 
 window.addEventListener("mba:store-saved", () => renderHome(true));
-document.querySelector("#homeSearch")?.addEventListener("input", applyHomeSearch);
+document.querySelector("#homeSearch")?.addEventListener("input", () => {
+  homePage = 0;
+  renderHomeCatalog();
+});
+document.querySelector("#homeCatalogPrevious").addEventListener("click", () => changeHomePage(-1));
+document.querySelector("#homeCatalogNext").addEventListener("click", () => changeHomePage(1));
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) renderHome(true);
 });

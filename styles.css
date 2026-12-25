@@ -7910,3 +7910,39 @@ select:focus {
   #songEditorSection .upload-wizard-actions { gap: 6px; }
   #songEditorSection .upload-wizard-actions button { padding-inline: 6px; }
 }
+
+.feature-bio-block[hidden],
+.home-catalog-pagination[hidden],
+.video-card[hidden],
+.short-video-card[hidden] { display: none; }
+
+.home-catalog-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-block-start: 22px;
+}
+
+.artist-home-shell .mini-actions button {
+  min-height: 40px;
+  border: 1px solid #12151d;
+  border-radius: 6px;
+  padding: 6px 12px;
+  background: var(--gold);
+  color: #12151d;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.artist-home-shell .mini-actions:has([data-home-beat-player]) {
+  flex-wrap: wrap;
+}
+
+.artist-home-shell .mini-actions:has([data-home-beat-player]) > * {
+  flex: 1 1 76px;
+  min-width: 0;
+  font-size: .76rem;
+}

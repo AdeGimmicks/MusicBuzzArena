@@ -309,7 +309,7 @@ function trackRow(release, artist, artistReleases = []) {
     .map((mood) => String(mood).trim())
     .filter(Boolean)
     .slice(0, 2);
-  const otherReleases = artistReleases.filter((item) => item.id !== release.id).slice(0, 8);
+  const otherReleases = artistReleases.filter((item) => item.id !== release.id);
   const platformLinks = releasePlatformLinks(release);
   const tracks = releaseTracks(release);
   const downloadUrl = releasePublicUrl("download", release, artist);
@@ -366,7 +366,7 @@ function trackRow(release, artist, artistReleases = []) {
     ${
       otherReleases.length
         ? `<section class="music-more-by" aria-label="More releases from ${artistName}">
-            <h2>More from ${artistName}</h2>
+            <h2>${artist?.publicCatalogLabel === "Beats" ? "More beats" : "More music"} from ${artistName}</h2>
             <div class="music-more-grid">
               ${otherReleases
                 .map(

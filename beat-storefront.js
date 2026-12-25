@@ -223,6 +223,16 @@
       return catalog;
     },
     currency, renderLicenseForm, playback,
+    stopPreview() {
+      const active = player;
+      if (!active) return;
+      active.audio.pause();
+      // An outstanding full-listen request can still start audio after this call.
+      if (active.starting) {
+        active.audio.addEventListener("play", () => active.audio.pause(), { once: true });
+      }
+      active.playback.dispose();
+    },
     async preview(release, button) {
       if (player?.starting) return;
       if (player?.button === button && !player.audio.paused) { player.audio.pause(); return; }

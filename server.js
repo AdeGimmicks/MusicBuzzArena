@@ -3970,7 +3970,7 @@ function embedPublicCatalog(html, store, artistId) {
     "previewStart", "previewEnd", "previewDuration", "plays"];
   const artists = (store.artists || []).filter((artist) => !artistId || artist.id === artistId).map((artist) => {
     const data = select(artist, artistFields);
-    if (artist.videos) data.videos = select(artist.videos, ["mainVideoUrl", "mainVideoTitle", "shortVideoUrl", "moreVideosUrl", "moreShortsUrl"]);
+    if (artist.videos) data.videos = select(artist.videos, ["mainVideoUrl", "mainVideoTitle", "shortVideoUrl", "tiktokUrl", "moreVideosUrl", "moreShortsUrl"]);
     return data;
   });
   const releases = (store.releases || []).filter((release) => release.status === "approved" && (!artistId || release.artistId === artistId))
