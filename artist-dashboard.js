@@ -1510,7 +1510,11 @@ function renderSongTable() {
   `;
 }
 
+const audioListMessage = document.querySelector("#artistAudioMessage");
+let savingAudioOrder = false;
+
 async function saveArtistReleaseOrder(releaseIds) {
+  if (savingAudioOrder) return;
   const artist = primaryArtist();
   const orderById = new Map(releaseIds.map((id, index) => [String(id), index]));
   const previousOrder = new Map(
@@ -1523,9 +1527,13 @@ async function saveArtistReleaseOrder(releaseIds) {
     const order = orderById.get(String(release.id));
     if (order !== undefined) release.catalogOrder = order;
   });
+  savingAudioOrder = true;
+  const releases = artistReleases().filter((release) => orderById.has(String(release.id)));
+  renderSongTable();
+  message(audioListMessage, "Saving audio order…", "pending");
   try {
-    currentStore = await window.MBA.saveStore(currentStore);
-    renderDashboardReleases();
+    currentStore = await window.MBA.saveStore({ releases });
+    message(audioListMessage, "Audio order saved.", "pending");
   } catch (error) {
     currentStore.releases.forEach((release) => {
       if (release.artistId !== artist.id) return;
@@ -1533,9 +1541,10 @@ async function saveArtistReleaseOrder(releaseIds) {
       if (previous === undefined) delete release.catalogOrder;
       else release.catalogOrder = previous;
     });
+    message(audioListMessage, "The audio order could not be saved. Try again.", "error");
+  } finally {
+    savingAudioOrder = false;
     renderDashboardReleases();
-    const orderMessage = artistSongTable?.querySelector(".song-order-help");
-    if (orderMessage) orderMessage.textContent = "The song order could not be saved. Please try again.";
   }
 }
 
@@ -2416,7 +2425,7 @@ async function setReleasePublicationStatus(releaseId, status) {
   }
   renderDashboardReleases();
   message(
-    releaseMessage,
+    dashboardSection === "songsSection" ? audioListMessage : releaseMessage,
     status === "approved"
       ? `${release.title || "Release"} is published and visible on the public website.`
       : `${release.title || "Release"} is unpublished and visible only in Artist Center.`
@@ -2444,6 +2453,22 @@ releaseList?.addEventListener("click", async (event) => {
   }
 });
 
+async function runAudioAction(button, pending, action) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = pending;
+  message(audioListMessage, pending, "pending");
+  try {
+    await action();
+    if (audioListMessage.textContent === pending) message(audioListMessage, "", "pending");
+  } catch (error) {
+    message(audioListMessage, error.message || "This change could not be saved. Try again.", "error");
+  } finally {
+    button.textContent = label;
+    button.disabled = false;
+  }
+}
+
 artistSongTable?.addEventListener("click", async (event) => {
   const editButton = event.target.closest("[data-edit-release]");
   const featureButton = event.target.closest("[data-feature-release]");
@@ -2458,7 +2483,9 @@ artistSongTable?.addEventListener("click", async (event) => {
   }
 
   if (publicationButton) {
-    await setReleasePublicationStatus(publicationButton.dataset.releaseId, publicationButton.dataset.publicationStatus);
+    const publishing = publicationButton.dataset.publicationStatus === "approved";
+    await runAudioAction(publicationButton, publishing ? "Publishing…" : "Unpublishing…", () =>
+      setReleasePublicationStatus(publicationButton.dataset.releaseId, publicationButton.dataset.publicationStatus));
     return;
   }
 
@@ -2472,7 +2499,8 @@ artistSongTable?.addEventListener("click", async (event) => {
   }
 
   if (featureButton) {
-    await selectFeaturedRelease(featureButton.dataset.featureRelease);
+    await runAudioAction(featureButton, "Updating featured audio…", () =>
+      selectFeaturedRelease(featureButton.dataset.featureRelease));
     return;
   }
 
@@ -2495,9 +2523,11 @@ artistSongTable?.addEventListener("click", async (event) => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    currentStore.releases.unshift(copy);
-    currentStore = await window.MBA.saveStore(currentStore);
-    renderDashboardReleases();
+    await runAudioAction(duplicateButton, "Duplicating…", async () => {
+      currentStore = await window.MBA.saveStore({ releases: [copy] });
+      renderDashboardReleases();
+      message(audioListMessage, "Audio duplicated.", "pending");
+    });
   }
 });
 
@@ -2631,7 +2661,7 @@ let audioDeleteQueue = Promise.resolve();
 function deleteArtistAudio(releaseId) {
   const release = artistReleases().find((item) => item.id === releaseId);
   if (!release) return;
-  const status = document.getElementById("artistAudioMessage");
+  const status = audioListMessage;
   if (window.MBABulkBeatUpload?.isSavingRelease?.(releaseId)) {
     message(status, "This beat is uploading. Delete it after its upload finishes.", "error");
     return;
@@ -2672,9 +2702,8 @@ deleteEditingSong?.addEventListener("click", () => {
 async function selectFeaturedRelease(releaseId) {
   const artist = primaryArtist();
   const release = currentStore.releases.find((item) => item.id === releaseId && item.artistId === artist.id);
-  artist.featuredReleaseId = release?.status === "approved" ? releaseId : "";
-  artist.bannerReleaseId = "";
-  currentStore = await window.MBA.saveStore(currentStore);
+  const featuredReleaseId = release?.status === "approved" ? releaseId : "";
+  currentStore = await window.MBA.saveStore({ artists: [{ ...artist, featuredReleaseId, bannerReleaseId: "" }] });
   renderFeaturedReleasePicker();
   renderDashboardReleases();
   message(featuredReleaseMessage, releaseId ? "Public page landing track updated." : "Public page will use the newest approved audio.");
