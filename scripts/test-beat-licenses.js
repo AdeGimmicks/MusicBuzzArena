@@ -234,6 +234,14 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     assert.equal((await checkout("basic")).status, 409);
     assert.equal((await receipt("test_1")).body.pricing.totalAmountDue, 2503);
     catalog.revision = freshCatalog.revision;
+    beats.rows.get(release.id).licenses.premium.cents = 3999;
+    const patch = await call("update-legacy-prices", {}, { owner: true });
+    assert.deepEqual(patch.body, { updated: 1, skipped: 0 });
+    const afterPatch = (await call("catalog?release=" + release.id)).body.beats[0];
+    assert.deepEqual(afterPatch.offers.map(({ cents }) => cents), [299, 999, 8400, 33000]);
+    assert.equal(afterPatch.offers[1].terms, TIERS.premium.terms);
+    assert.deepEqual((await call("update-legacy-prices", {}, { owner: true })).body, { updated: 0, skipped: 0 });
+    catalog.revision = afterPatch.revision;
     const attempts = await Promise.all([checkout("exclusive"), checkout("exclusive")]);
     assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
     assert.equal(sessionById.get("test_2").amount_total, 34016);

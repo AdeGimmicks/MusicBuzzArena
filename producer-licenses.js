@@ -372,6 +372,24 @@
     }
   }
 
+  const updateDefaults = panel.querySelector("[data-update-legacy-prices]");
+  updateDefaults.onclick = async () => {
+    updateDefaults.disabled = true;
+    status.textContent = "Updating saved legacy prices…";
+    try {
+      await withEditorAction(async () => {
+        const result = await request("update-legacy-prices", null, { method: "POST" });
+        await load();
+        render();
+        status.textContent = `Updated ${result.updated} published beats.` +
+          (result.skipped ? ` ${result.skipped} could not be updated. Try again after any open checkouts finish.` : "");
+      });
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      updateDefaults.disabled = false;
+    }
+  };
   form.onsubmit = (event) => { event.preventDefault(); void save().catch(() => {}); };
   window.MBAProducerLicenses = {
     loadPrices: async () => (await load()).records,

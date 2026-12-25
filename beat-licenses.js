@@ -15,6 +15,7 @@ const TIERS = {
   unlimited: { name: "Unlimited License", cents: 2499, required: ["mp3", "wav", "stems"], terms: "Non-exclusive license for one original song. Commercial release and monetized streams are allowed with no stream cap. Credit the producer as “Produced by [producer name]” wherever credits are supported. Resale or redistribution of the standalone beat, stems or other source files is prohibited." },
   exclusive: { name: "Exclusive License", cents: 29999, required: [], terms: "Exclusive licensing for future sales. Previously granted licenses remain valid." },
 };
+const LEGACY_PRICES = { basic: 1999, premium: 3999, unlimited: 7999 };
 const runEncoder = promisify(execFile);
 const MiB = 1024 ** 2;
 const STEM_LIMIT = 500 * MiB;
@@ -627,7 +628,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" });
       return response.end(clip);
     }
-    if (!["settings", "upload", "stem-part", "generate-mp3", "saved-preview"].includes(route)) fail(404, "Beat endpoint not found.");
+    if (!["settings", "update-legacy-prices", "upload", "stem-part", "generate-mp3", "saved-preview"].includes(route)) fail(404, "Beat endpoint not found.");
     const session = artistSession(request)?.session;
     if (!session || !store.artistAccounts?.some((account) => account.id === session.accountId && account.emailVerified)) fail(403, "Sign in with a verified artist account.");
     if (route === "settings" && method === "GET") {
@@ -643,6 +644,36 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
               .map((kind) => [kind, record.files[kind].digest])),
           } : {}),
           fileNames: Object.fromEntries(Object.entries(record.files || {}).map(([kind, file]) => [kind, file.name || ""])) })) });
+    }
+    if (route === "update-legacy-prices") {
+      if (method !== "POST") fail(405, "Method unavailable.");
+      const ids = (store.releases || [])
+        .filter((release) => release.artistId === session.artistId && release.status === "approved" &&
+          release.releaseType === "Beat / Instrumental").map((release) => release.id);
+      const records = await beats.find({ _id: { $in: ids }, artistId: session.artistId,
+        activatedAt: { $exists: true }, sold: { $ne: true } }).toArray();
+      const results = { updated: 0, skipped: 0 };
+      for (let record of records) {
+        if (record.pending && stripe) {
+          await settlePending(record, collections);
+          record = await beats.findOne({ _id: record._id, artistId: session.artistId });
+        }
+        if (!record || record.sold) continue;
+        const changes = Object.entries(LEGACY_PRICES)
+          .filter(([key, cents]) => record.licenses?.[key]?.cents === cents);
+        if (!changes.length) continue;
+        // Change only saved prices. An existing Stripe session keeps its order snapshot.
+        const saved = await beats.updateOne({
+          _id: record._id, artistId: session.artistId, revision: record.revision, sold: { $ne: true },
+          ...Object.fromEntries(changes.map(([key, cents]) => [`licenses.${key}.cents`, cents])),
+          pending: { $exists: false },
+        }, { $set: {
+          ...Object.fromEntries(changes.map(([key]) => [`licenses.${key}.cents`, TIERS[key].cents])),
+          revision: crypto.randomUUID(),
+        } });
+        results[saved.modifiedCount ? "updated" : "skipped"]++;
+      }
+      return sendJson(response, 200, results);
     }
     const release = findBeat(store, id);
     if (!release || release.artistId !== session.artistId) fail(404, "Beat not found.");
