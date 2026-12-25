@@ -7536,7 +7536,6 @@ select:focus {
 #bulkBeatUpload > .form-message:empty { display: none; }
 .bulk-beat-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 10px;
 }
 .bulk-beat-picker-grid fieldset {
@@ -7657,7 +7656,11 @@ select:focus {
 .bulk-beat-review { display: grid; gap: 10px; padding: clamp(12px, 2vw, 22px); }
 .bulk-beat-heading h3 { margin: 0; letter-spacing: -.02em; }
 .bulk-beat-heading p { margin: 4px 0 0; }
-.bulk-beat-picker-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+#bulkBeatUpload { container-type: inline-size; }
+.bulk-beat-picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (min-width: 800px) {
+  .bulk-beat-picker-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .bulk-beat-picker-grid fieldset {
   display: grid;
   gap: 8px;
@@ -7706,6 +7709,7 @@ select:focus {
 .bulk-beat-row-status[data-state="failed"] { color: #9a3128; }
 .bulk-beat-issue { color: #55504a; }
 .bulk-beat-issue:empty { display: none; }
+#bulkBeatUpload > .file-editor-actions { justify-content: flex-end; }
 #bulkBeatReview .secondary-button { background: #fff; border: 1px solid #a5adba; color: #11141b; }
 #bulkBeatReview .bulk-beat-edit { min-height: 32px; padding: 5px 8px; }
 #bulkBeatReview [data-bulk-review] > .file-editor-actions { justify-content: flex-end; gap: 8px; }
@@ -7716,4 +7720,43 @@ select:focus {
   .bulk-beat-table .bulk-beat-identity { grid-column: 1 / -1; }
   .bulk-beat-table .bulk-beat-identity::before,
   .bulk-beat-table td[data-column="Edit"]::before { display: none; }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .bulk-beat-drop-text { display: none; }
+  .bulk-beat-picker-grid .bulk-beat-select { border-style: solid; }
+}
+
+@media (max-width: 720px) {
+  #bulkBeatUpload .file-editor-actions,
+  #bulkBeatReview [data-bulk-review] > .file-editor-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #bulkBeatUpload [data-bulk-action="continue"],
+  #bulkBeatReview [data-bulk-action="retry"] { grid-column: 1 / -1; }
+
+  #bulkBeatUpload button,
+  #bulkBeatReview button { min-height: 44px; }
+
+  .bulk-beat-table td[colspan] { grid-column: 1 / -1; }
+
+  .bulk-beat-table :is(.bulk-file-status, .bulk-beat-price-summary small) {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 480px) {
+  #bulkBeatUpload, #bulkBeatReview { padding: 12px; }
+  .bulk-beat-picker-grid { gap: 8px; }
+  .bulk-beat-picker-grid fieldset {
+    grid-template-rows: 1fr auto auto;
+    padding: 8px;
+  }
+  .bulk-beat-file-title { gap: 6px; }
+  .bulk-beat-file-title > span { flex-basis: 26px; height: 26px; }
+  .bulk-beat-file-title strong { font-size: .9rem; }
+  .bulk-beat-picker-grid .bulk-beat-select { min-height: 44px; }
+  .bulk-beat-browse { font-size: .8rem; }
 }
