@@ -1376,19 +1376,24 @@ async function renderArtistPage(force = false, initial = false) {
   const releases = approvedReleases
     .filter((release) => release.artistId === artist.id)
     .sort(compareReleaseDisplayOrder);
-  const viewedRelease = selectedRelease(releases);
-  if (viewedRelease) {
-    const listeningPage = window.location.pathname.startsWith("/listen/");
-    window.MBA.trackVisitorEvent({
-      eventType: "page_view",
-      activity: listeningPage ? "Viewed listening links" : "Viewed song",
-      pageType: listeningPage ? "listen_page" : "music_page",
-      artistId: artist.id,
-      artistName: artist.name,
-      releaseId: viewedRelease.id,
-      releaseTitle: viewedRelease.title,
-    });
-  }
+  const pathname = window.location.pathname;
+  const releaseKey = new URLSearchParams(window.location.search).get("release");
+  const listeningPage = pathname.startsWith("/listen/");
+  const viewedRelease = releaseKey
+    ? releases.find((release) => releaseMatchesKey(release, releaseKey))
+    : listeningPage ? releaseFromPath(store, releases) : null;
+  const beat = viewedRelease?.releaseType === "Beat / Instrumental";
+  window.MBA.trackVisitorEvent({
+    eventType: "page_view",
+    activity: listeningPage ? "Viewed listening links" :
+      viewedRelease ? (beat ? "Viewed beat" : "Viewed song") :
+        /\/beats\/?$/.test(pathname) ? "Viewed producer beats catalog" : "Viewed artist music catalog",
+    pageType: listeningPage ? "listen_page" : "music_page",
+    artistId: artist.id,
+    artistName: artist.name,
+    releaseId: viewedRelease?.id,
+    releaseTitle: viewedRelease?.title,
+  });
   renderTopTracks(releases, artist);
   recordArtistPageAnalytics(artist);
   if (!artistReleaseList) return;

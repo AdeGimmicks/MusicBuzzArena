@@ -388,7 +388,12 @@
         }).catch(() => {});
       }
       if (location.hash === "#market-results") results.scrollIntoView({ block: "start" });
-      void window.MBA.trackVisitorEvent({ eventType: "page_view", activity: "Viewed MBA Music Hub", pageType: "marketplace" });
+      const hubSection = { beats: "Beats", music: "Music", artists: "Artists", producers: "Producers" }[category];
+      void window.MBA.trackVisitorEvent({
+        eventType: "page_view",
+        activity: hubSection ? `Viewed MBA Music Hub — ${hubSection}` : "Viewed MBA Music Hub",
+        pageType: "marketplace",
+      });
     } catch {
       for (const section of sections) section.hidden = true;
       status.className = "market-empty";

@@ -100,7 +100,7 @@
 
   function columns(detailed, sortable = detailed) {
     const fields = detailed ? visibleFields : visibleFields.filter(([, key]) =>
-      ["at", "pathname", "activity", "visitorId", "country", "source"].includes(key));
+      ["at", "pathname", "activity", "artist", "visitorId", "country", "source"].includes(key));
     return fields.map(([label, key]) => ({
       label, key,
       format: key === "at" ? (row) => row.at.replace("T", " ").slice(0, 19) : undefined,
