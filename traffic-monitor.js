@@ -399,7 +399,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     });
   }
 
-  async function handle(request, response, url) {
+  async function handle(request, response, url, context) {
     const route = url.pathname;
     const api = route.startsWith("/api/traffic/");
     const admin = ["/traffic-verification", "/traffic-verification.html", "/store-manager/analytics"].includes(route);
@@ -415,7 +415,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         return true;
       }
       if (admin && request.method === "GET") {
-        if (adminPassword.length < 16) reply(response, 503, { error: "Traffic administrator password must be configured" });
+        if (!context && adminPassword.length < 16) reply(response, 503, { error: "Traffic administrator password must be configured" });
         else reply(response, 200, await fs.readFile(path.join(__dirname, "traffic-verification.html"), "utf8"), {
           "Content-Type": "text/html; charset=utf-8",
           "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
@@ -435,6 +435,10 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         return true;
       }
       if (route === "/api/traffic/login" && request.method === "POST") {
+        if (context) {
+          reply(response, 401, { error: "Sign in through Store Manager to use Website Analytics." });
+          return true;
+        }
         if (!rate(`login:${ipRateKey}`, 6, 900000) || !rate("login-global", 60, 900000)) {
           reply(response, 429, { error: "Too many sign-in attempts" });
           return true;
@@ -448,8 +452,9 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         return true;
       }
       if (route.startsWith("/api/traffic/admin/")) {
-        const token = verify("admin", saved[COOKIE.admin]);
-        if (adminPassword.length < 16 || token?.key !== digest(adminPassword)) {
+        const token = context ? null : verify("admin", saved[COOKIE.admin]);
+        const authorized = context ? Boolean(context.sharedAdminSession) : adminPassword.length >= 16 && token?.key === digest(adminPassword);
+        if (!authorized) {
           reply(response, 401, { error: "Traffic administrator sign-in required" });
           return true;
         }

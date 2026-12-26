@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Website Analytics | MusicBusiness Arena</title>
-  <link rel="stylesheet" href="/traffic.css?v=visit-history">
+  <link rel="stylesheet" href="/traffic.css?v=shared-sign-in">
   <script src="/traffic-workspace.js?v=visit-artist" defer></script>
-  <script src="/traffic-admin.js?v=visit-history" defer></script>
+  <script src="/traffic-admin.js?v=shared-sign-in" defer></script>
 </head>
 <body class="traffic-admin">
   <aside class="analytics-sidebar">
@@ -29,11 +29,11 @@
       <h1>Website Analytics</h1>
       <p>See which pages people visit, where they come from, and what they click.</p>
     </header>
-    <form id="traffic-login" method="post" action="/api/traffic/login" hidden>
+    <section id="traffic-login" hidden>
       <h2>Sign in to Analytics</h2>
-      <label>Traffic administrator password <input name="password" type="password" required autocomplete="current-password"></label>
-      <button class="analytics-primary">Sign in</button>
-    </form>
+      <p>Your Store Manager sign-in also opens Website Analytics.</p>
+      <a class="analytics-primary" href="/store-manager-login?next=analytics">Sign in to Store Manager</a>
+    </section>
     <p id="traffic-status" role="status" aria-live="polite"></p>
     <section id="traffic-content" hidden>
       <div class="analytics-toolbar">

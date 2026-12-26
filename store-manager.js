@@ -2781,4 +2781,8 @@ async function initStoreManager() {
   void loadManagerBeatCatalog();
 }
 
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) window.location.reload();
+});
+
 initStoreManager().catch((error) => message(document.querySelector("#managerLoadMessage"), error.message, "error"));

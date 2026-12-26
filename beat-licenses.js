@@ -431,7 +431,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
 
   let stemJob;
   async function manageStems(request, response, url, beats) {
-    if (!adminSession?.(request)) fail(403, "Store Manager login required.");
+    if (!(await adminSession?.(request))) fail(403, "Store Manager login required.");
     const release = findBeat(await readStore(), url.searchParams.get("release"));
     if (!release) fail(404, "Beat not found.");
     const config = await beats.findOne({ _id: release.id, artistId: release.artistId });

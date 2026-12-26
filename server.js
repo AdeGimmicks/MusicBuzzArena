@@ -102,7 +102,8 @@ const SESSION_COOKIE_NAME = "mba_store_manager";
 const ARTIST_SESSION_COOKIE_NAME = "mba_artist_session";
 const ARTIST_SESSION_COOKIE_PREFIX = `${ARTIST_SESSION_COOKIE_NAME}_`;
 const ARTIST_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 365 * 20;
-const STORE_MANAGER_SESSION_MAX_AGE_SECONDS = 60 * 60 * 12;
+const STORE_MANAGER_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
+const ADMIN_SESSION_DIR = path.join(DATA_DIR, "manager-sessions");
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24;
 const isProduction = process.env.NODE_ENV === "production";
 const SESSION_SIGNING_SECRET = envValue("SESSION_SECRET", "COOKIE_SECRET") || "musicbusinessarena-stable-session-secret";
@@ -112,7 +113,7 @@ let storeCollection;
 let cachedStore = null;
 let storeWriteQueue = Promise.resolve();
 const visitorGeoCache = new Map();
-const adminSessions = new Map();
+let adminSessionCollection;
 const artistSessions = new Map();
 const stripe = STRIPE_SECRET_KEY && Stripe ? Stripe(STRIPE_SECRET_KEY) : null;
 const hasValidStripeSecretKey = /^sk_(test|live)_/.test(STRIPE_SECRET_KEY);
@@ -2213,38 +2214,66 @@ function sessionCookie(sessionId, options = {}) {
   return parts.join("; ");
 }
 
-function cleanupAdminSessions() {
-  for (const [sessionId, session] of adminSessions.entries()) {
-    if (!session || session.expiresAt <= Date.now()) adminSessions.delete(sessionId);
+async function managerSessionsCollection() {
+  if (!MONGODB_URI) return null;
+  if (!adminSessionCollection) {
+    await connectMongo();
+    const collection = mongoClient.db(MONGODB_DB_NAME).collection("managerSessions");
+    await collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    adminSessionCollection = collection;
   }
+  return adminSessionCollection;
 }
 
-function createAdminSession(account = null) {
-  cleanupAdminSessions();
+function managerCredentialVersion(sessionId, account) {
+  const credential = account ? account.passwordHash : STORE_MANAGER_PASSWORD_HASH || STORE_MANAGER_PASSWORD || (isProduction ? "" : "admin123");
+  return credential ? crypto.createHmac("sha256", sessionId).update(credential).digest("hex") : "";
+}
+
+async function createAdminSession(account = null) {
+  const sessionId = randomToken();
+  const tokenHash = hashToken(sessionId);
   const session = {
+    _id: tokenHash,
     accountId: account?.id || "legacy-admin",
     email: account?.email || "",
     role: "store-manager",
-    expiresAt: Date.now() + STORE_MANAGER_SESSION_MAX_AGE_SECONDS * 1000,
+    credentialVersion: managerCredentialVersion(sessionId, account),
+    expiresAt: new Date(Date.now() + STORE_MANAGER_SESSION_MAX_AGE_SECONDS * 1000),
   };
-  const sessionId = randomToken();
-  adminSessions.set(sessionId, session);
+  const collection = await managerSessionsCollection();
+  if (collection) {
+    await collection.insertOne(session);
+  } else {
+    await fs.mkdir(ADMIN_SESSION_DIR, { recursive: true, mode: 0o700 });
+    await fs.writeFile(path.join(ADMIN_SESSION_DIR, tokenHash), JSON.stringify(session), { mode: 0o600, flag: "wx" });
+  }
   return sessionId;
 }
 
-function getAdminSession(request) {
-  cleanupAdminSessions();
-  const cookies = parseCookies(request.headers.cookie || "");
-  const sessionId = cookies[SESSION_COOKIE_NAME];
-  if (!sessionId) return null;
-  const session = adminSessions.get(sessionId);
-  if (!session) return null;
-  if (session.role !== "store-manager") {
-    adminSessions.delete(sessionId);
-    return null;
-  }
-  adminSessions.set(sessionId, session);
-  return { sessionId, session };
+async function getAdminSession(request) {
+  const match = /(?:^|;\s*)mba_store_manager=([A-Za-z0-9_-]{43})(?=;|$)/.exec(request.headers.cookie || "");
+  if (!match) return null;
+  const tokenHash = hashToken(match[1]);
+  const collection = await managerSessionsCollection();
+  const session = collection ? await collection.findOne({ _id: tokenHash }) :
+    await fs.readFile(path.join(ADMIN_SESSION_DIR, tokenHash), "utf8").then(JSON.parse).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+  if (session?.role !== "store-manager" || !(new Date(session.expiresAt) > new Date())) return null;
+  const account = session.accountId === "legacy-admin" ? null :
+    (await readStore()).storeManagerAccounts.find((item) => item.id === session.accountId);
+  if (session.accountId !== "legacy-admin" && !account) return null;
+  if (session.credentialVersion !== managerCredentialVersion(match[1], account)) return null;
+  return { tokenHash, session: account ? { ...session, email: account.email } : session };
+}
+
+async function revokeAdminSession(adminSession) {
+  if (!adminSession) return;
+  const collection = await managerSessionsCollection();
+  if (collection) await collection.deleteOne({ _id: adminSession.tokenHash });
+  else await fs.rm(path.join(ADMIN_SESSION_DIR, adminSession.tokenHash), { force: true });
 }
 
 function isStoreManagerRequest(request) {
@@ -2749,7 +2778,7 @@ async function loginStoreManager(request, response) {
       sendJson(response, 401, { error: "Incorrect Store Manager email or password." });
       return;
     }
-    const sessionId = createAdminSession(account);
+    const sessionId = await createAdminSession(account);
     sendJsonWithHeaders(response, 200, { ok: true, account: publicManagerAccount(account) }, {
       "Set-Cookie": sessionCookie(sessionId),
     });
@@ -2757,7 +2786,7 @@ async function loginStoreManager(request, response) {
   }
 
   if (!email && verifyAdminPassword(password)) {
-    const sessionId = createAdminSession();
+    const sessionId = await createAdminSession();
     sendJsonWithHeaders(response, 200, { ok: true, legacy: true }, {
       "Set-Cookie": sessionCookie(sessionId),
     });
@@ -2822,8 +2851,7 @@ async function resetStoreManagerPassword(request, response) {
   sendJson(response, result.status, result.payload);
 }
 
-async function updateStoreManagerAccount(request, response) {
-  const adminSession = getAdminSession(request);
+async function updateStoreManagerAccount(request, response, adminSession) {
   if (!adminSession || adminSession.session.accountId === "legacy-admin") {
     sendAdminUnauthorized(response);
     return;
@@ -2849,7 +2877,6 @@ async function updateStoreManagerAccount(request, response) {
         return;
       }
       account.email = nextEmail;
-      adminSession.session.email = nextEmail;
     }
     if (nextPassword) {
       if (nextPassword.length < 8) {
@@ -4264,9 +4291,18 @@ async function handleRequest(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
 
   try {
-    if (await trafficMonitor.handle(request, response, url)) return;
-    const adminSession = getAdminSession(request);
-    if (isStoreManagerRequest(request) && !adminSession) {
+    const managerPage = isStoreManagerRequest(request);
+    const analyticsPage = ["/store-manager/analytics", "/traffic-verification", "/traffic-verification.html"].includes(url.pathname);
+    const analyticsAdminApi = url.pathname.startsWith("/api/traffic/admin/");
+    const needsManagerSession = managerPage || analyticsPage || analyticsAdminApi ||
+      url.pathname.startsWith("/api/admin/") || (url.pathname === "/api/store" && request.method === "POST");
+    const adminSession = needsManagerSession ? await getAdminSession(request) : null;
+    if (analyticsAdminApi && url.pathname.endsWith("/logout") && request.method === "POST") {
+      redirect(response, "/api/admin/logout", 307);
+      return;
+    }
+    if (await trafficMonitor.handle(request, response, url, { sharedAdminSession: adminSession })) return;
+    if (managerPage && !adminSession) {
       redirect(response, "/store-manager-login");
       return;
     }
@@ -4434,7 +4470,7 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname === "/api/admin/account" && request.method === "POST") {
-      await updateStoreManagerAccount(request, response);
+      await updateStoreManagerAccount(request, response, adminSession);
       return;
     }
 
@@ -4486,13 +4522,14 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname === "/api/admin/logout" && request.method === "POST") {
-      if (adminSession) adminSessions.delete(adminSession.sessionId);
+      await revokeAdminSession(adminSession);
       response.writeHead(200, {
         "Access-Control-Allow-Headers": "Content-Type",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Origin": "*",
         "Content-Type": "application/json; charset=utf-8",
-        "Set-Cookie": sessionCookie("", { clear: true }),
+        "Set-Cookie": [sessionCookie("", { clear: true }),
+          "mba_traffic_admin=; Path=/api/traffic/; Max-Age=0; HttpOnly; SameSite=Lax"],
       });
       response.end(JSON.stringify({ ok: true }));
       return;

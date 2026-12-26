@@ -113,32 +113,16 @@
         content.hidden = true;
         get("analytics-nav").hidden = true;
         login.hidden = false;
-        status.textContent = quiet ? "" : "Sign in to view the report.";
+        status.textContent = quiet ? "" : "Your Store Manager session ended. Sign in again to view the report.";
       } else status.textContent = error.message;
     }
   }
 
-  login.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = login.querySelector("button");
-    if (button.disabled) return;
-    button.disabled = true;
-    status.textContent = "Signing in…";
-    try {
-      await api("login", { password: login.elements.password.value });
-      login.reset();
-      await load();
-    } catch (error) { status.textContent = error.message; }
-    finally { button.disabled = false; }
-  });
   get("traffic-logout").addEventListener("click", async () => {
     try {
-      await api("admin/logout", {});
-      ++loadSequence;
-      content.hidden = true;
-      get("analytics-nav").hidden = true;
-      login.hidden = false;
-      status.textContent = "Signed out.";
+      const response = await fetch("/api/admin/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Sign out failed. Try again.");
+      window.location.assign("/store-manager-login?next=analytics");
     } catch (error) { status.textContent = error.message; }
   });
   filters.addEventListener("submit", (event) => { event.preventDefault(); void load(); });
@@ -201,6 +185,10 @@
       const rows = JSON.parse(await file.text());
       await save(rows);
     } catch (error) { status.textContent = error.message; }
+  });
+
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) window.location.reload();
   });
 
   void load(true);
