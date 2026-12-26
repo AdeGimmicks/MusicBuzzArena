@@ -818,6 +818,7 @@ function renderDashboard() {
   setText("#managerTotalVideos", String(videos.length));
   setText("#managerTotalDownloads", String(downloads));
   setText("#managerTotalRevenue", money(revenue));
+  setText("#managerPaidSales", String(sales.length));
   setText("#managerPendingPayouts", String((currentStore.transactions || []).filter(pendingManualPayout).length));
   setText("#managerPendingReviews", String(pendingReviews));
   setText("#managerOpenTickets", String((currentStore.contactMessages || []).filter((ticket) => !ticket.reviewedAt).length));
@@ -825,7 +826,9 @@ function renderDashboard() {
   renderList("#managerRecentActivity", releases.slice(0, 5).map((release) => ({ title: release.title || "Untitled release", meta: `${release.status || "pending"} | ${formatDate(release.updatedAt || release.createdAt)}` })), "Recent activity will appear here.");
   renderList("#managerNewestArtists", artists.slice(-5).reverse().map((artist) => ({ title: artist.name || artist.handle || "Untitled artist", meta: formatDate(artist.createdAt) })), "Newest artists will appear here.");
   renderList("#managerNewestSongs", releases.slice(0, 5).map((release) => ({ title: release.title || "Untitled release", meta: release.artistName || "Artist" })), "Newest releases will appear here.");
-  renderList("#managerNewestDownloads", releases.filter((release) => Number(release.downloads || 0) > 0).slice(0, 5).map((release) => ({ title: release.title || "Untitled release", meta: `${release.downloads} downloads` })), "Newest downloads will appear here.");
+  renderList("#managerNewestDownloads", downloadRecords().filter((record) => record.sale).slice(0, 5).map((record) => ({
+    title: record.title, meta: `${record.artist || "Artist"} · ${money(record.total, record.currency)} · ${formatDate(record.date)}`,
+  })), "Confirmed payments will appear here.");
   renderList("#managerNewestSupport", (currentStore.contactMessages || []).slice(0, 5).map((item) => ({
     title: item.subject, meta: `${item.inquiryLabel || "Contact"} · ${formatDate(item.createdAt)}`,
   })), "Newest support requests will appear here.");
@@ -1012,12 +1015,14 @@ function renderVideos() {
 function downloadRecords() {
   const releases = new Map((currentStore.releases || []).map((release) => [release.id, release]));
   const artists = new Map((currentStore.artists || []).map((artist) => [artist.id, artist]));
-  const sales = paidSales();
-  const releaseIds = new Set(sales.map((sale) => sale.releaseId));
+  const downloads = paidSales();
+  const support = (currentStore.transactions || []).filter((item) => item.type === "support" && item.paymentStatus === "paid");
+  const sales = [...downloads, ...support];
+  const releaseIds = new Set(downloads.map((sale) => sale.releaseId));
   const records = sales.map((sale) => {
     const release = releases.get(sale.releaseId);
     return { sale, release, artistId: sale.artistId, artist: artists.get(sale.artistId)?.name || release?.artistName,
-      title: release?.title || sale.releaseTitle || "Archived release",
+      title: sale.type === "support" ? "Artist support payment" : release?.title || sale.releaseTitle || "Archived release",
       country: sale.country || sale.buyerCountry || "", date: sale.createdAt,
       total: sale.totalAmountDue ?? transactionGross(sale), currency: sale.currency || "usd",
       status: sale.downloaded ? "Paid · downloaded" : sale.license ? "Paid · licensed" : "Paid" };
@@ -2780,6 +2785,30 @@ async function initStoreManager() {
   showManagerSectionFromHash();
   void loadManagerBeatCatalog();
 }
+
+const managerRefresh = document.querySelector("#managerRefresh");
+managerRefresh?.addEventListener("click", async () => {
+  managerRefresh.disabled = true;
+  const status = document.querySelector("#managerLoadMessage");
+  message(status, "Refreshing records…", "pending");
+  try {
+    const latest = await loadAdminStore();
+    currentStore.transactions = latest.transactions;
+    currentStore.donations = latest.donations;
+    currentStore.contactMessages = latest.contactMessages;
+    currentStore.auditLogs = latest.auditLogs;
+    populateFilters();
+    renderDashboard();
+    renderDownloads();
+    renderPayouts();
+    renderSupportAndReports();
+    message(status, "Sales, payouts, and support records refreshed.");
+  } catch (error) {
+    message(status, error.message, "error");
+  } finally {
+    managerRefresh.disabled = false;
+  }
+});
 
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) window.location.reload();

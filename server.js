@@ -3370,6 +3370,7 @@ const beatLicenses = createBeatLicenses({
     if (!account.charges_enabled || !account.payouts_enabled) return {};
     return { transfer_data: { destination: account.id, amount: purchasePayout(pricing).artistPayout } };
   },
+  recordSupport: recordSupportPayment,
   recordDownload: (session) => paidDownloadPurchase(session.id, session.metadata.releaseId, { recordOnly: true }),
   recordSale: (order, session) => mutateStore((store) => {
     if (store.transactions.some((transaction) => transaction.checkoutSessionId === session.id)) return;
@@ -3548,95 +3549,96 @@ async function supportPaymentStatus(request, response, url) {
     return;
   }
 
+  const result = await recordSupportPayment(session);
+  sendJson(response, result.status, result.payload);
+}
+
+async function recordSupportPayment(session) {
   if (session.payment_status !== "paid" || session.metadata?.checkoutType !== "support") {
-    sendJson(response, 403, { error: "This artist support payment has not been completed." });
-    return;
+    return { status: 403, payload: { error: "This artist support payment has not been completed." } };
   }
 
-  const store = await readStore();
-  const release = (store.releases || []).find((item) => item.id === session.metadata?.releaseId);
-  const artist = (store.artists || []).find((item) => item.id === session.metadata?.artistId);
-  if (!artist) {
-    sendJson(response, 404, { error: "Artist not found." });
-    return;
-  }
+  const payload = await mutateStore((store) => {
+    const release = store.releases.find((item) => item.id === session.metadata.releaseId);
+    const artist = store.artists.find((item) => item.id === session.metadata.artistId);
+    const paymentIntentId = typeof session.payment_intent === "string"
+      ? session.payment_intent
+      : session.payment_intent?.id || "";
+    let transaction = (store.transactions || []).find(
+      (item) => item.type === "support" && (
+        item.checkoutSessionId === session.id || (paymentIntentId && item.paymentIntentId === paymentIntentId)
+      )
+    );
 
-  const paymentIntentId = typeof session.payment_intent === "string"
-    ? session.payment_intent
-    : session.payment_intent?.id || "";
-  let transaction = (store.transactions || []).find(
-    (item) => item.type === "support" && (
-      item.checkoutSessionId === session.id || (paymentIntentId && item.paymentIntentId === paymentIntentId)
-    )
-  );
-
-  if (!transaction) {
-    const currency = normalizedCurrency(session.currency || release?.currency || "usd");
-    const amountMinor = Number(session.amount_total || 0);
-    const amount = fromMinorUnits(amountMinor, currency);
-    const payoutBreakdown = salePayoutBreakdownMinor(amountMinor);
-    const stripeTransferDestination = session.metadata?.stripeTransferDestination || "";
-    const createdAt = new Date((session.created || Math.floor(Date.now() / 1000)) * 1000).toISOString();
-    transaction = {
-      id: `support-${session.id}`,
-      releaseId: release?.id || session.metadata?.releaseId || "",
-      artistId: artist.id,
-      type: "support",
-      amount,
-      grossAmount: amount,
-      paymentProcessingFee: fromMinorUnits(
-        Number(session.metadata?.paymentProcessingFeeMinor || payoutBreakdown.paymentProcessingFee),
-        currency
-      ),
-      platformFee: fromMinorUnits(
-        Number(session.metadata?.platformFeeMinor || payoutBreakdown.platformServiceFee),
-        currency
-      ),
-      platformOperationsFee: fromMinorUnits(
-        Number(session.metadata?.platformOperationsFeeMinor || payoutBreakdown.platformOperationsFee),
-        currency
-      ),
-      totalDeductions: fromMinorUnits(
-        Number(session.metadata?.totalDeductionMinor || payoutBreakdown.totalDeductions),
-        currency
-      ),
-      artistPayout: fromMinorUnits(
-        Number(session.metadata?.artistTransferMinor || payoutBreakdown.artistPayout),
-        currency
-      ),
-      currency,
-      checkoutSessionId: session.id,
-      paymentIntentId,
-      paymentStatus: "paid",
-      payoutStatus: stripeTransferDestination ? "processing" : "pending",
-      payoutModel: "mba_80_20",
-      stripeTransferDestination,
-      stripeTransferMode: session.metadata?.stripeTransferMode || (stripeTransferDestination ? "automatic_destination" : "pending_connect"),
-      createdAt,
+    if (!transaction) {
+      const currency = normalizedCurrency(session.currency || release?.currency || "usd");
+      const amountMinor = Number(session.amount_total || 0);
+      const amount = fromMinorUnits(amountMinor, currency);
+      const payoutBreakdown = salePayoutBreakdownMinor(amountMinor);
+      const stripeTransferDestination = session.metadata?.stripeTransferDestination || "";
+      const createdAt = new Date((session.created || Math.floor(Date.now() / 1000)) * 1000).toISOString();
+      transaction = {
+        id: `support-${session.id}`,
+        releaseId: release?.id || session.metadata?.releaseId || "",
+        artistId: session.metadata.artistId || "",
+        type: "support",
+        releaseTitle: release?.title || session.metadata.releaseTitle || "",
+        buyerCountry: session.customer_details?.address?.country || "",
+        amount,
+        grossAmount: amount,
+        paymentProcessingFee: fromMinorUnits(
+          Number(session.metadata?.paymentProcessingFeeMinor || payoutBreakdown.paymentProcessingFee),
+          currency
+        ),
+        platformFee: fromMinorUnits(
+          Number(session.metadata?.platformFeeMinor || payoutBreakdown.platformServiceFee),
+          currency
+        ),
+        platformOperationsFee: fromMinorUnits(
+          Number(session.metadata?.platformOperationsFeeMinor || payoutBreakdown.platformOperationsFee),
+          currency
+        ),
+        totalDeductions: fromMinorUnits(
+          Number(session.metadata?.totalDeductionMinor || payoutBreakdown.totalDeductions),
+          currency
+        ),
+        artistPayout: fromMinorUnits(
+          Number(session.metadata?.artistTransferMinor || payoutBreakdown.artistPayout),
+          currency
+        ),
+        currency,
+        checkoutSessionId: session.id,
+        paymentIntentId,
+        paymentStatus: "paid",
+        payoutStatus: stripeTransferDestination ? "processing" : "pending",
+        payoutModel: "mba_80_20",
+        stripeTransferDestination,
+        stripeTransferMode: session.metadata?.stripeTransferMode || (stripeTransferDestination ? "automatic_destination" : "pending_connect"),
+        createdAt,
+      };
+      store.transactions.push(transaction);
+      store.donations.push({
+        id: `donation-${session.id}`,
+        artistId: session.metadata.artistId || "",
+        releaseId: release?.id || session.metadata?.releaseId || "",
+        amount,
+        currency,
+        checkoutSessionId: session.id,
+        paymentIntentId,
+        status: "paid",
+        createdAt,
+      });
+      if (artist) artist.donations = Number(artist.donations || 0) + amount;
+    }
+    return {
+      ok: true,
+      artistId: session.metadata.artistId || "",
+      artistName: artist?.name || session.metadata.artistName || "Independent Artist",
+      amount: Number(transaction.amount || 0),
+      currency: transaction.currency || session.currency || "usd",
     };
-    store.transactions.push(transaction);
-    store.donations.push({
-      id: `donation-${session.id}`,
-      artistId: artist.id,
-      releaseId: release?.id || session.metadata?.releaseId || "",
-      amount,
-      currency,
-      checkoutSessionId: session.id,
-      paymentIntentId,
-      status: "paid",
-      createdAt,
-    });
-    artist.donations = Number(artist.donations || 0) + amount;
-    await writeStore(store);
-  }
-
-  sendJson(response, 200, {
-    ok: true,
-    artistId: artist.id,
-    artistName: artist.name || session.metadata?.artistName || "Independent Artist",
-    amount: Number(transaction.amount || 0),
-    currency: transaction.currency || session.currency || "usd",
   });
+  return { status: 200, payload };
 }
 
 /* ===================================================

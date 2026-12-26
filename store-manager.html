@@ -63,7 +63,7 @@
           <a href="#managerArtists" data-manager-section="managerArtists">Artists</a>
           <a href="#managerSongs" data-manager-section="managerSongs">Releases</a>
           <a href="#managerVideos" data-manager-section="managerVideos">Videos</a>
-          <a href="#managerDownloads" data-manager-section="managerDownloads">Downloads</a>
+          <a href="#managerDownloads" data-manager-section="managerDownloads">Sales &amp; Downloads</a>
           <a href="#managerPayouts" data-manager-section="managerPayouts">Payouts</a>
           <a href="/store-manager/analytics">Analytics</a>
           <a href="#managerSubscribers" data-manager-section="managerSubscribers">Subscribers</a>
@@ -93,6 +93,7 @@
             <h2 id="managerWorkspaceTitle">Dashboard</h2>
           </div>
           <div class="manager-topbar-actions">
+            <button class="secondary-button" type="button" id="managerRefresh">Refresh Sales &amp; Payouts</button>
             <button class="secondary-button" type="button" id="managerSignOut">Sign Out</button>
             <a class="secondary-button" href="/upload" target="_blank" rel="noreferrer">Open Artist Dashboard</a>
             <a class="primary-button" href="/home" target="_blank" rel="noreferrer">View Public Site</a>
@@ -122,7 +123,8 @@
             <article><span>Total Releases</span><strong id="managerTotalSongs">0</strong></article>
             <article><span>Total Videos</span><strong id="managerTotalVideos">0</strong></article>
             <article><span>Total Downloads</span><strong id="managerTotalDownloads">0</strong></article>
-            <article><span>Total Revenue</span><strong id="managerTotalRevenue">$0.00</strong></article>
+            <article><span>Catalog Revenue</span><strong id="managerTotalRevenue">$0.00</strong></article>
+            <article><span>Paid Catalog Sales</span><strong id="managerPaidSales">0</strong></article>
             <article><span>Manual Payouts Pending</span><strong id="managerPendingPayouts">0</strong></article>
             <article><span>Pending Reviews</span><strong id="managerPendingReviews">0</strong></article>
             <article><span>Contact Requests to Review</span><strong id="managerOpenTickets">0</strong></article>
@@ -131,7 +133,7 @@
             <article class="manager-console-card"><h3>Recent Activity</h3><div class="manager-list" id="managerRecentActivity"></div></article>
             <article class="manager-console-card"><h3>Newest Artists</h3><div class="manager-list" id="managerNewestArtists"></div></article>
             <article class="manager-console-card"><h3>Newest Releases</h3><div class="manager-list" id="managerNewestSongs"></div></article>
-            <article class="manager-console-card"><h3>Newest Downloads</h3><div class="manager-list" id="managerNewestDownloads"></div></article>
+            <article class="manager-console-card"><h3>Recent Payments</h3><div class="manager-list" id="managerNewestDownloads"></div></article>
             <article class="manager-console-card"><h3>Newest Support Requests</h3><div class="manager-list" id="managerNewestSupport"></div></article>
           </section>
         </section>
@@ -250,14 +252,14 @@
              This section reports purchase/download activity. It does
              not process Stripe payments directly.
         ================================================== -->
-        <section class="manager-dashboard-section" id="managerDownloads" data-section-title="Downloads">
+        <section class="manager-dashboard-section" id="managerDownloads" data-section-title="Sales &amp; Downloads">
           <div class="manager-section-heading">
-            <div><p class="eyebrow">Purchases</p><h2>Downloads Management</h2></div>
+            <div><p class="eyebrow">Purchases</p><h2>Sales &amp; Downloads</h2></div>
             <div class="manager-topbar-actions"><button class="secondary-button" id="exportDownloadsCsv" type="button">Export CSV for Excel</button></div>
           </div>
           <section class="manager-console-card">
             <div class="manager-tools">
-              <label>Search Downloads <input id="downloadSearchInput" type="search" placeholder="Release, artist, country" /></label>
+              <label>Search Sales &amp; Downloads <input id="downloadSearchInput" type="search" placeholder="Release, artist, country" /></label>
               <label>Filter by Artist <select id="downloadArtistFilter"><option value="">All artists</option></select></label>
               <label>Filter by Country <select id="downloadCountryFilter"><option value="">All countries</option></select></label>
             </div>
@@ -328,7 +330,7 @@
               <article><span>Total Artists</span><strong id="analyticsTotalArtists">0</strong></article>
               <article><span>Total Releases</span><strong id="analyticsTotalSongs">0</strong></article>
               <article><span>Total Downloads</span><strong id="analyticsTotalDownloads">0</strong></article>
-              <article><span>Total Revenue</span><strong id="analyticsTotalRevenue">$0.00</strong></article>
+              <article><span>Catalog Revenue</span><strong id="analyticsTotalRevenue">$0.00</strong></article>
               <article><span>Top Artists</span><strong id="analyticsTopArtist">None</strong></article>
               <article><span>Top Releases</span><strong id="analyticsTopSong">None</strong></article>
               <article><span>Top Download Countries</span><strong id="analyticsTopCountry">None</strong></article>
@@ -633,6 +635,6 @@
       <div class="manager-topbar-actions" data-stem-actions></div>
       <form method="dialog"><button class="secondary-button">Close</button></form>
     </dialog>
-    <script src="store-manager.js?v=shared-sign-in"></script>
+    <script src="store-manager.js?v=sales-audit"></script>
   </body>
 </html>

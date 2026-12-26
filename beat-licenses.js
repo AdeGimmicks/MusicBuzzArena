@@ -128,7 +128,7 @@ function licensePdf(order, response) {
   doc.end();
 }
 
-function createBeatLicenses({ database, readStore, artistSession, adminSession, stripe, origin, privateDir, uploadDir, payout, recordSale, recordDownload, sendJson }) {
+function createBeatLicenses({ database, readStore, artistSession, adminSession, stripe, origin, privateDir, uploadDir, payout, recordSale, recordDownload, recordSupport, sendJson }) {
   const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
   const storage = async () => {
     const db = await database();
@@ -505,15 +505,20 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       try { event = stripe.webhooks.constructEvent(Buffer.concat(chunks), request.headers["stripe-signature"], secret); }
       catch { fail(400, "Invalid Stripe signature."); }
       const session = event.data.object;
-      if (session.metadata?.checkoutType === "download" && recordDownload &&
-          event.type === "checkout.session.completed" && session.payment_status === "paid") {
+      const paymentConfirmed = session.payment_status === "paid" &&
+        ["checkout.session.completed", "checkout.session.async_payment_succeeded"].includes(event.type);
+      if (session.metadata?.checkoutType === "download" && recordDownload && paymentConfirmed) {
         const result = await recordDownload(session);
         if (result.status !== 200) fail(503, "Download purchase could not be recorded.");
+      }
+      if (session.metadata?.checkoutType === "support" && recordSupport && paymentConfirmed) {
+        const result = await recordSupport(session);
+        if (result.status !== 200) fail(503, "Artist support payment could not be recorded.");
       }
       if (session.metadata?.checkoutType === "beat_license") {
         const collections = await storage();
         const { beats } = collections;
-        if (event.type === "checkout.session.completed" && session.payment_status === "paid") await finish(session, collections);
+        if (paymentConfirmed) await finish(session, collections);
         if (event.type === "checkout.session.expired") {
           await beats.updateOne({ _id: session.metadata.releaseId, "pending.id": session.metadata.orderId },
             { $unset: { pending: "" } });
