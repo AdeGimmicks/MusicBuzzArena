@@ -562,9 +562,10 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     if (route === "checkout" && method === "POST") return checkout(request, response, collections, store);
     if (route === "catalog" && method === "GET") {
       const releaseId = url.searchParams.get("release");
+      const suspendedArtists = new Set((store.artists || []).filter((artist) => artist.status === "suspended").map((artist) => artist.id));
       const releases = new Map((store.releases || [])
         .filter((release) => release.status === "approved" && release.releaseType === "Beat / Instrumental" &&
-          (!releaseId || release.id === releaseId))
+          !suspendedArtists.has(release.artistId) && (!releaseId || release.id === releaseId))
         .map((release) => [release.id, release]));
       const ids = [...releases.keys()];
       const records = await beats.find({ _id: { $in: ids }, activatedAt: { $exists: true } }).toArray();

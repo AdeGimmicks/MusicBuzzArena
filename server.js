@@ -96,12 +96,13 @@ const OWNER_ARTIST_NAME = envValue("OWNER_ARTIST_NAME") || "Focuzman";
 const OWNER_ARTIST_EMAIL = normalizeEmail(envValue("OWNER_ARTIST_EMAIL") || "focuzmanmusic@gmail.com");
 const OWNER_ARTIST_INITIAL_PASSWORD = envValue("OWNER_ARTIST_INITIAL_PASSWORD") || "Focuzmanmbaacct@123";
 const OWNER_MANAGER_EMAIL = normalizeEmail(envValue("OWNER_MANAGER_EMAIL", "STORE_MANAGER_EMAIL") || "kingsncrown@gmail.com");
-const OWNER_MANAGER_INITIAL_PASSWORD = envValue("OWNER_MANAGER_INITIAL_PASSWORD", "STORE_MANAGER_INITIAL_PASSWORD") || "Mbamanagersacct@123";
+const OWNER_MANAGER_INITIAL_PASSWORD = envValue("OWNER_MANAGER_INITIAL_PASSWORD", "STORE_MANAGER_INITIAL_PASSWORD");
+const RETIRED_MANAGER_DEFAULT_PASSWORD = "Mbamanagersacct@123";
 const SESSION_COOKIE_NAME = "mba_store_manager";
 const ARTIST_SESSION_COOKIE_NAME = "mba_artist_session";
 const ARTIST_SESSION_COOKIE_PREFIX = `${ARTIST_SESSION_COOKIE_NAME}_`;
 const ARTIST_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 365 * 20;
-const STORE_MANAGER_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 365 * 20;
+const STORE_MANAGER_SESSION_MAX_AGE_SECONDS = 60 * 60 * 12;
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24;
 const isProduction = process.env.NODE_ENV === "production";
 const SESSION_SIGNING_SECRET = envValue("SESSION_SECRET", "COOKIE_SECRET") || "musicbusinessarena-stable-session-secret";
@@ -876,16 +877,16 @@ async function normalizeUploads(store) {
     storeManagerAccounts: Array.isArray(store.storeManagerAccounts) ? store.storeManagerAccounts : [],
   };
 
-  normalized.site.logo = await saveDataUrl(normalized.site.logo, "images", "musicbusiness-logo.png");
-  normalized.site.favicon = await saveDataUrl(normalized.site.favicon, "images", "mba-favicon.png");
+  if (normalized.site.logo !== undefined) normalized.site.logo = await saveDataUrl(normalized.site.logo, "images", "musicbusiness-logo.png");
+  if (normalized.site.favicon !== undefined) normalized.site.favicon = await saveDataUrl(normalized.site.favicon, "images", "mba-favicon.png");
 
   for (const artist of normalized.artists) {
-    artist.photo = await saveDataUrl(artist.photo, "images", `${artist.name || "artist"}-photo.jpg`);
-    artist.banner = await saveDataUrl(artist.banner, "images", `${artist.name || "artist"}-banner.jpg`);
+    if (artist.photo !== undefined) artist.photo = await saveDataUrl(artist.photo, "images", `${artist.name || "artist"}-photo.jpg`);
+    if (artist.banner !== undefined) artist.banner = await saveDataUrl(artist.banner, "images", `${artist.name || "artist"}-banner.jpg`);
   }
 
   for (const release of normalized.releases) {
-    release.cover = await saveDataUrl(release.cover, "images", `${release.title || "release"}-cover.jpg`);
+    if (release.cover !== undefined) release.cover = await saveDataUrl(release.cover, "images", `${release.title || "release"}-cover.jpg`);
     if (Array.isArray(release.tracks)) {
       release.tracks = await Promise.all(
         release.tracks.map(async (track, index) => {
@@ -900,12 +901,14 @@ async function normalizeUploads(store) {
         })
       );
     }
-    release.audioUrl = await saveDataUrl(
-      release.audioData || release.audioUrl,
-      "audio",
-      release.audioName || `${release.title || "song"}.mp3`
-    );
-    release.audioData = "";
+    if (release.audioData !== undefined || release.audioUrl !== undefined) {
+      release.audioUrl = await saveDataUrl(
+        release.audioData || release.audioUrl,
+        "audio",
+        release.audioName || `${release.title || "song"}.mp3`
+      );
+      release.audioData = "";
+    }
   }
 
   return normalized;
@@ -1282,6 +1285,11 @@ function publicAccount(account) {
   };
 }
 
+function managerStore(store) {
+  const { artistAccounts, storeManagerAccounts, ...visible } = store;
+  return visible;
+}
+
 function publicStore(store) {
   const sanitized = cloneValue(store || {});
   const subscriberCounts = (sanitized.artistSubscribers || []).reduce((counts, subscriber) => {
@@ -1298,7 +1306,8 @@ function publicStore(store) {
   delete sanitized.visitorEvents;
   delete sanitized.artistSubscribers;
   delete sanitized.transactions;
-  sanitized.releases = (sanitized.releases || []).filter((release) => release.status === "approved")
+  const suspendedArtists = new Set(sanitized.artists.filter((artist) => artist.status === "suspended").map((artist) => artist.id));
+  sanitized.releases = (sanitized.releases || []).filter((release) => release.status === "approved" && !suspendedArtists.has(release.artistId))
     .map((release) => ({ ...release, purchasePricing: releasePurchasePricing(release) }));
   if (sanitized.site) delete sanitized.site.subscriberTemplates;
   sanitized.artists = (sanitized.artists || []).map((artist) => {
@@ -2171,7 +2180,7 @@ function timingSafeEqualText(left, right) {
 }
 
 function configuredAdminPassword() {
-  if (OWNER_MANAGER_EMAIL) return true;
+  if (OWNER_MANAGER_EMAIL && OWNER_MANAGER_INITIAL_PASSWORD) return true;
   if (STORE_MANAGER_PASSWORD || STORE_MANAGER_PASSWORD_HASH) return true;
   return !isProduction;
 }
@@ -2206,20 +2215,8 @@ function sessionCookie(sessionId, options = {}) {
 
 function cleanupAdminSessions() {
   for (const [sessionId, session] of adminSessions.entries()) {
-    if (!session || session.role !== "store-manager") adminSessions.delete(sessionId);
+    if (!session || session.expiresAt <= Date.now()) adminSessions.delete(sessionId);
   }
-}
-
-function signedAdminSessionToken(session) {
-  const encodedPayload = encodeSessionPayload(session);
-  return `${encodedPayload}.${signSessionPayload(encodedPayload)}`;
-}
-
-function verifySignedAdminSessionToken(token) {
-  const session = verifySignedSessionToken(token, "store-manager");
-  if (!session) return null;
-  if (!session.accountId) return null;
-  return session;
 }
 
 function createAdminSession(account = null) {
@@ -2227,11 +2224,10 @@ function createAdminSession(account = null) {
   const session = {
     accountId: account?.id || "legacy-admin",
     email: account?.email || "",
-    role: account?.role || "store-manager",
-    createdAt: Date.now(),
-    persistent: true,
+    role: "store-manager",
+    expiresAt: Date.now() + STORE_MANAGER_SESSION_MAX_AGE_SECONDS * 1000,
   };
-  const sessionId = signedAdminSessionToken(session);
+  const sessionId = randomToken();
   adminSessions.set(sessionId, session);
   return sessionId;
 }
@@ -2241,7 +2237,7 @@ function getAdminSession(request) {
   const cookies = parseCookies(request.headers.cookie || "");
   const sessionId = cookies[SESSION_COOKIE_NAME];
   if (!sessionId) return null;
-  const session = adminSessions.get(sessionId) || verifySignedAdminSessionToken(sessionId);
+  const session = adminSessions.get(sessionId);
   if (!session) return null;
   if (session.role !== "store-manager") {
     adminSessions.delete(sessionId);
@@ -2369,7 +2365,7 @@ async function bootstrapOwnerAccounts(store) {
     }
   }
 
-  if (OWNER_MANAGER_EMAIL && !managerAccountByEmail(store, OWNER_MANAGER_EMAIL)) {
+  if (OWNER_MANAGER_EMAIL && OWNER_MANAGER_INITIAL_PASSWORD && !managerAccountByEmail(store, OWNER_MANAGER_EMAIL)) {
     store.storeManagerAccounts.push({
       id: "store-manager-owner",
       email: OWNER_MANAGER_EMAIL,
@@ -2749,7 +2745,7 @@ async function loginStoreManager(request, response) {
   const account = email ? managerAccountByEmail(store, email) : null;
 
   if (account) {
-    if (!(await verifyPassword(password, account.passwordHash))) {
+    if (password === RETIRED_MANAGER_DEFAULT_PASSWORD || !(await verifyPassword(password, account.passwordHash))) {
       sendJson(response, 401, { error: "Incorrect Store Manager email or password." });
       return;
     }
@@ -2919,6 +2915,10 @@ async function saveArtistStore(request, response) {
     artists: (incoming.artists || []).filter((artist) => String(artist.id) === String(artistId)),
     releases: (incoming.releases || []).filter((release) => String(release.artistId) === String(artistId)),
   };
+  const artist = store.artists.find((item) => item.id === artistId);
+  if (artist?.status === "suspended") {
+    scopedStore.artists.forEach((profile) => { profile.status = "suspended"; });
+  }
   const existingReleases = new Map((store.releases || []).map((release) => [release.id, release]));
   for (const release of scopedStore.releases) {
     const previous = existingReleases.get(release.id);
@@ -3189,6 +3189,13 @@ function transactionArtistPayout(transaction) {
   return Math.max(0, gross * (ARTIST_PAYOUT_PERCENT / 100));
 }
 
+function pendingManualPayout(transaction) {
+  return ["download", "support"].includes(transaction.type) &&
+    (!transaction.paymentStatus || transaction.paymentStatus === "paid") &&
+    (!transaction.payoutStatus || ["pending", "failed"].includes(transaction.payoutStatus)) &&
+    !transaction.stripeTransferDestination && transactionArtistPayout(transaction) > 0;
+}
+
 function artistPayoutSummary(store, artistId) {
   const transactions = (store.transactions || []).filter((transaction) => String(transaction.artistId) === String(artistId));
   const downloadTransactions = transactions.filter((transaction) => transaction.type === "download");
@@ -3345,6 +3352,7 @@ const beatLicenses = createBeatLicenses({
     store.transactions.push({
       id: `beat-${session.id}`, checkoutSessionId: session.id, artistId: order.artistId, releaseId: order.releaseId,
       type: "download", license: order.offer.key, amount, grossAmount: amount, currency: "usd", paymentStatus: "paid",
+      releaseTitle: order.title, buyerCountry: session.customer_details?.address?.country || "",
       ...(order.pricing ? paidPriceRecord(order.pricing) : {}),
       artistPayout: breakdown.artistPayout / 100, platformFee: breakdown.platformServiceFee / 100,
       paymentProcessingFee: breakdown.paymentProcessingFee / 100, platformOperationsFee: breakdown.platformOperationsFee / 100,
@@ -3386,6 +3394,10 @@ async function createCheckoutSession(request, response) {
   }
 
   const artist = (store.artists || []).find((item) => item.id === release.artistId) || {};
+  if (artist.status === "suspended") {
+    sendJson(response, 404, { error: "Release not found." });
+    return;
+  }
   const checkoutType = body.type === "support" ? "support" : "download";
   const artistLabel = artist.name || release.artistName || "Independent Artist";
   const pricing = checkoutType === "download" ? releasePurchasePricing(release) : null;
@@ -3682,6 +3694,8 @@ async function paidDownloadPurchase(sessionId, releaseId, { recordOnly = false }
     transaction = {
       id: `txn-${session.id}`,
       releaseId: session.metadata.releaseId,
+      releaseTitle: release?.title || session.metadata.releaseTitle || "",
+      buyerCountry: session.customer_details?.address?.country || "",
       artistId: session.metadata.artistId || release?.artistId || "",
       type: "download",
       amount,
@@ -3930,7 +3944,7 @@ async function releaseSocialContextForPath(request, pathname, queryReleaseId = "
     return artist ? String(item.artistId || "") === String(artist.id || "") : true;
   });
   const releaseArtist = (store.artists || []).find((item) => String(item.id || "") === String(release?.artistId || ""));
-  if (!release || !releaseArtist) return null;
+  if (!release || !releaseArtist || releaseArtist.status === "suspended") return null;
 
   const canonicalUrl = `${requestOrigin(request)}${releasePublicPath(parts[0], release, releaseArtist)}`;
   const artistName = releaseArtist.name || release.artistName || "Independent Artist";
@@ -4040,7 +4054,9 @@ function embedPublicCatalog(html, store, artistId) {
     if (artist.videos) data.videos = select(artist.videos, ["mainVideoUrl", "mainVideoTitle", "shortVideoUrl", "tiktokUrl", "moreVideosUrl", "moreShortsUrl"]);
     return data;
   });
-  const releases = (store.releases || []).filter((release) => release.status === "approved" && (!artistId || release.artistId === artistId))
+  const suspendedArtists = new Set((store.artists || []).filter((artist) => artist.status === "suspended").map((artist) => artist.id));
+  const releases = (store.releases || []).filter((release) =>
+    release.status === "approved" && !suspendedArtists.has(release.artistId) && (!artistId || release.artistId === artistId))
     .map((release) => {
       const data = { ...select(release, releaseFields), purchasePricing: releasePurchasePricing(release) };
       if (Array.isArray(release.tracks)) data.tracks = release.tracks.map((track) => select(track, ["id", "title", "order"]));
@@ -4064,6 +4080,11 @@ function cacheControlFor(ext, pathname) {
 async function serveStatic(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
   const requestedPath = decodeURIComponent(url.pathname);
+  if (path.posix.normalize(requestedPath).startsWith("/data/")) {
+    response.writeHead(404);
+    response.end("Not found");
+    return;
+  }
   if (requestedPath.split("/").some((part) => /^\.(?:env(?:\.|$)|beat-private$)/i.test(part))) {
     response.writeHead(404);
     response.end("Not found");
@@ -4244,15 +4265,15 @@ async function handleRequest(request, response) {
 
   try {
     if (await trafficMonitor.handle(request, response, url)) return;
-    if (
-      ((url.pathname === "/store-manager-login" || url.pathname === "/store-manager-login.html") &&
-        url.searchParams.get("purpose") !== "beat-stems") ||
-      url.pathname === "/store-manager-forgot-password" ||
-      url.pathname === "/store-manager-forgot-password.html" ||
-      url.pathname === "/store-manager-reset-password" ||
-      url.pathname === "/store-manager-reset-password.html"
-    ) {
-      redirect(response, "/store-manager");
+    const adminSession = getAdminSession(request);
+    if (isStoreManagerRequest(request) && !adminSession) {
+      redirect(response, "/store-manager-login");
+      return;
+    }
+    const publicAdminRoute = ["/api/admin/login", "/api/admin/session", "/api/admin/forgot-password",
+      "/api/admin/reset-password", "/api/admin/logout"].includes(url.pathname);
+    if (url.pathname.startsWith("/api/admin/") && !publicAdminRoute && !adminSession) {
+      sendAdminUnauthorized(response);
       return;
     }
 
@@ -4377,13 +4398,13 @@ async function handleRequest(request, response) {
 
     if (url.pathname === "/api/admin/session" && request.method === "GET") {
       sendJsonWithHeaders(response, 200, {
-        authenticated: true,
-        configured: false,
-        account: {
-          id: "open-store-manager",
-          email: "",
-          role: "store-manager",
-        },
+        authenticated: Boolean(adminSession),
+        configured: configuredAdminPassword(),
+        account: adminSession ? {
+          id: adminSession.session.accountId,
+          email: adminSession.session.email,
+          role: adminSession.session.role,
+        } : null,
       }, {
         "Cache-Control": "no-store",
       });
@@ -4391,7 +4412,7 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname === "/api/admin/login" && request.method === "POST") {
-      if (!configuredAdminPassword()) {
+      if (!configuredAdminPassword() && !(await readStore()).storeManagerAccounts.length) {
         sendJson(response, 503, {
           error: "Store Manager password is not configured. Add STORE_MANAGER_PASSWORD in Render environment variables.",
         });
@@ -4418,7 +4439,44 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname === "/api/admin/store" && request.method === "GET") {
-      sendJson(response, 200, await readStore());
+      sendJsonWithHeaders(response, 200, managerStore(await readStore()), { "Cache-Control": "private, no-store" });
+      return;
+    }
+
+    if (url.pathname === "/api/admin/review-contact" && request.method === "POST") {
+      const { id } = JSON.parse((await readRequestBuffer(request, 4096)).toString("utf8"));
+      const reviewedAt = await mutateStore((store) => {
+        const ticket = store.contactMessages.find((item) => item.id === id);
+        if (!ticket) return "";
+        if (!ticket.reviewedAt) {
+          ticket.reviewedAt = new Date().toISOString();
+          store.auditLogs.push(adminAuditLogEntry(adminSession.session, "Reviewed contact request", ticket.id));
+        }
+        return ticket.reviewedAt;
+      });
+      sendJson(response, reviewedAt ? 200 : 404, reviewedAt ? { reviewedAt } : { error: "Request no longer exists." });
+      return;
+    }
+
+    if (url.pathname === "/api/admin/record-manual-payout" && request.method === "POST") {
+      const { artistId, transactionIds } = JSON.parse((await readRequestBuffer(request, 256 * 1024)).toString("utf8"));
+      if (!Array.isArray(transactionIds) || !transactionIds.length) {
+        sendJson(response, 400, { error: "Select unpaid transactions first." });
+        return;
+      }
+      const selected = new Set(transactionIds);
+      const recorded = await mutateStore((store) => {
+        const eligible = store.transactions.filter((transaction) =>
+          transaction.artistId === artistId && selected.has(transaction.id) && pendingManualPayout(transaction));
+        if (eligible.length !== selected.size) return 0;
+        const paidAt = new Date().toISOString();
+        for (const transaction of eligible) {
+          Object.assign(transaction, { payoutStatus: "paid", paidOutAt: paidAt, updatedAt: paidAt });
+        }
+        store.auditLogs.push(adminAuditLogEntry(adminSession.session, "Recorded manual payout", `${artistId} · ${eligible.length} transactions`));
+        return eligible.length;
+      });
+      sendJson(response, recorded ? 200 : 409, recorded ? { recorded } : { error: "Payout records changed. Refresh and verify the current balance." });
       return;
     }
 
@@ -4428,6 +4486,7 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname === "/api/admin/logout" && request.method === "POST") {
+      if (adminSession) adminSessions.delete(adminSession.sessionId);
       response.writeHead(200, {
         "Access-Control-Allow-Headers": "Content-Type",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -4443,6 +4502,10 @@ async function handleRequest(request, response) {
       const body = await readRequestBody(request);
       const payload = JSON.parse(body);
       const incoming = await normalizeUploads(payload.store || payload);
+      delete incoming.artistAccounts;
+      delete incoming.storeManagerAccounts;
+      delete incoming.transactions;
+      delete incoming.donations;
       const auditReason = auditReasonForAdminSave(payload);
       if (auditReason) {
         incoming.auditLogs = [
@@ -4455,11 +4518,15 @@ async function handleRequest(request, response) {
         clears: payload.clears || [],
         allowAnalyticsReset: payload.resetAnalytics === true,
       });
-      sendJson(response, 200, store);
+      sendJsonWithHeaders(response, 200, managerStore(store), { "Cache-Control": "private, no-store" });
       return;
     }
 
     if (url.pathname === "/api/store" && request.method === "POST") {
+      if (!adminSession) {
+        sendAdminUnauthorized(response);
+        return;
+      }
       const body = await readRequestBody(request);
       const payload = JSON.parse(body);
       const incoming = withoutClientAnalytics(await normalizeUploads(payload.store || payload));

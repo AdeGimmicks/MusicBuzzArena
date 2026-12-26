@@ -1367,7 +1367,7 @@ async function renderArtistPage(force = false, initial = false) {
 
   applySite(store);
 
-  if (!artist || artist.status === "denied") {
+  if (!artist || ["denied", "suspended"].includes(artist.status)) {
     if (artistTrackList) artistTrackList.innerHTML = `<p class="empty-state">No artist profile has been saved yet.</p>`;
     if (artistReleaseList) artistReleaseList.innerHTML = `<p class="empty-state">No artist profile has been saved yet.</p>`;
     return;

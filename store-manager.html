@@ -14,6 +14,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Store Manager | MusicBusiness Arena</title>
     <link rel="stylesheet" href="styles.css?v=20261108-listening-clicks" />
+      <link rel="stylesheet" href="/purchase-pricing.css?v=separate-beat-price" />
   </head>
   <body class="manager-body manager-console-body">
     <!-- ==================================================
@@ -76,6 +77,7 @@
       </aside>
 
       <section class="manager-console-main">
+        <p class="form-message" id="managerLoadMessage" role="status"></p>
         <!-- ==================================================
              STORE MANAGER TOP BAR
 
@@ -91,6 +93,7 @@
             <h2 id="managerWorkspaceTitle">Dashboard</h2>
           </div>
           <div class="manager-topbar-actions">
+            <button class="secondary-button" type="button" id="managerSignOut">Sign Out</button>
             <a class="secondary-button" href="/upload" target="_blank" rel="noreferrer">Open Artist Dashboard</a>
             <a class="primary-button" href="/home" target="_blank" rel="noreferrer">View Public Site</a>
           </div>
@@ -120,9 +123,9 @@
             <article><span>Total Videos</span><strong id="managerTotalVideos">0</strong></article>
             <article><span>Total Downloads</span><strong id="managerTotalDownloads">0</strong></article>
             <article><span>Total Revenue</span><strong id="managerTotalRevenue">$0.00</strong></article>
-            <article><span>Pending Payouts</span><strong id="managerPendingPayouts">0</strong></article>
+            <article><span>Manual Payouts Pending</span><strong id="managerPendingPayouts">0</strong></article>
             <article><span>Pending Reviews</span><strong id="managerPendingReviews">0</strong></article>
-            <article><span>Open Support Tickets</span><strong id="managerOpenTickets">0</strong></article>
+            <article><span>Contact Requests to Review</span><strong id="managerOpenTickets">0</strong></article>
           </section>
           <section class="manager-dashboard-grid">
             <article class="manager-console-card"><h3>Recent Activity</h3><div class="manager-list" id="managerRecentActivity"></div></article>
@@ -207,8 +210,9 @@
               </div>
               <div class="form-row">
                 <label>Genre <input name="genre" type="text" /></label>
-                <label>Price <input name="price" type="number" min="0" step="0.01" /></label>
+                <label>Base Price <input name="price" type="number" min="0" step="0.01" /></label>
               </div>
+              <p id="managerBeatPriceNote" class="field-note"></p>
               <label>Status <select name="status"><option>approved</option><option>unpublished</option><option>draft</option><option>pending</option><option>denied</option><option>hidden</option></select></label>
               <label>Description <textarea name="songBio" rows="4"></textarea></label>
               <details class="manager-streaming-editor" open>
@@ -278,7 +282,7 @@
           <section class="manager-metric-grid">
             <article><span>Stripe Connected</span><strong id="payoutStripeConnected">0</strong></article>
             <article><span>Not Connected</span><strong id="payoutStripeNotConnected">0</strong></article>
-            <article><span>Pending Payouts</span><strong id="payoutPendingTotal">$0.00</strong></article>
+            <article><span>Manual Payout Total</span><strong id="payoutPendingTotal">$0.00</strong></article>
             <article><span>Completed Payouts</span><strong id="payoutCompletedTotal">$0.00</strong></article>
             <article><span>Failed Payouts</span><strong id="payoutFailedCount">0</strong></article>
           </section>
@@ -491,7 +495,7 @@
         ================================================== -->
         <section class="manager-dashboard-section" id="managerSupport" data-section-title="Support">
           <div class="manager-section-heading"><div><p class="eyebrow">Support center</p><h2>Support Requests</h2></div></div>
-          <section class="manager-console-card"><div class="manager-table manager-support-table" id="managerSupportTable"></div></section>
+          <section class="manager-console-card"><div class="manager-table manager-support-table" id="managerSupportTable"></div><p class="form-message" role="status"></p></section>
         </section>
 
         <!-- ==================================================
@@ -505,7 +509,7 @@
         ================================================== -->
         <section class="manager-dashboard-section" id="managerReports" data-section-title="Reports">
           <div class="manager-section-heading"><div><p class="eyebrow">Reports center</p><h2>Reports</h2></div></div>
-          <section class="manager-console-card"><div class="manager-table manager-report-table" id="managerReportTable"></div></section>
+          <section class="manager-console-card"><div class="manager-table manager-report-table" id="managerReportTable"></div><p class="form-message" role="status"></p></section>
         </section>
 
         <!-- ==================================================
@@ -618,12 +622,17 @@
 
     <script src="mba-storage.js"></script>
     <script src="platform-config.js"></script>
+    <dialog id="managerDownloadDialog" class="manager-console-card" aria-labelledby="managerDownloadTitle">
+      <h3 id="managerDownloadTitle">Purchase details</h3>
+      <dl class="purchase-price-breakdown"></dl>
+      <button type="button" class="secondary-button">Close</button>
+    </dialog>
     <dialog id="managerStemDialog" class="manager-console-card" aria-labelledby="managerStemTitle">
       <h3 id="managerStemTitle">Beat stems</h3>
       <p class="form-message" role="status"></p>
       <div class="manager-topbar-actions" data-stem-actions></div>
       <form method="dialog"><button class="secondary-button">Close</button></form>
     </dialog>
-    <script src="store-manager.js?v=purchase-pricing"></script>
+    <script src="store-manager.js?v=manager-audit"></script>
   </body>
 </html>

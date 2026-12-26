@@ -119,17 +119,6 @@ const SUBSCRIBER_BUILT_IN_TEMPLATE_LABELS = {
 };
 
 /* ===================================================
-   STORE MANAGER DIRECT ACCESS
-
-   Opens the Store Manager directly.
-
-   There is no Store Manager login, password, or logout gate.
-=================================================== */
-async function requireStoreManagerSession() {
-  return true;
-}
-
-/* ===================================================
    ADMIN DATA LOAD AND SAVE
 
    Reads and saves platform-wide data that only the Store
@@ -164,6 +153,10 @@ async function saveAdminStore(store, options = {}) {
 
 async function loadAdminStore() {
   const response = await fetch("/api/admin/store", { credentials: "same-origin", cache: "no-store" });
+  if (response.status === 401) {
+    window.location.replace("/store-manager-login");
+    throw new Error("Store Manager sign-in required.");
+  }
   if (!response.ok) throw new Error("Unable to load Store Manager data.");
   return response.json();
 }
@@ -174,8 +167,20 @@ async function loadAdminStore() {
    Formats money, dates, safe text, links, files, revenue,
    and payout calculations for the admin dashboard.
 =================================================== */
-function money(value) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value || 0));
+async function postManagerAction(path, payload) {
+  const response = await fetch(`/api/admin/${path}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Unable to save Store Manager changes.");
+  return data;
+}
+
+function money(value, currency = "USD") {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(Number(value || 0));
 }
 
 function escapeText(value) {
@@ -322,7 +327,9 @@ function artistCatalogPath(artist) {
 
 function releaseCatalogPath(release) {
   const artist = (currentStore.artists || []).find((item) => item.id === release.artistId);
-  return artist ? artistCatalogPath(artist) : "/music";
+  if (!artist) return "/music";
+  const path = artistCatalogPath(artist);
+  return `${path}?${new URLSearchParams({ release: release.slug || release.id })}`;
 }
 
 function fileToDataUrl(file) {
@@ -362,7 +369,9 @@ function formatDateTime(value) {
 }
 
 function releaseRevenue(release) {
-  return Number(release.earnings || 0) || Number(release.downloads || 0) * Number(release.price || 0);
+  const sales = paidSales().filter((transaction) => transaction.releaseId === release.id);
+  return sales.length ? sales.reduce((sum, transaction) => sum + transactionGross(transaction), 0)
+    : Number(release.earnings || 0) || Number(release.downloads || 0) * Number(release.price || 0);
 }
 
 function artistReleases(artistId) {
@@ -379,6 +388,17 @@ function artistDownloads(artistId) {
 
 function artistTransactions(artistId) {
   return (currentStore.transactions || []).filter((transaction) => String(transaction.artistId) === String(artistId));
+}
+
+function paidSales() {
+  return (currentStore.transactions || []).filter((transaction) =>
+    transaction.type === "download" && (transaction.paymentStatus === "paid" || !transaction.paymentStatus));
+}
+
+function pendingManualPayout(transaction) {
+  return ["download", "support"].includes(transaction.type) && (transaction.paymentStatus === "paid" || !transaction.paymentStatus) &&
+    (transaction.payoutStatus === "pending" || transaction.payoutStatus === "failed" || !transaction.payoutStatus) &&
+    !transaction.stripeTransferDestination && transactionNet(transaction) > 0;
 }
 
 function transactionGross(transaction) {
@@ -430,8 +450,8 @@ function payoutSummaryForArtist(artist) {
   const netEarnings = artistTxns.length
     ? artistTxns.reduce((sum, transaction) => sum + transactionNet(transaction), 0)
     : grossSales * (ARTIST_PAYOUT_PERCENT / 100);
-  const payableTransactions = artistTxns.filter((transaction) => transaction.payoutStatus !== "paid" && transaction.payoutStatus !== "processing");
-  const availableBalance = payableTransactions.reduce((sum, transaction) => sum + transactionNet(transaction), 0) || (artistTxns.length ? 0 : netEarnings);
+  const payableTransactions = artistTxns.filter(pendingManualPayout);
+  const availableBalance = payableTransactions.reduce((sum, transaction) => sum + transactionNet(transaction), 0);
   const payoutStatus = artist.stripeAccountStatus === "connected"
     ? (availableBalance > 0 ? "pending" : "ready")
     : stripeStatusLabel(artist.stripeAccountStatus);
@@ -449,7 +469,10 @@ function payoutSummaryForArtist(artist) {
 }
 
 function downloadCsv(filename, header, rows) {
-  const lines = rows.map((row) => row.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(","));
+  const lines = rows.map((row) => row.map((value) => {
+    const cell = typeof value === "string" && /^[\t\r\n]|^\s*[=+@-]/.test(value) ? `'${value}` : String(value ?? "");
+    return `"${cell.replace(/"/g, '""')}"`;
+  }).join(","));
   const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -489,14 +512,14 @@ function stripeStatusLabel(status) {
 
 function videoEntries() {
   return (currentStore.artists || []).flatMap((artist) => {
-    const videos = artist.videos || currentStore.site?.videos || {};
+    const videos = artist.videos || {};
     return [
       ["YouTube", videos.mainVideoTitle || "Featured video", videos.mainVideoUrl],
       ["YouTube Shorts", "Short video", videos.shortVideoUrl],
       ["TikTok / Reels", "Short-form video", videos.tiktokUrl],
     ]
       .filter(([, , url]) => url)
-      .map(([platform, title, url]) => ({ artist, platform, title, url, status: "approved", createdAt: artist.updatedAt || artist.createdAt }));
+      .map(([platform, title, url]) => ({ artist, platform, title, url, status: "Saved link", createdAt: artist.updatedAt || artist.createdAt }));
   });
 }
 
@@ -694,6 +717,7 @@ function showManagerSection(sectionId) {
   managerNavLinks.forEach((link) => link.classList.toggle("is-active", link.dataset.managerSection === sectionId));
   const section = managerSections.find((item) => item.id === sectionId);
   if (managerWorkspaceTitle && section) managerWorkspaceTitle.textContent = section.dataset.sectionTitle || "Store Manager";
+  if (sectionId === "managerSongs" && managerBeatCatalog) void loadManagerBeatCatalog();
 }
 
 function applyLogo() {
@@ -732,7 +756,7 @@ function fillSiteForm() {
 function populateFilters() {
   const artists = currentStore.artists || [];
   const genres = [...new Set((currentStore.releases || []).map((release) => release.genre).filter(Boolean))].sort();
-  const countries = [...new Set((currentStore.releases || []).map((release) => release.country).filter(Boolean))].sort();
+  const countries = [...new Set(downloadRecords().map((item) => item.country).filter(Boolean))].sort();
 
   [songArtistFilter, downloadArtistFilter, managerAnalyticsArtistSelect, subscriberArtistSelect, subscriberMessageForm?.artistId].forEach((select) => {
     if (!select) return;
@@ -783,7 +807,10 @@ function renderDashboard() {
   const releases = currentStore.releases || [];
   const videos = videoEntries();
   const downloads = releases.reduce((sum, release) => sum + Number(release.downloads || 0), 0);
-  const revenue = releases.reduce((sum, release) => sum + releaseRevenue(release), 0);
+  const sales = paidSales();
+  const saleReleaseIds = new Set(sales.map((sale) => sale.releaseId));
+  const revenue = sales.reduce((sum, sale) => sum + transactionGross(sale), 0) +
+    releases.filter((release) => !saleReleaseIds.has(release.id)).reduce((sum, release) => sum + releaseRevenue(release), 0);
   const pendingReviews = releases.filter((release) => (release.status || "pending") === "pending").length;
 
   setText("#managerTotalArtists", String(artists.length));
@@ -791,15 +818,17 @@ function renderDashboard() {
   setText("#managerTotalVideos", String(videos.length));
   setText("#managerTotalDownloads", String(downloads));
   setText("#managerTotalRevenue", money(revenue));
-  setText("#managerPendingPayouts", "0");
+  setText("#managerPendingPayouts", String((currentStore.transactions || []).filter(pendingManualPayout).length));
   setText("#managerPendingReviews", String(pendingReviews));
-  setText("#managerOpenTickets", String((currentStore.supportTickets || []).filter((ticket) => ticket.status !== "closed").length));
+  setText("#managerOpenTickets", String((currentStore.contactMessages || []).filter((ticket) => !ticket.reviewedAt).length));
 
   renderList("#managerRecentActivity", releases.slice(0, 5).map((release) => ({ title: release.title || "Untitled release", meta: `${release.status || "pending"} | ${formatDate(release.updatedAt || release.createdAt)}` })), "Recent activity will appear here.");
   renderList("#managerNewestArtists", artists.slice(-5).reverse().map((artist) => ({ title: artist.name || artist.handle || "Untitled artist", meta: formatDate(artist.createdAt) })), "Newest artists will appear here.");
   renderList("#managerNewestSongs", releases.slice(0, 5).map((release) => ({ title: release.title || "Untitled release", meta: release.artistName || "Artist" })), "Newest releases will appear here.");
   renderList("#managerNewestDownloads", releases.filter((release) => Number(release.downloads || 0) > 0).slice(0, 5).map((release) => ({ title: release.title || "Untitled release", meta: `${release.downloads} downloads` })), "Newest downloads will appear here.");
-  renderList("#managerNewestSupport", currentStore.supportTickets || [], "Newest support requests will appear here.");
+  renderList("#managerNewestSupport", (currentStore.contactMessages || []).slice(0, 5).map((item) => ({
+    title: item.subject, meta: `${item.inquiryLabel || "Contact"} · ${formatDate(item.createdAt)}`,
+  })), "Newest support requests will appear here.");
 }
 
 /* ===================================================
@@ -879,6 +908,34 @@ function filteredSongs() {
   });
 }
 
+let managerBeatCatalog;
+
+async function loadManagerBeatCatalog() {
+  try {
+    const response = await fetch("/api/beats/catalog", { cache: "no-store" });
+    if (!response.ok) throw new Error("Beat licenses could not be loaded.");
+    const { beats } = await response.json();
+    managerBeatCatalog = new Map(beats.map((beat) => [beat.releaseId, beat]));
+  } catch {
+    managerBeatCatalog = undefined;
+  }
+  renderSongs();
+}
+
+function useLicensePricing(release) {
+  return release.releaseType === "Beat / Instrumental" &&
+    (release.status !== "approved" || !managerBeatCatalog || managerBeatCatalog.has(release.id));
+}
+
+function beatPriceSummary(release) {
+  if (!useLicensePricing(release)) return money(release.price || 0, release.currency || "USD");
+  const record = managerBeatCatalog?.get(release.id);
+  if (record?.sold) return "Exclusive sold";
+  const prices = record?.offers.filter((offer) => !offer.waiting).map((offer) => offer.cents);
+  if (prices?.length) return `Base from ${money(Math.min(...prices) / 100)}`;
+  return record ? "No active licenses" : "Check Beat Licenses";
+}
+
 function renderSongs() {
   if (!managerSongTable) return;
   const releases = filteredSongs();
@@ -893,18 +950,18 @@ function renderSongs() {
           <strong>${escapeText(release.title || "Untitled release")}</strong>
           <span>${escapeText(release.artistName || "Artist")}</span>
           <span>${escapeText(release.releaseType || "Single")}</span>
-          <span>${money(release.price || 0)}</span>
+          <span>${escapeText(beatPriceSummary(release))}</span>
           <span>${Number(release.downloads || 0)}</span>
           <span>${money(releaseRevenue(release))}</span>
           <mark>${escapeText(release.status || "pending")}</mark>
           <span>${formatDate(release.createdAt || release.releaseDate)}</span>
           <div class="manager-row-actions">
-            <a href="${escapeAttr(releaseCatalogPath(release))}" target="_blank" rel="noreferrer">View</a>
+            ${release.status === "approved" ? `<a href="${escapeAttr(releaseCatalogPath(release))}" target="_blank" rel="noreferrer">View</a>` : ""}
             <button type="button" data-release-analytics="${release.id}">Analytics</button>
             <button type="button" data-edit-song="${release.id}">Edit</button>
             ${release.releaseType === "Beat / Instrumental" ? '<button type="button" data-generate-stems>Generate Stems from WAV</button>' : ""}
-            <button type="button" data-song-status="approved">Approve</button>
-            <button type="button" data-song-status="unpublished">Unpublish</button>
+            <button type="button" data-song-status="approved" ${release.status === "approved" ? "disabled" : ""}>Approve</button>
+            <button type="button" data-song-status="unpublished" ${release.status === "unpublished" ? "disabled" : ""}>Unpublish</button>
             <button type="button" data-song-status="denied">Reject</button>
             <button type="button" data-song-status="hidden">Hide</button>
             <button type="button" data-delete-song="${release.id}">Delete</button>
@@ -936,7 +993,10 @@ function renderVideos() {
           <span>${escapeText(video.platform)}</span>
           <span>${formatDate(video.createdAt)}</span>
           <mark>${escapeText(video.status)}</mark>
-          <div class="manager-row-actions"><button type="button">Approve</button><button type="button">Reject</button><button type="button">Remove</button><button type="button">Feature</button><button type="button">Edit</button><button type="button">Delete</button></div>
+          <div class="manager-row-actions">
+            ${/^https?:\/\//i.test(video.url) ? `<a href="${escapeAttr(video.url)}" target="_blank" rel="noopener noreferrer">Open Video</a>` : ""}
+            <a href="/${encodeURIComponent(artistSlug(video.artist))}/videos" target="_blank" rel="noopener noreferrer">View Artist Videos</a>
+          </div>
         </article>
       `).join("")}
     `
@@ -949,13 +1009,35 @@ function renderVideos() {
    Shows download records, download filters, recent downloads,
    and artist/release download totals.
 =================================================== */
+function downloadRecords() {
+  const releases = new Map((currentStore.releases || []).map((release) => [release.id, release]));
+  const artists = new Map((currentStore.artists || []).map((artist) => [artist.id, artist]));
+  const sales = paidSales();
+  const releaseIds = new Set(sales.map((sale) => sale.releaseId));
+  const records = sales.map((sale) => {
+    const release = releases.get(sale.releaseId);
+    return { sale, release, artistId: sale.artistId, artist: artists.get(sale.artistId)?.name || release?.artistName,
+      title: release?.title || sale.releaseTitle || "Archived release",
+      country: sale.country || sale.buyerCountry || "", date: sale.createdAt,
+      total: sale.totalAmountDue ?? transactionGross(sale), currency: sale.currency || "usd",
+      status: sale.downloaded ? "Paid · downloaded" : sale.license ? "Paid · licensed" : "Paid" };
+  });
+  for (const release of releases.values()) {
+    if (!releaseIds.has(release.id) && Number(release.downloads) > 0) {
+      records.push({ release, artistId: release.artistId, artist: release.artistName, title: release.title,
+        country: "", date: "", total: releaseRevenue(release), currency: release.currency || "usd", status: "Legacy download total" });
+    }
+  }
+  return records.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+}
+
 function filteredDownloads() {
-  const query = String(downloadSearchInput?.value || "").toLowerCase();
+  const query = String(downloadSearchInput?.value || "").trim().toLowerCase();
   const artistId = downloadArtistFilter?.value || "";
   const country = downloadCountryFilter?.value || "";
-  return (currentStore.releases || []).filter((release) => Number(release.downloads || 0) > 0)
-    .filter((release) => (!artistId || release.artistId === artistId) && (!country || release.country === country))
-    .filter((release) => !query || [release.title, release.artistName, release.country].join(" ").toLowerCase().includes(query));
+  return downloadRecords().filter((record) => (!artistId || record.artistId === artistId) &&
+    (!country || record.country === country) &&
+    (!query || [record.title, record.artist, record.country].join(" ").toLowerCase().includes(query)));
 }
 
 function renderDownloads() {
@@ -963,21 +1045,33 @@ function renderDownloads() {
   const rows = filteredDownloads();
   managerDownloadTable.innerHTML = rows.length
     ? `
-      <div class="manager-table-header download-columns"><span>Release</span><span>Artist</span><span>Customer</span><span>Country</span><span>Amount</span><span>Date</span><span>Status</span><span>Actions</span></div>
-      ${rows.map((release) => `
+      <div class="manager-table-header download-columns"><span>Release</span><span>Artist</span><span>License</span><span>Buyer Country</span><span>Total</span><span>Date</span><span>Status</span><span>Actions</span></div>
+      ${rows.map((record, index) => `
         <article class="manager-table-row download-columns">
-          <strong>${escapeText(release.title || "Untitled release")}</strong>
-          <span>${escapeText(release.artistName || "Artist")}</span>
-          <span>Fan purchase</span>
-          <span>${escapeText(release.country || "United States")}</span>
-          <span>${money(releaseRevenue(release))}</span>
-          <span>${formatDate(release.updatedAt || release.createdAt)}</span>
-          <mark>complete</mark>
-          <div class="manager-row-actions"><button type="button">View</button><button type="button">Export</button></div>
+          <strong>${escapeText(record.title || "Untitled release")}</strong>
+          <span>${escapeText(record.artist || "Artist")}</span>
+          <span>${escapeText(record.sale?.license || "—")}</span>
+          <span>${escapeText(record.country || "Not recorded")}</span>
+          <span>${money(record.total, record.currency)}</span>
+          <span>${formatDate(record.date)}</span>
+          <mark>${escapeText(record.status)}</mark>
+          <div class="manager-row-actions">
+            <button type="button" data-download-view="${index}">View</button>
+            <button type="button" data-download-export="${index}">Export</button>
+          </div>
         </article>
       `).join("")}
     `
-    : emptyState("Purchase records will appear here after downloads are unlocked.");
+    : emptyState("No purchase records match these filters.");
+}
+
+function exportDownloads(records) {
+  return downloadCsv("musicbusinessarena-downloads.csv",
+    ["Release", "Artist", "License", "Buyer Country", "Date", "Currency", "Product Subtotal", "Stripe Processing Fee", "MBA Commission", "Operations Fee", "Artist Net", "Tax", "Total", "Downloads", "Status"],
+    records.map(({ title, artist, sale, release, country, date, currency, total, status }) =>
+      [title, artist, sale?.license, country, date, currency, sale?.productSubtotal,
+        sale && transactionProcessorFee(sale), sale && transactionPlatformFee(sale), sale && transactionOperationsFee(sale),
+        sale && transactionNet(sale), sale?.taxAmount, total, sale ? (sale.downloaded ? 1 : "") : release?.downloads, status]));
 }
 
 /* ===================================================
@@ -995,7 +1089,7 @@ function renderPayouts() {
   const transactions = currentStore.transactions || [];
   const connectedCount = artists.filter((artist) => artist.stripeAccountStatus === "connected").length;
   const pendingPayoutTotal = transactions
-    .filter((transaction) => transaction.payoutStatus !== "paid")
+    .filter(pendingManualPayout)
     .reduce((sum, transaction) => sum + transactionNet(transaction), 0);
   const completedPayoutTotal = transactions
     .filter((transaction) => transaction.payoutStatus === "paid")
@@ -1028,7 +1122,7 @@ function renderPayouts() {
             <div class="manager-row-actions">
               <button type="button" data-payout-view="${artist.id}">View</button>
               <button type="button" data-payout-export="${artist.id}">Export</button>
-              <button type="button" data-payout-paid="${artist.id}">Mark Paid</button>
+              <button type="button" data-payout-paid="${artist.id}" ${summary.payableTransactions.length ? "" : "disabled"}>Mark Paid</button>
             </div>
           </article>
         `;
@@ -1216,7 +1310,7 @@ async function saveSubscriberTemplate(type) {
       [type]: nextTemplates,
     },
   };
-  await saveAdminStore(currentStore);
+  await saveAdminStore({ site: { subscriberTemplates: currentStore.site.subscriberTemplates } });
   currentStore = await loadAdminStore();
   populateSubscriberTemplateSelects();
   if (isSubject && subscriberMessageForm?.subjectTemplate) subscriberMessageForm.subjectTemplate.value = `saved:${template.id}`;
@@ -1237,7 +1331,7 @@ async function deleteSubscriberTemplate(type, id) {
       [type]: (subscriberTemplateStore[type] || []).filter((template) => String(template.id || "") !== String(id || "")),
     },
   };
-  await saveAdminStore(currentStore);
+  await saveAdminStore({ site: { subscriberTemplates: currentStore.site.subscriberTemplates } });
   currentStore = await loadAdminStore();
   populateSubscriberTemplateSelects();
   renderSubscriberTemplateList();
@@ -1996,20 +2090,33 @@ function renderAnalytics() {
 /* ===================================================
    SUPPORT, REPORTS, AND EXPORTS
 
-   Renders support placeholders and report/export sections
-   for artists, releases, downloads, and streaming activity.
+   Lists incoming contact requests and copyright reports.
 =================================================== */
+function renderContactRequests(table, tickets, emptyMessage) {
+  if (!table) return;
+  table.innerHTML = tickets.length ? `
+    <div class="manager-report-grid">
+      ${tickets.map((ticket) => `
+        <article>
+          <strong>${escapeText(ticket.subject || "Contact request")}</strong>
+          <span>${escapeText(ticket.inquiryLabel || "Contact")} · ${formatDate(ticket.createdAt)}</span>
+          <span>${ticket.reviewedAt ? "Reviewed" : "Needs review"} · ${ticket.status === "email_failed" ? "Email delivery failed" : ticket.status === "sent" ? "Email delivered" : "Email delivery unconfirmed"}</span>
+          <details>
+            <summary>View message</summary>
+            <p>${escapeText(ticket.name)} · ${escapeText(ticket.email)}</p>
+            <p>${escapeText(ticket.message).replace(/\r?\n/g, "<br>")}</p>
+          </details>
+          ${ticket.reviewedAt ? "" : `<div class="manager-row-actions"><button type="button" data-review-contact="${escapeAttr(ticket.id)}">Mark Reviewed</button></div>`}
+        </article>
+      `).join("")}
+    </div>
+  ` : emptyState(emptyMessage);
+}
+
 function renderSupportAndReports() {
-  if (managerSupportTable) {
-    managerSupportTable.innerHTML = emptyState("Support tickets will appear here with Ticket ID, Artist, Subject, Date, Priority, Status, and Actions.");
-  }
-  if (managerReportTable) {
-    managerReportTable.innerHTML = `
-      <div class="manager-report-grid">
-        ${["Copyright Claims", "Fraud Reports", "Artist Violations", "DMCA Requests", "Content Complaints"].map((label) => `<article><strong>${label}</strong><span>No open reports</span><div class="manager-row-actions"><button type="button">Review</button><button type="button">Approve</button><button type="button">Reject</button><button type="button">Remove Content</button><button type="button">Suspend Artist</button></div></article>`).join("")}
-      </div>
-    `;
-  }
+  const tickets = currentStore.contactMessages || [];
+  renderContactRequests(managerSupportTable, tickets.filter((ticket) => ticket.inquiryType !== "copyright"), "No support requests have been received.");
+  renderContactRequests(managerReportTable, tickets.filter((ticket) => ticket.inquiryType === "copyright"), "No copyright or DMCA reports have been received.");
   renderList("#adminLoginHistory", [{ title: "Current session", meta: "Store Manager authenticated" }], "Admin login history will appear here.");
   renderList("#failedLoginAttempts", [], "Failed login attempts will appear here.");
   renderList("#artistLoginActivity", [], "Artist login activity will appear after artist accounts are added.");
@@ -2055,9 +2162,22 @@ function renderAll() {
    Handles admin save buttons, table actions, moderation
    actions, settings changes, and delete confirmations.
 =================================================== */
-async function saveAndRender(options = {}) {
-  currentStore = await saveAdminStore(currentStore, options);
+async function saveAndRender(changes, saveOptions = {}) {
+  currentStore = await saveAdminStore(changes, saveOptions);
   renderAll();
+}
+
+async function performManagerSave(button, status, success, changes, options) {
+  button.disabled = true;
+  message(status, "Saving changes…", "pending");
+  try {
+    await saveAndRender(changes, options);
+    message(status, success);
+  } catch (error) {
+    message(status, error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 siteForm.addEventListener("submit", async (event) => {
@@ -2105,7 +2225,12 @@ siteForm.addEventListener("submit", async (event) => {
   };
   if (logo) currentStore.site.logo = logo;
   if (favicon) currentStore.site.favicon = favicon;
-  currentStore = await saveAdminStore(currentStore);
+  try {
+    currentStore = await saveAdminStore({ site: currentStore.site });
+  } catch (error) {
+    message(siteMessage, error.message, "error");
+    return;
+  }
   applyLogo();
   fillSiteForm();
   siteForm.logo.value = "";
@@ -2242,11 +2367,12 @@ managerArtistTable?.addEventListener("click", async (event) => {
 
   const statusButton = event.target.closest("[data-artist-status]");
   if (statusButton) {
-    artist.status = statusButton.dataset.artistStatus;
-    await saveAndRender();
+    await performManagerSave(statusButton, managerArtistMessage, "Artist status updated.",
+      { artists: [{ id: artist.id, status: statusButton.dataset.artistStatus }] });
   }
 
-  if (event.target.closest("[data-delete-artist]")) {
+  const deleteButton = event.target.closest("[data-delete-artist]");
+  if (deleteButton && window.confirm(`Delete ${artist.name || "this artist"} and their releases?`)) {
     const releaseIds = currentStore.releases
       .filter((release) => release.artistId === artist.id)
       .map((release) => release.id);
@@ -2267,11 +2393,10 @@ managerArtistForm?.addEventListener("submit", async (event) => {
     message(managerArtistMessage, "Choose an artist to edit first.", "error");
     return;
   }
-  artist.name = managerArtistForm.name.value.trim();
-  artist.bio = managerArtistForm.bio.value.trim();
-  artist.status = managerArtistForm.status.value;
+  const changes = { id: artist.id, name: managerArtistForm.name.value.trim(),
+    bio: managerArtistForm.bio.value.trim(), status: managerArtistForm.status.value };
   try {
-    await saveAndRender();
+    await saveAndRender({ artists: [changes] });
     message(managerArtistMessage, "Artist saved.");
   } catch (error) {
     message(managerArtistMessage, error.message, "error");
@@ -2294,7 +2419,11 @@ managerSongTable?.addEventListener("click", async (event) => {
     managerSongForm.title.value = release.title || "";
     managerSongForm.artistName.value = release.artistName || "";
     managerSongForm.genre.value = release.genre || "";
-    managerSongForm.price.value = release.price || 0;
+    const licensed = useLicensePricing(release);
+    managerSongForm.price.disabled = licensed;
+    managerSongForm.price.closest("label").hidden = licensed;
+    managerSongForm.price.value = licensed ? "" : release.price || 0;
+    setText("#managerBeatPriceNote", licensed ? `${beatPriceSummary(release)}. The producer manages prices in Beat Licenses & Files.` : "");
     managerSongForm.status.value = release.status || "pending";
     managerSongForm.songBio.value = release.songBio || "";
     STREAMING_LINKS.forEach(([, key]) => {
@@ -2312,22 +2441,20 @@ managerSongTable?.addEventListener("click", async (event) => {
 
   const statusButton = event.target.closest("[data-song-status]");
   if (statusButton) {
-    release.status = statusButton.dataset.songStatus;
-    await saveAndRender();
+    await performManagerSave(statusButton, managerSongMessage, "Release status updated.",
+      { releases: [{ id: release.id, status: statusButton.dataset.songStatus, updatedAt: new Date().toISOString() }] });
   }
 
-  if (event.target.closest("[data-delete-song]")) {
-    currentStore.releases = currentStore.releases.filter((item) => item.id !== release.id);
-    await saveAndRender({ deletions: { releaseIds: [release.id] } });
+  const deleteButton = event.target.closest("[data-delete-song]");
+  if (deleteButton && window.confirm(`Delete ${release.title || "this release"}?`)) {
+    await performManagerSave(deleteButton, managerSongMessage, "Release deleted.",
+      {}, { deletions: { releaseIds: [release.id] } });
   }
 
-  if (event.target.closest("[data-feature-song]")) {
-    const artist = currentStore.artists.find((item) => item.id === release.artistId);
-    if (artist) {
-      artist.featuredReleaseId = release.id;
-      artist.bannerReleaseId = "";
-      await saveAndRender();
-    }
+  const featureButton = event.target.closest("[data-feature-song]");
+  if (featureButton && currentStore.artists.some((artist) => artist.id === release.artistId)) {
+    await performManagerSave(featureButton, managerSongMessage, "Featured release updated.",
+      { artists: [{ id: release.artistId, featuredReleaseId: release.id, bannerReleaseId: "" }] });
   }
 });
 
@@ -2338,23 +2465,22 @@ managerSongForm?.addEventListener("submit", async (event) => {
     message(managerSongMessage, "Choose a release to edit first.", "error");
     return;
   }
-  release.title = managerSongForm.title.value.trim();
-  release.artistName = managerSongForm.artistName.value.trim();
-  release.genre = managerSongForm.genre.value.trim();
-  release.price = Number(managerSongForm.price.value || 0);
-  release.status = managerSongForm.status.value;
-  release.songBio = managerSongForm.songBio.value.trim();
-  release.streaming = release.streaming || {};
-  release.streamingEmbeds = release.streamingEmbeds || {};
+  const changes = { id: release.id, streaming: {}, streamingEmbeds: {} };
+  changes.title = managerSongForm.title.value.trim();
+  changes.artistName = managerSongForm.artistName.value.trim();
+  changes.genre = managerSongForm.genre.value.trim();
+  if (!managerSongForm.price.disabled && !useLicensePricing(release)) changes.price = Number(managerSongForm.price.value || 0);
+  changes.status = managerSongForm.status.value;
+  changes.songBio = managerSongForm.songBio.value.trim();
   STREAMING_LINKS.forEach(([, key]) => {
     const streamingInput = managerSongForm.elements[`streaming_${key}`];
     const embedInput = managerSongForm.elements[`embed_${key}`];
-    if (streamingInput) release.streaming[key] = normalizeLink(streamingInput.value);
-    if (embedInput) release.streamingEmbeds[key] = normalizeLink(embedInput.value);
+    if (streamingInput) changes.streaming[key] = normalizeLink(streamingInput.value);
+    if (embedInput) changes.streamingEmbeds[key] = normalizeLink(embedInput.value);
   });
-  release.updatedAt = new Date().toISOString();
+  changes.updatedAt = new Date().toISOString();
   try {
-    await saveAndRender();
+    await saveAndRender({ releases: [changes] });
     message(managerSongMessage, "Release saved.");
   } catch (error) {
     message(managerSongMessage, error.message, "error");
@@ -2382,26 +2508,60 @@ managerPayoutTable?.addEventListener("click", async (event) => {
       message(managerPayoutMessage, `No unpaid manual payout records for ${artist.name || artist.handle || "artist"}.`, "pending");
       return;
     }
-    const paidAt = new Date().toISOString();
-    summary.payableTransactions.forEach((transaction) => {
-      transaction.payoutStatus = "paid";
-      transaction.paidOutAt = paidAt;
-      transaction.updatedAt = paidAt;
-    });
-    currentStore.auditLogs = [
-      ...(currentStore.auditLogs || []),
-      {
-        id: `payout-paid-${artist.id}-${Date.now().toString(36)}`,
-        action: "Marked artist payout paid",
+    const totals = new Map();
+    for (const transaction of summary.payableTransactions) {
+      const currency = transaction.currency || "USD";
+      totals.set(currency, (totals.get(currency) || 0) + transactionNet(transaction));
+    }
+    const balances = [...totals].map(([currency, amount]) => money(amount, currency)).join(", ");
+    if (!window.confirm(`Record ${balances} as paid for ${artist.name || "this artist"}? Confirm that the transfer was already completed.`)) return;
+    const button = event.target.closest("[data-payout-paid]");
+    button.disabled = true;
+    try {
+      const { recorded } = await postManagerAction("record-manual-payout", {
         artistId: artist.id,
-        artistName: artist.name || artist.handle || "Artist",
-        amount: summary.payableTransactions.reduce((sum, transaction) => sum + transactionNet(transaction), 0),
-        createdAt: paidAt,
-        reason: "Store Manager payout action",
-      },
-    ];
-    await saveAndRender();
-    message(managerPayoutMessage, `Marked ${summary.payableTransactions.length} payout record(s) paid for ${artist.name || artist.handle || "artist"}.`);
+        transactionIds: summary.payableTransactions.map((transaction) => transaction.id),
+      });
+      currentStore = await loadAdminStore();
+      renderDashboard();
+      renderPayouts();
+      renderSupportAndReports();
+      message(managerPayoutMessage, `Marked ${recorded} payout record(s) paid for ${artist.name || artist.handle || "artist"}.`);
+    } catch (error) {
+      message(managerPayoutMessage, error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+});
+
+[managerSupportTable, managerReportTable].forEach((table) => {
+  table?.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-review-contact]");
+    if (!button) return;
+    const status = table.parentElement.querySelector("[role=status]");
+    button.disabled = true;
+    try {
+      const id = button.dataset.reviewContact;
+      const { reviewedAt } = await postManagerAction("review-contact", { id });
+      const ticket = currentStore.contactMessages.find((item) => item.id === id);
+      if (ticket) ticket.reviewedAt = reviewedAt;
+      renderDashboard();
+      renderSupportAndReports();
+      message(status, "Request marked reviewed.");
+    } catch (error) {
+      message(status, error.message, "error");
+      button.disabled = false;
+    }
+  });
+});
+
+document.querySelector("#managerSignOut")?.addEventListener("click", async () => {
+  try {
+    await postManagerAction("logout", {});
+    window.location.assign("/store-manager-login");
+  } catch (error) {
+    message(document.querySelector("#managerLoadMessage"), error.message, "error");
   }
 });
 
@@ -2558,35 +2718,32 @@ managerNavLinks.forEach((link) => {
   link.addEventListener("click", () => showManagerSection(link.dataset.managerSection));
 });
 
-document.querySelector("#exportDownloadsCsv")?.addEventListener("click", () => {
-  const rows = filteredDownloads();
-  const header = ["Release", "Artist", "Country", "Gross Sales", "Payment Processing Fee", "MBA Commission", "Operations Fee", "Artist Net", "Downloads", "Status"];
-  const lines = rows.map((release) => {
-    const txns = (currentStore.transactions || []).filter((transaction) => String(transaction.releaseId) === String(release.id));
-    const grossSales = txns.length ? txns.reduce((sum, transaction) => sum + transactionGross(transaction), 0) : releaseRevenue(release);
-    const processingFees = txns.length ? txns.reduce((sum, transaction) => sum + transactionProcessorFee(transaction), 0) : grossSales * (PAYMENT_PROCESSING_FEE_PERCENT / 100);
-    const serviceFees = txns.length ? txns.reduce((sum, transaction) => sum + transactionPlatformFee(transaction), 0) : grossSales * (PLATFORM_SERVICE_FEE_PERCENT / 100);
-    const operationsFees = txns.length ? txns.reduce((sum, transaction) => sum + transactionOperationsFee(transaction), 0) : grossSales * (PLATFORM_OPERATIONS_FEE_PERCENT / 100);
-    const artistNet = txns.length ? txns.reduce((sum, transaction) => sum + transactionNet(transaction), 0) : grossSales * (ARTIST_PAYOUT_PERCENT / 100);
-    return [
-      release.title,
-      release.artistName,
-      release.country,
-      grossSales,
-      processingFees,
-      serviceFees,
-      operationsFees,
-      artistNet,
-      release.downloads,
-      "complete",
-    ].map((value) => `"${String(value || "").replace(/"/g, '""')}"`).join(",");
-  });
-  const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = "musicbusinessarena-downloads.csv";
-  link.click();
-  URL.revokeObjectURL(link.href);
+document.querySelector("#exportDownloadsCsv")?.addEventListener("click", () => exportDownloads(filteredDownloads()));
+
+const downloadDialog = document.querySelector("#managerDownloadDialog");
+downloadDialog?.querySelector("button")?.addEventListener("click", () => downloadDialog.close());
+managerDownloadTable?.addEventListener("click", (event) => {
+  const view = event.target.closest("[data-download-view]");
+  const exportButton = event.target.closest("[data-download-export]");
+  if (!view && !exportButton) return;
+  const record = filteredDownloads()[Number(view ? view.dataset.downloadView : exportButton.dataset.downloadExport)];
+  if (!record) return;
+  if (exportButton) {
+    exportDownloads([record]);
+    return;
+  }
+  downloadDialog.querySelector("h3").textContent = record.title || "Purchase details";
+  const sale = record.sale;
+  const displayMoney = (value) => value == null ? "Not recorded" : money(value, record.currency);
+  const fields = [
+    ["Artist", record.artist], ["License", sale?.license], ["Status", record.status], ["Date", formatDate(record.date)],
+    ["Product subtotal", displayMoney(sale?.productSubtotal)],
+    ["Stripe processing fee", displayMoney(sale?.paymentProcessingFee)], ["Tax", displayMoney(sale?.taxAmount)],
+    ["Buyer total", displayMoney(record.total)], ["Artist or producer payout", displayMoney(sale?.artistPayout)],
+  ];
+  downloadDialog.querySelector("dl").innerHTML = fields.map(([label, value]) =>
+    `<div><dt>${label}</dt><dd>${escapeText(value || "Not recorded")}</dd></div>`).join("");
+  downloadDialog.showModal();
 });
 
 document.querySelector("#exportPayoutsCsv")?.addEventListener("click", () => {
@@ -2615,14 +2772,13 @@ document.querySelector("#exportSubscribersCsv")?.addEventListener("click", () =>
 /* ===================================================
    STARTUP
 
-   Starts the Store Manager dashboard directly.
+   Loads the Store Manager dashboard after authentication.
 =================================================== */
 async function initStoreManager() {
-  const hasSession = await requireStoreManagerSession();
-  if (!hasSession) return;
   currentStore = await loadAdminStore();
   renderAll();
   showManagerSectionFromHash();
+  void loadManagerBeatCatalog();
 }
 
-initStoreManager();
+initStoreManager().catch((error) => message(document.querySelector("#managerLoadMessage"), error.message, "error"));

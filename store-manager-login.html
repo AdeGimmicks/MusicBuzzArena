@@ -37,12 +37,13 @@
         <form id="storeManagerLoginForm" class="manager-login-form" autocomplete="on">
           <label>
             Email Address
-            <input name="storeManagerEmail" type="email" autocomplete="section-store-manager username" required />
+            <input name="storeManagerEmail" type="email" autocomplete="section-store-manager username" />
           </label>
           <label>
             Password
             <input name="storeManagerPassword" type="password" autocomplete="section-store-manager current-password" required />
           </label>
+          <p>Leave the email blank if you sign in with the Store Manager password configured in Render.</p>
           <button class="primary-button" type="submit">Unlock Store Manager</button>
           <p class="form-message" id="storeManagerLoginMessage" role="status"></p>
         </form>
