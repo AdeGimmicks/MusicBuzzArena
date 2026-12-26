@@ -70,6 +70,7 @@ function filterRows(rows, params) {
     (params.get("measured") !== "true" || (row.sessionId && Number.isFinite(row.activeSeconds))) &&
     (params.get("stream") !== "true" || STREAM_TYPES.includes(row.type)) &&
     (params.get("verifiedRedirect") !== "true" || (row.redirectIssued === true && row.verification === "passed")) &&
+    (!params.get("month") || row.at.slice(0, 7) === params.get("month")) &&
     (!params.get("day") || row.at.slice(0, 10) === params.get("day")) &&
     (!search || FIELDS.some((key) => String(row[key] ?? "").toLowerCase().includes(search))));
 }
@@ -85,7 +86,7 @@ function distinct(rows) {
 function groups(rows, key) {
   const counts = new Map();
   for (const row of rows) {
-    const value = key === "day" ? row.at.slice(0, 10) : row[key];
+    const value = key === "day" ? row.at.slice(0, 10) : key === "month" ? row.at.slice(0, 7) : row[key];
     if (!value) continue;
     if (!counts.has(value)) counts.set(value, { value, count: 0, humans: 0 });
     const group = counts.get(value);
@@ -188,6 +189,7 @@ function dashboard(rows, params, exportMode = false, historyRows = null) {
     summary: { verifiedRedirects: filtered.filter((row) => row.redirectIssued === true && row.verification === "passed").length,
       averageActiveSeconds: activeBySession.size ? [...activeBySession.values()].reduce((total, value) => total + value, 0) / activeBySession.size : null,
       visits: visits.length, visitors: people.length, levels, typeCounts },
+    months: groups(visits, "month").sort((a, b) => b.value.localeCompare(a.value)),
     sources: groups(visits, "source"), countries: groups(visits, "country"), trend: visitDates,
     platforms, funnel: Object.fromEntries(Object.entries(funnels).map(([key, events]) => [key, events.length])),
     options: Object.fromEntries(["source", "country", "campaign", "artistId", "releaseId", "platform"].map((key) => {

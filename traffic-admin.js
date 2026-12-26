@@ -17,8 +17,24 @@
   campaignForm.elements.date.value = day(Date.now());
   let loadSequence = 0;
   let currentView = "overview";
-  let currentReport;
   let currentParams;
+  const monthForm = get("traffic-month-form");
+  const monthInput = get("traffic-month");
+  monthInput.value = monthInput.max = day(Date.now()).slice(0, 7);
+
+  function applyMonth() {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(monthInput.value);
+    if (!match) {
+      status.textContent = "Enter a month in YYYY-MM format.";
+      return false;
+    }
+    const [, year, month] = match;
+    const lastDay = new Date(`${year}-${month}-01T00:00:00Z`);
+    lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+    filters.elements.start.value = `${year}-${month}-01`;
+    filters.elements.end.value = day(lastDay);
+    return true;
+  }
 
   function options(input, pairs, all = true) {
     const selected = input.value;
@@ -35,8 +51,8 @@
     const response = await fetch(`/api/traffic/${path}`, body === undefined ? {} : {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
-    const result = await response.json();
-    if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw Object.assign(new Error(result.error || "The analytics service could not load the report. Try again."), { status: response.status });
     return result;
   }
 
@@ -45,13 +61,11 @@
       options(filters.elements[key], values.map(([value, label]) => [value, key === "platform" ? platformLabels[value] || label : label]));
     }
     get("analytics-scope").textContent = currentParams.get("dataset") === "historical"
-      ? "These totals use the retained Store Manager log. It keeps up to 7,500 visit and action records, including embedded playback. Visitor verification is unavailable in this log."
+      ? "Website activity includes page visits and actions such as link clicks. It shows the latest 7,500 stored events."
       : "Verification records cover opt-in activity. Visitor quality uses the latest matching page visit. Automatic request totals are shown separately.";
-    if (currentParams.get("range") === "all") {
-      get("analytics-scope").textContent += data.firstVisitDay
-        ? ` Matching visits recorded from ${data.firstVisitDay} through ${data.lastVisitDay} (UTC).`
-        : " No matching visits in the retained records.";
-    }
+    get("analytics-scope").textContent += data.firstVisitDay
+      ? ` Matching visits span ${data.firstVisitDay} to ${data.lastVisitDay} (UTC).`
+      : " No page visits match this selection.";
     window.MBAAnalyticsWorkspace.render(data, currentView, currentParams, api);
     get("analytics-campaigns").hidden = currentView !== "campaigns";
     if (currentView === "campaigns") {
@@ -62,6 +76,7 @@
   async function load(quiet = false) {
     const id = ++loadSequence;
     if (!quiet) status.textContent = "Loading report…";
+    if (get("traffic-period").value === "month" && !applyMonth()) return;
     const params = new URLSearchParams(new FormData(filters));
     if (get("traffic-period").value === "all") {
       params.set("range", "all");
@@ -69,23 +84,34 @@
       params.delete("end");
     }
     if (currentView === "campaigns") params.set("dataset", "verification");
+    const dashboardParams = new URLSearchParams(params);
+    if (currentView === "visitors") dashboardParams.set("type", "visit");
     try {
-      const data = await api(`admin/dashboard?${params}`);
+      const data = await api(`admin/dashboard?${dashboardParams}`);
       if (id !== loadSequence) return;
       login.hidden = true;
       content.hidden = false;
-      currentReport = data;
+      get("analytics-nav").hidden = false;
       currentParams = params;
       const exportParams = new URLSearchParams(params);
       if (currentView === "streaming") exportParams.set("stream", "true");
       if (currentView === "campaigns") exportParams.set("campaignReport", "true");
-      get("traffic-export").href = `/api/traffic/admin/dashboard-export?${exportParams}`;
+      const activityExport = get("traffic-export");
+      activityExport.href = `/api/traffic/admin/dashboard-export?${exportParams}`;
+      activityExport.textContent = currentView === "campaigns" ? "Download campaigns CSV" :
+        currentView === "streaming" ? "Download streaming CSV" : "Download activity CSV";
+      const visitsExport = get("traffic-export-visits");
+      visitsExport.hidden = currentView === "campaigns";
+      const visitParams = new URLSearchParams(params);
+      visitParams.set("type", "visit");
+      visitsExport.href = `/api/traffic/admin/dashboard-export?${visitParams}`;
       status.textContent = "";
       render(data);
     } catch (error) {
       if (id !== loadSequence) return;
       if (error.status === 401) {
         content.hidden = true;
+        get("analytics-nav").hidden = true;
         login.hidden = false;
         status.textContent = quiet ? "" : "Sign in to view the report.";
       } else status.textContent = error.message;
@@ -94,17 +120,23 @@
 
   login.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const button = login.querySelector("button");
+    if (button.disabled) return;
+    button.disabled = true;
+    status.textContent = "Signing in…";
     try {
       await api("login", { password: login.elements.password.value });
       login.reset();
       await load();
     } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
   });
   get("traffic-logout").addEventListener("click", async () => {
     try {
       await api("admin/logout", {});
       ++loadSequence;
       content.hidden = true;
+      get("analytics-nav").hidden = true;
       login.hidden = false;
       status.textContent = "Signed out.";
     } catch (error) { status.textContent = error.message; }
@@ -115,6 +147,12 @@
     void load();
   });
   get("traffic-period").addEventListener("change", (event) => {
+    monthForm.hidden = event.target.value !== "month";
+    if (event.target.value === "month") {
+      monthInput.focus();
+      void load();
+      return;
+    }
     if (event.target.value === "all") {
       void load();
       return;
@@ -128,13 +166,17 @@
     filters.elements.end.value = day(Date.now());
     void load();
   });
-  for (const key of ["start", "end"]) filters.elements[key].addEventListener("change", () => { get("traffic-period").value = "custom"; });
+  monthForm.addEventListener("submit", (event) => { event.preventDefault(); void load(); });
+  for (const key of ["start", "end"]) filters.elements[key].addEventListener("change", () => {
+    get("traffic-period").value = "custom";
+    monthForm.hidden = true;
+  });
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
       currentView = button.dataset.view;
       document.querySelectorAll("[data-view]").forEach((item) => item.removeAttribute("aria-current"));
       button.setAttribute("aria-current", "page");
-      if (!content.hidden && currentReport) void load();
+      if (!content.hidden) void load();
     });
   });
 

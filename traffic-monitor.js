@@ -463,8 +463,11 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
           const exportMode = route.endsWith("-export");
           const result = await report(historical ? null : await collections(), url.searchParams, thresholds, exportMode, aggregateEnabled,
             historical ? { historical, events: (await readStore()).visitorEvents || [] } : {});
+          const visitMonth = url.searchParams.get("month");
+          const monthSuffix = /^\d{4}-(0[1-9]|1[0-2])$/.test(visitMonth || "") ? `-${visitMonth}` : "";
+          const filename = url.searchParams.get("type") === "visit" ? `website-visits${monthSuffix}.csv` : "analytics-records.csv";
           reply(response, 200, result, exportMode ? {
-            "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="analytics-records.csv"',
+            "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${filename}"`,
           } : {});
           return true;
         }

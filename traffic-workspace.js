@@ -2,8 +2,8 @@
   const get = (id) => document.getElementById(id);
   const fmt = (number) => number == null ? "N/A" : Number(number).toLocaleString();
   const quality = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
-  const colors = ["#12d96f", "#ffb522", "#ff5666", "#9db1ca"];
-  const marks = ["⊞", "◎", "♙", "⚠", "⊡", "◌"];
+  const colors = ["#238150", "#a56609", "#b03349", "#70717b"];
+  const monthLabel = new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" });
   let scope;
   let fetchReport;
   let detail;
@@ -98,14 +98,14 @@
     ["Classification", "classification"], ["Reasons", "reasons"],
   ];
 
-  function columns(detailed) {
+  function columns(detailed, sortable = detailed) {
     const fields = detailed ? visibleFields : visibleFields.filter(([, key]) =>
-      ["at", "activity", "visitorId", "song", "platform", "country", "source"].includes(key));
+      ["at", "pathname", "activity", "visitorId", "country", "source"].includes(key));
     return fields.map(([label, key]) => ({
       label, key,
       format: key === "at" ? (row) => row.at.replace("T", " ").slice(0, 19) : undefined,
-      click: key === "visitorId" && (!detailed || detail.params.get("history") !== "true") ? (row) => open(`Visitor ${row.visitorId}`, { visitorId: row.visitorId }, { history: true }) : undefined,
-      sort: detailed ? () => {
+      click: key === "visitorId" && (!sortable || detail.params.get("history") !== "true") ? (row) => open(`Visitor ${row.visitorId}`, { visitorId: row.visitorId }, { history: true }) : undefined,
+      sort: sortable ? () => {
         const ascending = detail.params.get("sort") === key && detail.params.get("direction") !== "asc";
         detail.params.set("sort", key);
         detail.params.set("direction", ascending ? "asc" : "desc");
@@ -122,6 +122,7 @@
     get("detail-context").textContent = params.get("history") === "true" ? "All retained activity for this visitor in the selected dataset." :
       params.get("range") === "all" ? "All retained dates · UTC" :
         [params.get("start"), params.get("end")].filter(Boolean).join(" through ") + " · UTC";
+    if (params.get("month")) get("detail-context").textContent += ` · ${monthLabel.format(new Date(params.get("month") + "-01"))}`;
     get("detail-back").hidden = detailStack.length === 0;
     get("detail-filters").elements.q.value = params.get("q") || "";
     get("detail-export").href = `/api/traffic/admin/dashboard-export?${params}`;
@@ -137,7 +138,7 @@
       get("detail-prev").disabled = data.page <= 1;
       get("detail-next").disabled = data.page >= data.pages;
       detail.params.set("page", data.page);
-      table(get("detail-table"), columns(true), data.rows);
+      table(get("detail-table"), columns(params.get("type") !== "visit", true), data.rows);
     } catch (error) {
       if (version === requestNumber) get("detail-status").textContent = error.message;
     }
@@ -180,11 +181,11 @@
     const art = svg("svg", { viewBox: "0 0 160 160", role: "group", "aria-label": "Visitor quality breakdown" }, qualityChart);
     const radius = 57;
     const circumference = 2 * Math.PI * radius;
-    svg("circle", { cx: 80, cy: 80, r: radius, fill: "none", stroke: "#324259", "stroke-width": 25 }, art);
-    const middle = svg("text", { x: 80, y: 85, "text-anchor": "middle", fill: "#f2f6ff", "font-size": 20 }, art);
+    svg("circle", { cx: 80, cy: 80, r: radius, fill: "none", stroke: "#e7dfce", "stroke-width": 25 }, art);
+    const middle = svg("text", { x: 80, y: 85, "text-anchor": "middle", fill: "#17171a", "font-size": 20 }, art);
     const classified = scope.get("dataset") !== "historical";
     middle.textContent = classified && data.visitors ? `${Math.round(100 * data.levels[quality[0]] / data.visitors)}%` : "N/A";
-    svg("text", { x: 80, y: 103, "text-anchor": "middle", fill: "#acbad0", "font-size": 11 }, art).textContent = "Likely human";
+    svg("text", { x: 80, y: 103, "text-anchor": "middle", fill: "#59554d", "font-size": 11 }, art).textContent = "Likely human";
     const legend = node("div", null, qualityChart);
     let offset = 0;
     quality.forEach((level, index) => {
@@ -212,14 +213,14 @@
     const x = (i) => 45 + i * 565 / Math.max(days.length - 1, 1);
     const y = (n) => 165 - n * 142 / max;
     for (const f of [0, .25, .5, .75, 1]) {
-      svg("line", { x1: 45, x2: 610, y1: y(max * f), y2: y(max * f), stroke: "#374359" }, art);
-      svg("text", { x: 39, y: y(max * f) + 3, "text-anchor": "end", fill: "#acbad0", "font-size": 10 }, art).textContent = Math.round(max * f);
+      svg("line", { x1: 45, x2: 610, y1: y(max * f), y2: y(max * f), stroke: "#e4ddd0" }, art);
+      svg("text", { x: 39, y: y(max * f) + 3, "text-anchor": "end", fill: "#59554d", "font-size": 10 }, art).textContent = Math.round(max * f);
     }
-    const series = [["count", "#349eff"]];
-    if (scope.get("dataset") !== "historical") series.push(["humans", "#12d96f"]);
+    const series = [["count", "#8a5b00"]];
+    if (scope.get("dataset") !== "historical") series.push(["humans", "#238150"]);
     for (const [key, color] of series) {
       const points = days.map((day, index) => `${x(index)},${y(day[key])}`);
-      if (key === "count" && days.length > 1) svg("polygon", { points: `45,165 ${points.join(" ")} 610,165`, fill: "#2478cb", opacity: ".26" }, art);
+      if (key === "count" && days.length > 1) svg("polygon", { points: `45,165 ${points.join(" ")} 610,165`, fill: "#e8b315", opacity: ".26" }, art);
       svg("polyline", { points: points.join(" "), fill: "none", stroke: color, "stroke-width": 2.5 }, art);
       days.forEach((day, index) => {
         const description = key === "humans" ? "likely human visits" : "visits";
@@ -309,6 +310,19 @@
     table(box, columns(false), report.rows.slice(0, 8));
   }
 
+  function visitHistory(parent, report) {
+    const list = panel(parent, "Page visits", "A visit is a recorded page view. Choose a visitor ID to see that browser’s recorded activity.");
+    action(`Browse all ${fmt(report.summary.visits)} matching visits`, () => open("Page visits", { type: "visit" }), list, "analytics-button");
+    table(list, columns(false), report.rows.slice(0, 12));
+
+    const months = panel(parent, "Visits by month", "Choose a month to browse or download its matching visits.");
+    table(months, [
+      { label: "Month (UTC)", format: (row) => monthLabel.format(new Date(row.value + "-01")),
+        click: (row) => open("Page visits", { type: "visit", month: row.value }) },
+      { label: "Visits", format: (row) => fmt(row.count) },
+    ], report.months || []);
+  }
+
   function activitySummary(parent, counts) {
     const box = panel(parent, "Recorded Activity", "Choose an activity to see the matching records.");
     const actions = [
@@ -368,12 +382,10 @@
       const kpis = node("div", null, root);
       kpis.className = scope.get("dataset") === "historical" ? "analytics-kpis recorded-kpis" : "analytics-kpis";
       const cards = [["Total Visits", s.visits, { type: "visit" }], ["Unique Visitors", s.visitors, { detail: "people" }],
-        ...(scope.get("dataset") === "historical" ? ["Unverified"] : quality).map((level) => [level, s.levels[level], { detail: "quality", quality: level }])];
-      cards.forEach(([label, value, filter], index) => {
+        ...(scope.get("dataset") === "historical" ? [] : quality).map((level) => [level, s.levels[level], { detail: "quality", quality: level }])];
+      cards.forEach(([label, value, filter]) => {
         const card = action(null, () => open(label, filter), kpis);
-        if (label === "Unverified") index = 5;
-        card.className = `analytics-kpi kpi-${index}`;
-        node("span", marks[index], card).setAttribute("aria-hidden", "true");
+        card.className = "analytics-kpi";
         const body = node("div", null, card);
         node("small", label, body);
         node("strong", fmt(value), body);
@@ -385,35 +397,13 @@
       trend(charts, report.trend);
     }
     if (view === "overview") {
-      const activity = node("div", null, root);
-      activity.className = "analytics-layout lower";
-      activitySummary(activity, s.typeCounts);
-      requestTotals(activity, params, api);
-      recent(root, report);
       const row = node("div", null, root);
-      row.className = "analytics-layout triples";
-      breakdown(row, "Traffic by Source", "source", report.sources);
-      breakdown(row, "Top Countries", "country", report.countries);
-      streaming(row, report, true);
-      const bottom = node("div", null, root);
-      bottom.className = "analytics-layout lower";
-      const ad = panel(bottom, "Ad Campaign Performance");
-      action("View campaign comparisons", () => document.querySelector('[data-view="campaigns"]').click(), ad, "analytics-button");
-      if (report.campaigns) campaignTable(ad, report.campaigns.slice(0, 4));
-      else {
-        const query = new URLSearchParams(params);
-        query.set("dataset", "verification");
-        query.set("campaignReport", "true");
-        const preview = node("div", null, ad);
-        api(`admin/dashboard?${query}`).then(({ campaigns }) => {
-          if (preview.isConnected) campaignTable(preview, campaigns.slice(0, 4));
-        }).catch(() => {
-          if (preview.isConnected) node("p", "Campaign comparisons unavailable.", preview).className = "analytics-muted";
-        });
-      }
-    } else if (view === "visitors") {
-      activitySummary(root, s.typeCounts);
+      row.className = "analytics-layout lower";
+      breakdown(row, "Traffic sources", "source", report.sources);
+      breakdown(row, "Countries", "country", report.countries);
       recent(root, report);
+    } else if (view === "visitors") {
+      visitHistory(root, report);
     }
     else if (view === "streaming") {
       streaming(root, report);
@@ -444,6 +434,8 @@
         { label: "Visitors", key: "count", click: (row) => open(row.value, { detail: "qualityReason", qualityReason: row.value }) },
       ], report.reasons);
     } else if (view === "reports") {
+      activitySummary(root, s.typeCounts);
+      requestTotals(root, params, api);
       const box = panel(root, "Analytics Reports", "Open the filtered event list to sort, search or export all matching rows.");
       action("Open filtered records", () => open("Analytics records"), box, "analytics-button");
       if (report.coverage) coverage(root, report.coverage);
