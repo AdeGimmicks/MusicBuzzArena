@@ -247,7 +247,7 @@
     try {
       const result = await request("receipt", params);
       status.textContent = result.title + " · " + result.license;
-      renderPriceBreakdown(node("div", "", dialog), result.pricing, result.kinds.includes("tagged") ? "Support amount" : "Beat license price");
+      renderPriceBreakdown(node("div", "", dialog), result.pricing, result.licenseKey === "support" ? "Support amount" : "Beat license price");
       for (const kind of ["pdf", ...result.kinds]) {
         const link = node("a", "Download " + formats[kind], dialog);
         link.className = "market-button outline";

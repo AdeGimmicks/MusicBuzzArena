@@ -125,12 +125,16 @@
     supportTitle.textContent = "Support to Download";
     support.append(supportTitle);
     field(support, "Offer a non-commercial download with support from $1", "checkbox", {
-      name: "supportEnabled", checked: record?.supportEnabled === true, disabled: !!record?.sold,
+      name: "supportEnabled", checked: record?.supportEnabled ?? data.supportDefault, disabled: !!record?.sold,
     });
+    const supportNote = document.createElement("p");
+    supportNote.className = "field-note";
+    supportNote.textContent = "Uses your saved MP3. Upload a tagged MP3 to offer that version instead.";
+    support.append(supportNote);
     fields.append(support);
     for (const [kind, label, accept] of [
       ["preview", "Custom preview (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
-      ["tagged", "Tagged MP3 for Support to Download", ".mp3"], ["wav", "Original WAV", ".wav"], ["stems", "Stems (ZIP)", ".zip"],
+      ["tagged", "Optional tagged MP3 for Support to Download", ".mp3"], ["wav", "Original WAV", ".wav"], ["stems", "Stems (ZIP)", ".zip"],
     ]) {
       const box = document.createElement("div");
       const attachment = document.createElement("p");
@@ -448,7 +452,7 @@
       if (!published && !uploaded.has("mp3") && !(uploaded.has("wav") && uploaded.has("preview"))) {
         throw new Error("Add an original MP3, select Generate MP3 from WAV, or add a WAV and a custom MP3 preview.");
       }
-      if (!published && !usable && !(form.elements.supportEnabled.checked && uploaded.has("tagged"))) throw new Error("Enable at least one license that matches the files you added.");
+      if (!published && !usable && !(form.elements.supportEnabled.checked && (uploaded.has("tagged") || uploaded.has("mp3")))) throw new Error("Enable at least one license that matches the files you added.");
       for (const input of pendingFiles) await uploaders.get(input)();
       if (shouldGenerateMp3() && selectedRecord()?.files.includes("wav")) {
         await withEditorAction(async () => generateMp3(await ensureRelease()));

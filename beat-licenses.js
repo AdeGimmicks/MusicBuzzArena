@@ -16,9 +16,15 @@ const TIERS = {
   exclusive: { name: "Exclusive License", cents: 29999, required: [], terms: "Exclusive licensing for future sales. Previously granted licenses remain valid." },
 };
 const SUPPORT_OFFER = {
-  key: "support", name: "Pay What You Want License", cents: 100, kinds: ["tagged"],
+  key: "support", name: "Pay What You Want License", cents: 100,
   terms: "Non-exclusive license for personal listening and private practice. Public releases, commercial use, monetization, and redistribution are prohibited. The producer retains ownership of the beat.",
 };
+const CROWNBEATS_ARTIST_ID = "artist-crownbeats-my32slvz";
+
+function supportEnabled(config) {
+  return config?.supportEnabled ?? (config?.artistId === CROWNBEATS_ARTIST_ID);
+}
+
 const LEGACY_PRICES = { basic: 1999, premium: 3999, unlimited: 7999 };
 const runEncoder = promisify(execFile);
 const MiB = 1024 ** 2;
@@ -62,7 +68,8 @@ function offers(config) {
     if (!kinds.some((kind) => kind === "mp3" || kind === "wav")) return [];
     return [{ key, name: tier.name, cents: setting.cents, terms: setting.terms, kinds }];
   });
-  if (config.supportEnabled && files.tagged) paid.push(SUPPORT_OFFER);
+  const supportFile = files.tagged ? "tagged" : files.mp3 ? "mp3" : null;
+  if (supportEnabled(config) && supportFile) paid.push({ ...SUPPORT_OFFER, kinds: [supportFile] });
   return paid;
 }
 
@@ -573,7 +580,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
           if (session.metadata?.orderId !== order._id) fail(403, "Purchase session does not match.");
           paid = await finish(session, collections);
         }
-        return sendJson(response, 200, { title: paid.title, license: paid.offer.name, kinds: paid.offer.kinds, pricing: paid.pricing || { currency: "usd", totalAmountDue: paid.offer.cents } });
+        return sendJson(response, 200, { title: paid.title, license: paid.offer.name, licenseKey: paid.offer.key, kinds: paid.offer.kinds, pricing: paid.pricing || { currency: "usd", totalAmountDue: paid.offer.cents } });
       }
       if (!order.paidAt) fail(403, "Payment is not confirmed.");
       const kind = url.searchParams.get("kind");
@@ -663,9 +670,9 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     if (route === "settings" && method === "GET") {
       const releases = (store.releases || []).filter((release) => release.artistId === session.artistId && release.releaseType === "Beat / Instrumental");
       const records = await beats.find({ artistId: session.artistId }).toArray();
-      return sendJson(response, 200, { tiers: TIERS, stemLimit: STEM_LIMIT, stemChunkSize: STEM_CHUNK, releases: releases.map(({ id, title }) => ({ id, title })),
+      return sendJson(response, 200, { tiers: TIERS, supportDefault: supportEnabled({ artistId: session.artistId }), stemLimit: STEM_LIMIT, stemChunkSize: STEM_CHUNK, releases: releases.map(({ id, title }) => ({ id, title })),
         records: records.map((record) => ({ releaseId: record._id, bpm: record.bpm, musicalKey: record.musicalKey,
-          sold: !!record.sold, supportEnabled: record.supportEnabled === true, licenses: pricedSettings(record.licenses),
+          sold: !!record.sold, supportEnabled: supportEnabled(record), licenses: pricedSettings(record.licenses),
           startingPrice: startingPrice(record),
           files: Object.keys(record.files || {}),
           ...(url.searchParams.get("bulk") === "1" ? {
@@ -723,8 +730,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     if (route === "stem-part") return uploadStemPart(request, response, beats, config, release, url.searchParams);
     if (route === "generate-mp3") return generateMp3(response, beats, config);
     const body = await json(request);
-    const next = { ...settings(body, config.licenses), supportEnabled: (body.supportEnabled ?? config.supportEnabled) === true };
-    if (next.supportEnabled && !config.files?.tagged) fail(400, "Upload a tagged MP3 before enabling Support to Download.");
+    const next = { ...settings(body, config.licenses), supportEnabled: (body.supportEnabled ?? supportEnabled(config)) === true };
     if (!config.activatedAt && offers({ ...config, ...next }).length) {
       if (!config.files?.preview && !await originalPreview(config.files)) {
         fail(400, "The original MP3 could not be used for a preview. Re-upload it or add a custom MP3 preview.");
