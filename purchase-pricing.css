@@ -49,6 +49,7 @@
   margin: .6rem 0;
 }
 .beat-support-presets button {
+  flex: 1 1 3.75rem;
   min-width: 3.75rem;
   padding: .5rem .85rem;
   border: 1px solid #aaa395;
@@ -60,3 +61,23 @@
 }
 .beat-support-presets button:hover,
 .beat-support-presets button:focus-visible { border-color: #8a6400; background: #fff0ba; }
+
+.beat-support-checkout .beat-support-note {
+  color: #605a4f;
+  font-size: .9rem;
+}
+.beat-support-checkout .beat-support-presets button[aria-pressed="true"] {
+  border-color: #171717;
+  background: #171717;
+  color: white;
+}
+.beat-support-checkout input[type="number"] {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #aaa395;
+  border-radius: 999px;
+  padding: .65rem 1rem;
+}
+.beat-support-checkout button[type="submit"], .beat-support-checkout button:not([type]) {
+  width: 100%;
+}

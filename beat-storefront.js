@@ -93,20 +93,29 @@
     let quoteRevision = 0;
     const supportBox = node("div", "", checkout);
     supportBox.hidden = true;
-    node("p", "Choose how much to support the producer. Minimum $1.", supportBox);
+    const producer = release.artistName || "the producer";
+    node("p", `Choose what you can afford and support ${producer}.`, supportBox);
+    node("p", "Choose your support amount", supportBox).className = "beat-support-note";
     const presets = node("div", "", supportBox);
     presets.className = "beat-support-presets";
-    const amountLabel = node("label", "Support amount (USD)", supportBox);
+    const amountLabel = node("label", "Custom amount (USD)", supportBox);
     const amount = node("input", "", amountLabel);
     Object.assign(amount, { type: "number", min: "1", max: "99999.99", step: "0.01", value: "1.00", disabled: true });
     const supportCents = () => Math.round(Number(amount.value) * 100);
-    for (const dollars of [1, 2, 3]) {
-      const preset = node("button", currency(dollars * 100), presets);
+    const presetButtons = [1, 2, 5, 10].map((dollars) => {
+      const preset = node("button", `$${dollars}`, presets);
       preset.type = "button";
       preset.onclick = () => { amount.value = dollars.toFixed(2); void updateSupportQuote(); };
+      return [dollars, preset];
+    });
+    function markSupportAmount() {
+      for (const [dollars, button] of presetButtons) {
+        button.setAttribute("aria-pressed", String(supportCents() === dollars * 100));
+      }
     }
     amount.addEventListener("change", () => void updateSupportQuote());
     amount.addEventListener("input", () => {
+      markSupportAmount();
       quoteRevision++;
       supportQuote = null;
       price.textContent = "Confirm the amount to see your total.";
@@ -124,19 +133,20 @@
       Object.assign(input, { type: "radio", name: "license", value: offer.key, required: true, disabled: !selectable });
       const details = node("span", "", card);
       node("strong", offer.name, details);
+      const support = offer.key === "support";
       const included = offer.kinds.map((kind) => formats[kind]).join(" + ");
-      node("span", included, details);
+      node("span", support ? included + " · Non-commercial use" : included, details);
       if (offer.waiting) node("small", "Available after earlier checkout links expire.", details);
       if (offer.unavailable) node("small", offer.unavailable, details);
       const prices = node("span", "", card);
       prices.className = "beat-license-price-labels";
-      const support = offer.key === "support";
-      node("strong", support ? "Support from $1" : priceLabel(offer.pricing, offer.pricing.productSubtotal, "symbol") + " beat price", prices);
+      node("strong", support ? "$1+" : priceLabel(offer.pricing, offer.pricing.productSubtotal, "symbol") + " beat price", prices);
       if (selectable && !support) node("span", priceLabel(offer.pricing, offer.pricing.advertisedTotal, "symbol") + " total before tax", prices);
       input.onchange = () => {
         current = offer;
         submit.textContent = support ? "Support & Download" : "Proceed to Checkout";
-        supportBox.hidden = !support;
+        checkout.classList.toggle("beat-support-checkout", support);
+        supportBox.hidden = supportNote.hidden = !support;
         amount.disabled = !support;
         amount.required = support;
         quoteRevision++;
@@ -162,11 +172,15 @@
     message.setAttribute("role", "status");
     const submit = node("button", "Proceed to Checkout", checkout);
     submit.className = buttonClass;
+    const supportNote = node("p", "Minimum contribution: $1.00 · Processing fees shown above.", checkout);
+    supportNote.className = "beat-support-note";
+    supportNote.hidden = true;
     list.querySelector("input:checked")?.onchange();
     if (!current) terms.hidden = true;
     submit.disabled = !current;
     async function updateSupportQuote() {
       if (current?.key !== "support") return null;
+      markSupportAmount();
       const version = ++quoteRevision;
       const cents = supportCents();
       supportQuote = null;

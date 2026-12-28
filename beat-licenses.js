@@ -16,7 +16,7 @@ const TIERS = {
   exclusive: { name: "Exclusive License", cents: 29999, required: [], terms: "Exclusive licensing for future sales. Previously granted licenses remain valid." },
 };
 const SUPPORT_OFFER = {
-  key: "support", name: "Support to Download · Non-Commercial License", cents: 100, kinds: ["tagged"],
+  key: "support", name: "Pay What You Want License", cents: 100, kinds: ["tagged"],
   terms: "Non-exclusive license for personal listening and private practice. Public releases, commercial use, monetization, and redistribution are prohibited. The producer retains ownership of the beat.",
 };
 const LEGACY_PRICES = { basic: 1999, premium: 3999, unlimited: 7999 };
