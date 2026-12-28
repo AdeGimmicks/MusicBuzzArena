@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const { test } = require("node:test");
 const { Readable, PassThrough } = require("node:stream");
 const { mkdtemp, rm, writeFile } = require("node:fs/promises");
@@ -255,7 +256,15 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     assert.equal((await call("checkout", {
       ...supportBody, revision: savedMp3Config.revision, supportCents: 100, pricing: existingOffer.pricing,
     })).status, 200);
-    complete(sessionById.get("test_2"));
+    const supportPayment = sessionById.get("test_2");
+    const orderAccess = new URLSearchParams({ order: supportPayment.metadata.orderId,
+      access: supportPayment.success.hash.slice(1) });
+    for (const kind of ["mp3", "pdf"]) assert.equal((await call("file?" + orderAccess + "&kind=" + kind)).status, 403);
+    complete(supportPayment);
+    supportPayment.amount_total--;
+    assert.equal((await receipt("test_2")).status, 403);
+    assert.equal((await call("file?" + orderAccess + "&kind=mp3")).status, 403);
+    supportPayment.amount_total++;
     assert.equal((await receipt("test_2")).body.licenseKey, "support");
     assert.deepEqual(await download("mp3", sessionById.get("test_2")), original);
     const taggedId = "12345678-1234-1234-1234-123456789aaa";
@@ -333,8 +342,12 @@ test("an opted-in beat grants a single private full listen per browser and prefe
     const browser = "00000000-0000-4000-8000-000000000003";
     const frame = Buffer.alloc(417);
     frame.writeUInt32BE(0xfffb9000);
-    const original = Buffer.concat(Array(1600).fill(frame));
-    const preview = original.subarray(0, frame.length * 50);
+    const encoder = process.env.FFMPEG_PATH || require("ffmpeg-static");
+    const original = execFileSync(encoder, [
+      "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+      "-t", "1", "-c:a", "libmp3lame", "-b:a", "192k", "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1",
+    ]);
+    const preview = Buffer.concat(Array(50).fill(frame));
     await writeFile(path.join(privateDir, mp3 + ".mp3"), original);
     await writeFile(path.join(privateDir, custom + ".mp3"), preview);
     beats.rows.set(beat.id, { _id: beat.id, activatedAt: true, files: { mp3: { id: mp3 }, preview: { id: custom } } });
@@ -370,14 +383,16 @@ test("an opted-in beat grants a single private full listen per browser and prefe
     assert.equal(full.status, 200);
     assert.equal(full.headers["Cache-Control"], "private, no-store");
     assert.equal(full.headers["Content-Disposition"], undefined);
-    assert.deepEqual(full.data, original);
+    assert.notDeepEqual(full.data, original);
+    assert.ok(full.data.length > 0);
+    assert.equal(full.headers["Accept-Ranges"], "none");
     assert.equal((await call(url)).status, 404);
     assert.deepEqual((await call(route, { browser })).json(), { available: false });
     assert.deepEqual((await call("preview?release=beat")).data, preview);
     delete beats.rows.get(beat.id).files.preview;
     const fallback = await call("preview?release=beat");
     assert.equal(fallback.status, 200);
-    assert.equal(fallback.data.length, Math.floor(30 * 44100 / 1152) * frame.length);
+    assert.ok(fallback.data.length > 0 && fallback.data.length < original.length);
     const freshBrowser = await call(route, { browser: "00000000-0000-4000-8000-000000000004" });
     assert.equal(freshBrowser.json().available, true);
     beat.allowComplimentaryFullListen = false;

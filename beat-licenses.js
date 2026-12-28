@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -179,7 +179,8 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     const id = session.metadata.orderId;
     const order = await orders.findOne({ _id: id });
     const pricing = order?.pricing && paidPricing(order.pricing, session);
-    if (!order || order.releaseId !== session.metadata.releaseId || session.currency !== "usd" ||
+    if (!order || order.releaseId !== session.metadata.releaseId ||
+        (session.metadata.artistId && order.artistId !== session.metadata.artistId) || session.currency !== "usd" ||
         (order.pricing ? !pricing : order.offer.cents !== session.amount_total)) fail(403, "Payment does not match the order.");
     if (order.sessionId && order.sessionId !== session.id) fail(403, "Payment session does not match the order.");
     const paid = {
@@ -455,6 +456,41 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     await pipeline(fs.createReadStream(target), response);
   }
 
+  let playbackStreams = 0;
+  async function streamFullListen(response, file, kind) {
+    const source = filename(file.id, kind);
+    const stat = await fs.promises.stat(source).catch(() => null);
+    if (!stat?.isFile()) fail(404, "Listen unavailable.");
+    if (playbackStreams >= 8) fail(503, "Playback is busy. Try the short preview or try again shortly.");
+
+    const executable = process.env.FFMPEG_PATH || require("ffmpeg-static");
+    if (!executable) fail(503, "Full playback is temporarily unavailable.");
+    const encoder = spawn(executable, [
+      "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
+      "-i", source, "-map", "0:a:0", "-map_metadata", "-1", "-vn",
+      "-c:a", "libmp3lame", "-b:a", "64k", "-ac", "2", "-threads", "1", "-f", "mp3", "pipe:1",
+    ], { stdio: ["ignore", "pipe", "ignore"], timeout: 45_000 });
+    playbackStreams += 1;
+    encoder.once("close", () => { playbackStreams -= 1; });
+    encoder.once("error", (error) => encoder.stdout.destroy(error));
+
+    try {
+      const stream = encoder.stdout[Symbol.asyncIterator]();
+      const first = await stream.next();
+      if (first.done) fail(503, "Full playback is temporarily unavailable.");
+      response.writeHead(200, {
+        "Content-Type": "audio/mpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Accept-Ranges": "none",
+      });
+      await pipeline((async function* () {
+        yield first.value;
+        yield* stream;
+      })(), response);
+    } finally {
+      encoder.kill();
+    }
+  }
+
   let stemJob;
   async function manageStems(request, response, url, beats) {
     if (!(await adminSession?.(request))) fail(403, "Store Manager login required.");
@@ -648,7 +684,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       const claim = await listens.updateOne({ _id: hash(JSON.stringify([id, browser])), token: hash(token), expiry: { $gt: new Date() } },
         { $unset: { token: "", expiry: "" } });
       if (!claim.modifiedCount) fail(404, "Listen unavailable.");
-      return streamFile(response, original, kind);
+      return streamFullListen(response, original, kind);
     }
     if (route === "preview" && method === "GET") {
       publicBeat(store, id);
