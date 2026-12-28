@@ -493,7 +493,7 @@
         id: "release-" + crypto.randomUUID(),
         createdAt: new Date().toISOString(),
         values: { title, artistName: artist.name, producer: artist.name, genre, secondaryGenre, price: ".99" },
-        sourceTitle: title, files, uploaded: {}, licensing: {}, selected: true, state: "", note: "",
+        sourceTitle: title, files, uploaded: {}, licensing: {}, fullListen: true, selected: true, state: "", note: "",
       });
     }
 
@@ -596,7 +596,7 @@
       detail.append(body);
       row.inputs = releaseFields(body, row.values);
       row.licenseInputs = licenseFields(body, row.licensing);
-      row.fullListenInput = field(body, "Allow one free full listen", "checkbox", { checked: row.fullListen === true });
+      row.fullListenInput = field(body, "Allow one free full listen", "checkbox", { checked: row.fullListen !== false });
       function updateSummary() {
         title.textContent = row.inputs.title.value.trim() || "Untitled beat";
         include.setAttribute("aria-label", "Include " + title.textContent);
@@ -903,7 +903,7 @@
       const { title, artistName, songBio, producer, writer, genre, secondaryGenre, releaseDate, country, cityState, price, moodPrimary, moodSecondary } = row.values;
       const release = {
         id: row.id, artistId: artist.id, releaseType, downloadOnly: true,
-        allowComplimentaryFullListen: row.fullListen === true,
+        allowComplimentaryFullListen: row.fullListen !== false,
         title, artistName, songBio, producer, writer, genre, secondaryGenre, releaseDate, country, cityState,
         price: Number(price || 0), mood: [moodPrimary, moodSecondary].filter(Boolean),
         location: [cityState, country].filter(Boolean).join(", "), streaming: row.streaming || {}, streamingEmbeds: row.streamingEmbeds || {},

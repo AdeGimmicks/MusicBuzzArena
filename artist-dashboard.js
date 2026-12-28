@@ -1095,7 +1095,6 @@ function clearReleaseForm() {
   releaseForm.price.value = "0.99";
   releaseForm.previewStart.value = formatPreviewTime(DEFAULT_PREVIEW_START);
   releaseForm.previewEnd.value = formatPreviewTime(DEFAULT_PREVIEW_END);
-  if (releaseForm.allowComplimentaryFullListen) releaseForm.allowComplimentaryFullListen.checked = false;
   releaseForm.audio.required = true;
   songBioCount.textContent = "0";
   renderLinkInputs(streamingFields, STREAMING_LINKS);
@@ -1300,8 +1299,8 @@ function fillReleaseForm(release) {
   releaseForm.producer.value = release.producer || "";
   if (releaseForm.writer) releaseForm.writer.value = release.writer || "";
   releaseForm.price.value = release.price ?? "0.99";
-  releaseForm.allowBeatFullListen.checked = releaseType === "Beat / Instrumental" && release.allowComplimentaryFullListen === true;
-  releaseForm.allowComplimentaryFullListen.checked = releaseType !== "Beat / Instrumental" && release.allowComplimentaryFullListen === true;
+  releaseForm.allowBeatFullListen.checked = releaseType === "Beat / Instrumental" && release.allowComplimentaryFullListen !== false;
+  releaseForm.allowComplimentaryFullListen.checked = releaseType !== "Beat / Instrumental" && release.allowComplimentaryFullListen !== false;
   const storedPreviewStart = Math.max(0, Number(release.previewStart ?? DEFAULT_PREVIEW_START));
   const storedPreviewEnd = Number(release.previewEnd ?? storedPreviewStart + Number(release.previewDuration || DEFAULT_PREVIEW_END));
   releaseForm.previewStart.value = formatPreviewTime(storedPreviewStart);
@@ -2394,7 +2393,8 @@ releaseForm.addEventListener("submit", async (event) => {
     release.cityState = releaseForm.cityState.value.trim();
     release.location = [release.cityState, release.country].filter(Boolean).join(", ");
     release.price = Number(releaseForm.price.value || 0);
-    if (type === "Beat / Instrumental") release.allowComplimentaryFullListen = releaseForm.allowBeatFullListen.checked;
+    release.allowComplimentaryFullListen = (type === "Beat / Instrumental"
+      ? releaseForm.allowBeatFullListen : releaseForm.allowComplimentaryFullListen).checked;
     if (type !== "Beat / Instrumental") {
       const previewStart = parsePreviewTime(releaseForm.previewStart.value, DEFAULT_PREVIEW_START);
       const requestedPreviewEnd = parsePreviewTime(releaseForm.previewEnd.value, DEFAULT_PREVIEW_END);

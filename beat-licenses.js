@@ -15,12 +15,16 @@ const TIERS = {
   unlimited: { name: "Unlimited License", cents: 2499, required: ["mp3", "wav", "stems"], terms: "Non-exclusive license for one original song. Commercial release and monetized streams are allowed with no stream cap. Credit the producer as “Produced by [producer name]” wherever credits are supported. Resale or redistribution of the standalone beat, stems or other source files is prohibited." },
   exclusive: { name: "Exclusive License", cents: 29999, required: [], terms: "Exclusive licensing for future sales. Previously granted licenses remain valid." },
 };
+const SUPPORT_OFFER = {
+  key: "support", name: "Support to Download · Non-Commercial License", cents: 100, kinds: ["tagged"],
+  terms: "Non-exclusive license for personal listening and private practice. Public releases, commercial use, monetization, and redistribution are prohibited. The producer retains ownership of the beat.",
+};
 const LEGACY_PRICES = { basic: 1999, premium: 3999, unlimited: 7999 };
 const runEncoder = promisify(execFile);
 const MiB = 1024 ** 2;
 const STEM_LIMIT = 500 * MiB;
 const STEM_CHUNK = 25 * MiB;
-const EXTENSIONS = { preview: "mp3", mp3: "mp3", wav: "wav", stems: "zip" };
+const EXTENSIONS = { preview: "mp3", mp3: "mp3", tagged: "mp3", wav: "wav", stems: "zip" };
 const OVERALL_TERMS = "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.";
 
 function fail(status, message) {
@@ -29,6 +33,13 @@ function fail(status, message) {
 
 function text(value, length) {
   return typeof value === "string" ? value.trim().slice(0, length) : "";
+}
+
+function supportAmount(cents) {
+  if (!Number.isSafeInteger(cents) || cents < SUPPORT_OFFER.cents || cents > 9999999) {
+    fail(400, "Enter a support amount from $1.00 to $99,999.99.");
+  }
+  return cents;
 }
 
 function hasPreview(files) {
@@ -42,7 +53,7 @@ function requiredFiles(key, setting) {
 function offers(config) {
   const files = config?.files || {};
   if (config?.sold || !hasPreview(files)) return [];
-  return Object.entries(TIERS).flatMap(([key, tier]) => {
+  const paid = Object.entries(TIERS).flatMap(([key, tier]) => {
     const setting = config.licenses?.[key];
     const required = requiredFiles(key, setting);
     if (!setting?.enabled || !required.every((kind) => files[kind])) return [];
@@ -51,11 +62,13 @@ function offers(config) {
     if (!kinds.some((kind) => kind === "mp3" || kind === "wav")) return [];
     return [{ key, name: tier.name, cents: setting.cents, terms: setting.terms, kinds }];
   });
+  if (config.supportEnabled && files.tagged) paid.push(SUPPORT_OFFER);
+  return paid;
 }
 
 function licenseOptions(config) {
   const available = new Map(offers(config).map((offer) => [offer.key, offer]));
-  return Object.entries(TIERS).map(([key, tier]) => {
+  const options = Object.entries(TIERS).map(([key, tier]) => {
     const offer = available.get(key);
     if (offer) return { ...offer, waiting: key === "exclusive" && config.legacyCheckoutUntil > new Date() };
 
@@ -71,6 +84,8 @@ function licenseOptions(config) {
       kinds: required, unavailable,
     };
   });
+  if (available.has("support")) options.push(available.get("support"));
+  return options;
 }
 
 function pricedSettings(licenses = {}) {
@@ -80,7 +95,7 @@ function pricedSettings(licenses = {}) {
 
 function startingPrice(config) {
   const prices = offers(config)
-    .filter((offer) => offer.key !== "exclusive" || !(config.legacyCheckoutUntil > new Date()))
+    .filter((offer) => offer.key !== "support" && (offer.key !== "exclusive" || !(config.legacyCheckoutUntil > new Date())))
     .map((offer) => quotePurchase(offer.cents, "usd").advertisedTotal);
   return prices.length ? Math.min(...prices) : null;
 }
@@ -215,7 +230,9 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     if (offer.key === "exclusive" && config.legacyCheckoutUntil > new Date()) {
       fail(409, "Exclusive checkout will be available once earlier checkout links have expired.");
     }
-    const pricing = quotePurchase(offer.cents, "usd");
+    const cents = offer.key === "support" ? supportAmount(body.supportCents) : offer.cents;
+    const orderOffer = { ...offer, cents };
+    const pricing = quotePurchase(cents, "usd");
     if (pricing.advertisedTotal > 99999999) fail(400, "This price is outside the supported payment range.");
     if (!matchesQuote(body.pricing, pricing)) fail(409, "Price changed. Reopen the license list and review the current total.");
     const transfer = await payout(artist, pricing);
@@ -230,7 +247,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     const files = Object.fromEntries(offer.kinds.map((key) => [key, config.files[key]]));
     try {
       await orders.insertOne({ _id: id, accessHash: hash(access), releaseId: release.id, artistId: artist.id,
-        title: release.title, producer: artist.name || release.artistName || "Independent producer", buyer, offer, files, pricing, generalTerms: OVERALL_TERMS });
+        title: release.title, producer: artist.name || release.artistName || "Independent producer", buyer, offer: orderOffer, files, pricing, generalTerms: OVERALL_TERMS });
     } catch (error) {
       await beats.updateOne({ _id: release.id, "pending.id": id }, { $unset: { pending: "" } });
       throw error;
@@ -287,11 +304,11 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
         : kind === "wav" ? header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WAVE"
         : header.toString("ascii", 0, 3) === "ID3" || (header[0] === 255 && (header[1] & 224) === 224);
       if (!valid || bytes !== size) fail(400, "The file does not match the required format.");
-      if (kind === "mp3" && !await makeBeatPreview(destination)) {
+      if (["mp3", "tagged"].includes(kind) && !await makeBeatPreview(destination)) {
         fail(400, "The original MP3 could not be read. Export it again as an MP3 and retry.");
       }
       const digest = await fileHash(destination);
-      if (kind !== "preview" && config.files?.preview?.digest === digest) fail(400, "Upload a different file for the original audio.");
+      if (kind !== "preview" && kind !== "tagged" && config.files?.preview?.digest === digest) fail(400, "Upload a different file for the original audio.");
       if (uploadDir && ["mp3", "wav"].includes(kind)) {
         const publicFile = String(release.audioUrl || "").match(/^\/?uploads\/audio\/([\w.-]+)$/)?.[1];
         if (publicFile && publicFile !== "." && publicFile !== "..") {
@@ -302,6 +319,8 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
           if (legacyDigest === digest) fail(400, "This file is already public. Upload an original that is separate from the existing public audio.");
         }
       }
+      if ((kind === "tagged" && config.files?.mp3?.digest === digest) ||
+          (kind === "mp3" && config.files?.tagged?.digest === digest)) fail(400, "Upload a separate MP3 with your producer tag.");
       if (kind === "preview" && ["mp3", "wav"].some((key) => config.files?.[key]?.digest === digest)) fail(400, "Upload a separate preview file.");
       await saveFile(collection, config, kind, { id, digest, name: text(originalName, 200) });
     } catch (error) {
@@ -423,7 +442,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     const target = filename(file.id, kind);
     const stat = await fs.promises.stat(target).catch(() => null);
     if (!stat?.isFile()) fail(404, "File not found.");
-    response.writeHead(200, { "Content-Type": { preview: "audio/mpeg", mp3: "audio/mpeg", wav: "audio/wav", stems: "application/zip" }[kind],
+    response.writeHead(200, { "Content-Type": { preview: "audio/mpeg", mp3: "audio/mpeg", tagged: "audio/mpeg", wav: "audio/wav", stems: "application/zip" }[kind],
       "Content-Length": stat.size, "X-Content-Type-Options": "nosniff", "Cache-Control": kind === "preview" && !privatePreview ? "no-cache" : "private, no-store",
       ...(name ? { "Content-Disposition": `attachment; filename="${name}.${EXTENSIONS[kind]}"` } : {}) });
     await pipeline(fs.createReadStream(target), response);
@@ -490,6 +509,10 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       const allowed = [site.origin];
       if (site.hostname === "musicbusinessarena.com") allowed.push("https://www.musicbusinessarena.com");
       if (!allowed.includes(request.headers.origin)) fail(403, "Open this page on MBA Music Hub.");
+    }
+    if (route === "support-quote" && method === "POST") {
+      const { supportCents } = await json(request);
+      return sendJson(response, 200, quotePurchase(supportAmount(supportCents), "usd"));
     }
     if (route === "webhook" && method === "POST") {
       const secret = process.env.STRIPE_BEAT_WEBHOOK_SECRET;
@@ -642,7 +665,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       const records = await beats.find({ artistId: session.artistId }).toArray();
       return sendJson(response, 200, { tiers: TIERS, stemLimit: STEM_LIMIT, stemChunkSize: STEM_CHUNK, releases: releases.map(({ id, title }) => ({ id, title })),
         records: records.map((record) => ({ releaseId: record._id, bpm: record.bpm, musicalKey: record.musicalKey,
-          sold: !!record.sold, licenses: pricedSettings(record.licenses),
+          sold: !!record.sold, supportEnabled: record.supportEnabled === true, licenses: pricedSettings(record.licenses),
           startingPrice: startingPrice(record),
           files: Object.keys(record.files || {}),
           ...(url.searchParams.get("bulk") === "1" ? {
@@ -699,7 +722,9 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     if (route === "upload") return upload(request, response, beats, config, release, url.searchParams.get("kind"), Number(request.headers["content-length"]), url.searchParams.get("name"));
     if (route === "stem-part") return uploadStemPart(request, response, beats, config, release, url.searchParams);
     if (route === "generate-mp3") return generateMp3(response, beats, config);
-    const next = settings(await json(request), config.licenses);
+    const body = await json(request);
+    const next = { ...settings(body, config.licenses), supportEnabled: (body.supportEnabled ?? config.supportEnabled) === true };
+    if (next.supportEnabled && !config.files?.tagged) fail(400, "Upload a tagged MP3 before enabling Support to Download.");
     if (!config.activatedAt && offers({ ...config, ...next }).length) {
       if (!config.files?.preview && !await originalPreview(config.files)) {
         fail(400, "The original MP3 could not be used for a preview. Re-upload it or add a custom MP3 preview.");
@@ -712,7 +737,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     const saved = await beats.updateOne({ _id: id, revision: config.revision, pending: { $exists: false }, sold: { $ne: true } },
       { $set: { ...next, revision: crypto.randomUUID() } });
     if (!saved.modifiedCount) fail(409, "Settings changed. Reload and try again.");
-    return sendJson(response, 200, { ok: true, licenses: pricedSettings(next.licenses),
+    return sendJson(response, 200, { ok: true, supportEnabled: next.supportEnabled, licenses: pricedSettings(next.licenses),
       startingPrice: startingPrice({ ...config, ...next }),
     });
   }

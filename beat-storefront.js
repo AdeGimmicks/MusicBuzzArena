@@ -3,7 +3,7 @@
   let player;
   const endpoint = (route, params) => "/api/beats/" + route + (params ? "?" + new URLSearchParams(params) : "");
   const currency = (cents) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-  const formats = { mp3: "MP3", wav: "WAV", stems: "Stems (ZIP)", pdf: "License agreement (PDF)" };
+  const formats = { tagged: "Tagged MP3", mp3: "MP3", wav: "WAV", stems: "Stems (ZIP)", pdf: "License agreement (PDF)" };
 
   const zeroDecimal = new Set("bif clp djf gnf jpy kmf krw mga pyg rwf ugx vnd vuv xaf xof xpf".split(" "));
 
@@ -89,6 +89,28 @@
     const checkout = node("div", "", form);
     checkout.className = "beat-license-checkout";
     let current;
+    let supportQuote;
+    let quoteRevision = 0;
+    const supportBox = node("div", "", checkout);
+    supportBox.hidden = true;
+    node("p", "Choose how much to support the producer. Minimum $1.", supportBox);
+    const presets = node("div", "", supportBox);
+    presets.className = "beat-support-presets";
+    const amountLabel = node("label", "Support amount (USD)", supportBox);
+    const amount = node("input", "", amountLabel);
+    Object.assign(amount, { type: "number", min: "1", max: "99999.99", step: "0.01", value: "1.00", disabled: true });
+    const supportCents = () => Math.round(Number(amount.value) * 100);
+    for (const dollars of [1, 2, 3]) {
+      const preset = node("button", currency(dollars * 100), presets);
+      preset.type = "button";
+      preset.onclick = () => { amount.value = dollars.toFixed(2); void updateSupportQuote(); };
+    }
+    amount.addEventListener("change", () => void updateSupportQuote());
+    amount.addEventListener("input", () => {
+      quoteRevision++;
+      supportQuote = null;
+      price.textContent = "Confirm the amount to see your total.";
+    });
     const price = node("div", "", checkout);
     price.setAttribute("aria-live", "polite");
     const terms = node("details", "", checkout);
@@ -108,11 +130,19 @@
       if (offer.unavailable) node("small", offer.unavailable, details);
       const prices = node("span", "", card);
       prices.className = "beat-license-price-labels";
-      node("strong", priceLabel(offer.pricing, offer.pricing.productSubtotal, "symbol") + " beat price", prices);
-      if (selectable) node("span", priceLabel(offer.pricing, offer.pricing.advertisedTotal, "symbol") + " total before tax", prices);
+      const support = offer.key === "support";
+      node("strong", support ? "Support from $1" : priceLabel(offer.pricing, offer.pricing.productSubtotal, "symbol") + " beat price", prices);
+      if (selectable && !support) node("span", priceLabel(offer.pricing, offer.pricing.advertisedTotal, "symbol") + " total before tax", prices);
       input.onchange = () => {
         current = offer;
-        renderPriceBreakdown(price, offer.pricing, "Beat license price");
+        submit.textContent = support ? "Support & Download" : "Proceed to Checkout";
+        supportBox.hidden = !support;
+        amount.disabled = !support;
+        amount.required = support;
+        quoteRevision++;
+        supportQuote = null;
+        if (support) void updateSupportQuote();
+        else renderPriceBreakdown(price, offer.pricing, "Beat license price");
         accepted.checked = false;
         terms.open = true;
         fullTerms.textContent = offer.terms;
@@ -127,22 +157,55 @@
     const accepted = node("input", "", consent);
     Object.assign(accepted, { type: "checkbox", required: true });
     consent.append(" I accept the selected license terms.");
-    list.querySelector("input:checked")?.onchange();
-    if (!current) terms.hidden = true;
     node("p", "The producer retains ownership of the instrumental. The buyer may use the files within the selected license terms and may not resell or redistribute the instrumental or source files on their own.", terms);
     const message = node("p", "", checkout);
     message.setAttribute("role", "status");
     const submit = node("button", "Proceed to Checkout", checkout);
     submit.className = buttonClass;
+    list.querySelector("input:checked")?.onchange();
+    if (!current) terms.hidden = true;
     submit.disabled = !current;
+    async function updateSupportQuote() {
+      if (current?.key !== "support") return null;
+      const version = ++quoteRevision;
+      const cents = supportCents();
+      supportQuote = null;
+      if (!amount.value || !amount.validity.valid) {
+        price.textContent = "Enter a valid amount of at least $1.";
+        return null;
+      }
+      price.textContent = "Calculating checkout total…";
+      try {
+        const pricing = await request("support-quote", null, { supportCents: cents });
+        if (version !== quoteRevision || current?.key !== "support" || cents !== supportCents()) return null;
+        supportQuote = pricing;
+        renderPriceBreakdown(price, pricing, "Support amount");
+        return pricing;
+      } catch (error) {
+        if (version === quoteRevision) price.textContent = error.message;
+        return null;
+      }
+    }
+
     form.onsubmit = async (event) => {
       event.preventDefault();
       if (!current) return;
       submit.disabled = true;
       message.textContent = "Opening secure checkout…";
       try {
-        const result = await request("checkout", null, { releaseId: release.id, license: current.key,
-          revision: config.revision, buyer: buyer.value, accepted: accepted.checked, pricing: current.pricing });
+          const selected = current;
+        const cents = selected.key === "support" ? supportCents() : null;
+        if (cents !== null && supportQuote?.productSubtotal !== cents) {
+          const pricing = await updateSupportQuote();
+          message.textContent = pricing ? "Review your total, then proceed to checkout." : "Enter a valid support amount to continue.";
+          submit.disabled = false;
+          return;
+        }
+        const result = await request("checkout", null, { releaseId: release.id, license: selected.key,
+          revision: config.revision, buyer: buyer.value, accepted: accepted.checked,
+          pricing: cents === null ? selected.pricing : supportQuote,
+          ...(cents === null ? {} : { supportCents: cents }),
+        });
         location.assign(result.url);
       } catch (error) {
         message.textContent = error.message;
@@ -170,7 +233,7 @@
     try {
       const result = await request("receipt", params);
       status.textContent = result.title + " · " + result.license;
-      renderPriceBreakdown(node("div", "", dialog), result.pricing, "Beat license price");
+      renderPriceBreakdown(node("div", "", dialog), result.pricing, result.kinds.includes("tagged") ? "Support amount" : "Beat license price");
       for (const kind of ["pdf", ...result.kinds]) {
         const link = node("a", "Download " + formats[kind], dialog);
         link.className = "market-button outline";

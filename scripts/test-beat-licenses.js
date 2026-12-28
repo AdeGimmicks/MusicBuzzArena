@@ -241,15 +241,48 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     assert.deepEqual(afterPatch.offers.map(({ cents }) => cents), [299, 999, 8400, 33000]);
     assert.equal(afterPatch.offers[1].terms, TIERS.premium.terms);
     assert.deepEqual((await call("update-legacy-prices", {}, { owner: true })).body, { updated: 0, skipped: 0 });
+    const supportBody = { releaseId: release.id, license: "support", buyer: "Fixture Buyer", accepted: true };
+    assert.equal((await call("checkout", supportBody)).status, 409);
+    assert.equal((await call("support-quote", { supportCents: 0 })).status, 400);
+    assert.equal((await call("support-quote", { supportCents: 99 })).status, 400);
+    const taggedId = "12345678-1234-1234-1234-123456789aaa";
+    const tagged = Buffer.from(original);
+    tagged[tagged.length - 1] = 1;
+    await writeFile(path.join(privateDir, taggedId + ".mp3"), tagged);
+    const configWithSupport = beats.rows.get(release.id);
+    configWithSupport.files.tagged = { id: taggedId };
+    configWithSupport.supportEnabled = true;
+    const supportCatalog = (await call("catalog")).body.beats[0];
+    const support = supportCatalog.licenseOptions.find(({ key }) => key === "support");
+    assert.deepEqual(support.kinds, ["tagged"]);
+    const quote = (await call("support-quote", { supportCents: 275 })).body;
+    assert.equal(quote.productSubtotal, 275);
+    const beginSupport = (supportCents, pricing) => call("checkout", {
+      ...supportBody, revision: supportCatalog.revision, supportCents, pricing,
+    });
+    assert.equal((await beginSupport(0, quote)).status, 400);
+    assert.equal((await beginSupport(100, quote)).status, 409);
+    assert.equal((await beginSupport(275, quote)).status, 200);
+    assert.equal(sessionById.get("test_2").amount_total, quote.advertisedTotal);
+    assert.equal((await receipt("test_2")).status, 403);
+    complete(sessionById.get("test_2"));
+    assert.deepEqual((await receipt("test_2")).body.kinds, ["tagged"]);
+    const supportSession = sessionById.get("test_2");
+    const restricted = new URLSearchParams({ order: supportSession.metadata.orderId,
+      access: supportSession.success.hash.slice(1), kind: "mp3" });
+    assert.equal((await call("file?" + restricted)).status, 404);
+    assert.deepEqual(await download("tagged", supportSession), tagged);
+    assert.equal((await download("pdf", supportSession)).subarray(0, 5).toString(), "%PDF-");
+
     catalog.revision = afterPatch.revision;
     const attempts = await Promise.all([checkout("exclusive"), checkout("exclusive")]);
     assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
-    assert.equal(sessionById.get("test_2").amount_total, 34016);
-    complete(sessionById.get("test_2"));
+    assert.equal(sessionById.get("test_3").amount_total, 34016);
+    complete(sessionById.get("test_3"));
     await service.reconcilePending();
     assert.equal(beats.rows.get(release.id).sold, true);
     assert.equal((await checkout("basic")).status, 409);
-    assert.deepEqual((await receipt("test_2")).body.kinds, ["mp3", "wav", "stems"]);
+    assert.deepEqual((await receipt("test_3")).body.kinds, ["mp3", "wav", "stems"]);
     assert.deepEqual((await receipt("test_1")).body.kinds, ["mp3"]);
     async function download(kind, session = sessionById.get("test_1")) {
       const request = Object.assign(Readable.from([]), { headers: {}, method: "GET" });
@@ -266,8 +299,8 @@ test("Beat No 1 checkout uses saved prices, serializes sales, and honors older r
     }
     assert.deepEqual(await download("mp3"), original);
     assert.equal((await download("pdf")).subarray(0, 5).toString(), "%PDF-");
-    assert.deepEqual(await download("stems", sessionById.get("test_2")), stemsZip);
-    assert.equal(sales.size, 2);
+    assert.deepEqual(await download("stems", sessionById.get("test_3")), stemsZip);
+    assert.equal(sales.size, 3);
   } finally {
     await rm(privateDir, { recursive: true, force: true });
     if (previousSecret === undefined) delete process.env.STRIPE_BEAT_WEBHOOK_SECRET;

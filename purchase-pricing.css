@@ -41,3 +41,22 @@
 .beat-license-price-labels span {
   font-weight: 600;
 }
+
+.beat-support-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: .6rem 0;
+}
+.beat-support-presets button {
+  min-width: 3.75rem;
+  padding: .5rem .85rem;
+  border: 1px solid #aaa395;
+  border-radius: 999px;
+  background: #fffdf7;
+  color: #191919;
+  font: inherit;
+  cursor: pointer;
+}
+.beat-support-presets button:hover,
+.beat-support-presets button:focus-visible { border-color: #8a6400; background: #fff0ba; }

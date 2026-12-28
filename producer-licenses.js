@@ -14,7 +14,7 @@
   const uploaders = new WeakMap();
   let generateFromWav;
   const releasePicker = document.getElementById("producerLicenseRelease");
-  const formatNames = { mp3: "MP3", wav: "WAV", stems: "Stems" };
+  const formatNames = { tagged: "Tagged MP3", mp3: "MP3", wav: "WAV", stems: "Stems" };
 
   const selectedId = () => uploadContext ? uploadContext.getId() : release.value;
 
@@ -120,9 +120,17 @@
       group.disabled = !!record?.sold;
       fields.append(group);
     }
+    const support = document.createElement("fieldset");
+    const supportTitle = document.createElement("legend");
+    supportTitle.textContent = "Support to Download";
+    support.append(supportTitle);
+    field(support, "Offer a non-commercial download with support from $1", "checkbox", {
+      name: "supportEnabled", checked: record?.supportEnabled === true, disabled: !!record?.sold,
+    });
+    fields.append(support);
     for (const [kind, label, accept] of [
       ["preview", "Custom preview (MP3)", ".mp3"], ["mp3", "Original MP3", ".mp3"],
-      ["wav", "Original WAV", ".wav"], ["stems", "Stems (ZIP)", ".zip"],
+      ["tagged", "Tagged MP3 for Support to Download", ".mp3"], ["wav", "Original WAV", ".wav"], ["stems", "Stems (ZIP)", ".zip"],
     ]) {
       const box = document.createElement("div");
       const attachment = document.createElement("p");
@@ -349,9 +357,11 @@
         const bpm = form.elements.bpm.value;
         const musicalKey = form.elements.musicalKey.value;
         const id = await ensureRelease();
-        const { licenses: savedLicenses, startingPrice } = await saveSettings(id, { bpm, musicalKey, licenses });
+        const { licenses: savedLicenses, startingPrice, supportEnabled } = await saveSettings(id, {
+          bpm, musicalKey, licenses, supportEnabled: form.elements.supportEnabled.checked,
+        });
         const record = getOrCreateRecord(id);
-        Object.assign(record, { bpm, musicalKey, licenses: savedLicenses, startingPrice });
+        Object.assign(record, { bpm, musicalKey, licenses: savedLicenses, startingPrice, supportEnabled });
         window.dispatchEvent(new CustomEvent("mba:beat-prices-loaded", { detail: [record] }));
         for (const [key, license] of Object.entries(savedLicenses)) {
           const group = form.elements[key + "-price"].closest("fieldset");
@@ -438,7 +448,7 @@
       if (!published && !uploaded.has("mp3") && !(uploaded.has("wav") && uploaded.has("preview"))) {
         throw new Error("Add an original MP3, select Generate MP3 from WAV, or add a WAV and a custom MP3 preview.");
       }
-      if (!published && !usable) throw new Error("Enable at least one license that matches the files you added.");
+      if (!published && !usable && !(form.elements.supportEnabled.checked && uploaded.has("tagged"))) throw new Error("Enable at least one license that matches the files you added.");
       for (const input of pendingFiles) await uploaders.get(input)();
       if (shouldGenerateMp3() && selectedRecord()?.files.includes("wav")) {
         await withEditorAction(async () => generateMp3(await ensureRelease()));
