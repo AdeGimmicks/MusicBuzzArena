@@ -74,7 +74,7 @@ function attribution(url, referer, digest) {
   let referrer = "";
   try {
     const parsed = new URL(referer);
-    if (["http:", "https:"].includes(parsed.protocol) && parsed.hostname !== url.hostname) referrer = parsed.origin;
+    if (["http:", "https:"].includes(parsed.protocol) && parsed.hostname.replace(/^www\./, "") !== url.hostname.replace(/^www\./, "")) referrer = parsed.origin;
   } catch {}
   const tags = {};
   for (const name of ["source", "medium", "campaign", "id", "content", "term"]) {
@@ -92,16 +92,29 @@ function attribution(url, referer, digest) {
   const paid = /^(cpc|ppc|paid(?:[-_ ]?social|[-_ ]?search)?|ads|display|cpm|cpa|cpv|retargeting)$/i.test(tags.medium || "");
   const tiktok = ["tiktok", "tik_tok"].includes(sourceTag) || (!sourceTag && own("tiktok.com"));
   const microsoft = ["bing", "microsoft", "microsoft_ads"].includes(sourceTag) || (!sourceTag && own("bing.com"));
-  const otherAds = [
-    ["YouTube Ads", ["youtube", "youtu.be"]], ["LinkedIn Ads", ["linkedin"]],
-    ["Snapchat Ads", ["snapchat", "snap"]], ["Pinterest Ads", ["pinterest"]],
-    ["Reddit Ads", ["reddit"]], ["X Ads", ["x", "twitter"]],
-  ].find(([, aliases]) => aliases.includes(sourceTag));
+  const platforms = [
+    ["YouTube Music", ["youtube_music", "youtubemusic"], ["music.youtube.com"]],
+    ["YouTube", ["youtube", "youtu.be"], ["youtube.com", "youtu.be"]],
+    ["Spotify", ["spotify"], ["spotify.com", "spotify.link"]],
+    ["Apple Music", ["apple_music", "applemusic", "apple"], ["music.apple.com"]],
+    ["Audiomack", ["audiomack"], ["audiomack.com"]],
+    ["SoundCloud", ["soundcloud"], ["soundcloud.com"]],
+    ["TIDAL", ["tidal"], ["tidal.com"]],
+    ["Deezer", ["deezer"], ["deezer.com"]],
+    ["Amazon Music", ["amazon_music", "amazonmusic"], ["music.amazon.com"]],
+    ["Pandora", ["pandora"], ["pandora.com"]], ["iHeartRadio", ["iheartradio"], ["iheart.com"]],
+    ["LinkedIn", ["linkedin"], ["linkedin.com"]], ["Snapchat", ["snapchat", "snap"], ["snapchat.com"]],
+    ["Pinterest", ["pinterest"], ["pinterest.com"]], ["Reddit", ["reddit"], ["reddit.com"]],
+    ["X", ["x", "twitter"], ["x.com", "twitter.com", "t.co"]],
+    ["WhatsApp", ["whatsapp"], ["whatsapp.com", "wa.me"]],
+  ];
+  const platform = platforms.find(([, aliases]) => aliases.includes(sourceTag)) ||
+    (!sourceTag && platforms.find(([, , domains]) => domains.some(own)));
   const instagram = ["ig", "instagram"].includes(sourceTag) || (!sourceTag && own("instagram.com"));
   const facebook = ["fb", "facebook"].includes(sourceTag) || (!sourceTag && (own("facebook.com") || own("fb.com")));
-  const google = sourceTag === "google" || /^([\w-]+\.)*google\.(com|[a-z]{2}|co\.[a-z]{2})$/.test(host);
+  const google = sourceTag === "google" || (!sourceTag && /^([\w-]+\.)*google\.(com|[a-z]{2}|co\.[a-z]{2})$/.test(host));
   let source = "Direct";
-  if (paid && otherAds) source = otherAds[0];
+  if (paid && platform && sourceTag) source = platform[0] + " Ads";
   else if (clickIds.gclid || clickIds.gbraid || clickIds.wbraid || (google && paid)) source = "Google Ads";
   else if (clickIds.ttclid || (tiktok && paid)) source = "TikTok Ads";
   else if (clickIds.msclkid || (microsoft && paid)) source = "Microsoft Ads";
@@ -109,9 +122,14 @@ function attribution(url, referer, digest) {
   else if (instagram) source = paid ? "Instagram Ads" : "Instagram";
   else if (facebook) source = paid ? "Facebook Ads" : "Facebook";
   else if (clickIds.fbclid || sourceTag === "meta") source = paid ? "Meta Ads (placement unknown)" : "Meta (placement unknown)";
+  else if (platform) source = platform[0] + (paid ? " Ads" : "");
   else if (paid) source = "Other paid traffic";
-  else if (google || own("bing.com") || own("duckduckgo.com") || tags.medium === "organic") source = "Organic";
-  else if (referrer || sourceTag) source = "Other referral";
+  else if (google) source = "Google";
+  else if (microsoft) source = "Bing";
+  else if (own("duckduckgo.com")) source = "DuckDuckGo";
+  else if (host) source = host.replace(/^www\./, "");
+  else if (sourceTag) source = tags.source;
+  else if (tags.medium === "organic") source = "Organic";
   return { source, referrer, tags, clickIds, campaign: tags.id || tags.campaign || "" };
 }
 

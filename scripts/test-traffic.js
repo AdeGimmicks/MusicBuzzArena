@@ -30,9 +30,29 @@ test("campaign attribution distinguishes explicit ad tags and strips raw click I
   assert.equal(label("/?utm_source=pinterest&utm_medium=cpc").source, "Pinterest Ads");
   assert.equal(label("/?msclkid=abc").source, "Microsoft Ads");
   assert.equal(label("/?utm_source=tiktok").source, "TikTok");
+  assert.equal(label("/", "https://open.spotify.com/track/123").source, "Spotify");
+  assert.equal(label("/", "https://music.youtube.com/watch?v=123").source, "YouTube Music");
+  assert.equal(label("/", "https://music.apple.com/us/song/example").source, "Apple Music");
+  assert.equal(label("/", "https://www.musicbusinessarena.com/crownbeats").source, "Direct");
   assert.equal(label("/?gclid=abc").clickIds.gclid, "pseudonym");
-  assert.equal(label("/", "https://www.google.com/search?q=abc").source, "Organic");
-  assert.equal(label("/", "https://evil.com/?ref=facebook.com").source, "Other referral");
+  assert.equal(label("/", "https://www.google.com/search?q=abc").source, "Google");
+  assert.equal(label("/", "https://evil.com/?ref=facebook.com").source, "evil.com");
+});
+
+test("historical source reporting recovers saved signals and labels missing sources", async () => {
+  const events = [
+    { createdAt: "2024-05-01T00:00:00Z", eventType: "page_view", source: "Direct", pagePath: "/?ttclid=fixture" },
+    { createdAt: "2024-05-01T01:00:00Z", eventType: "page_view", source: "Other referral", referrer: "https://open.spotify.com/" },
+    { createdAt: "2024-05-01T02:00:00Z", eventType: "page_view", source: "Direct", pagePath: "/" },
+  ];
+  const params = new URLSearchParams({ range: "all" });
+  const workspace = { historical: true, events };
+  const result = await report(null, params, thresholds, false, false, workspace);
+  assert.deepEqual(result.rows.map((row) => row.source), ["Source unavailable", "Spotify", "TikTok Ads"]);
+  params.set("source", "Source unavailable");
+  const matched = await report(null, params, thresholds, true, false, workspace);
+  assert.match(matched, /"Source unavailable"/);
+  assert.doesNotMatch(matched, /"Direct"|"Spotify"|"TikTok Ads"/);
 });
 
 test("destination validation and CSV formula protection", () => {

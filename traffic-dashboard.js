@@ -1,5 +1,5 @@
 const { isIP } = require("node:net");
-const { clean, csv, isPaidTraffic } = require("./traffic-model");
+const { clean, csv, isPaidTraffic, attribution } = require("./traffic-model");
 
 const LEVELS = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
 const PLATFORMS = {
@@ -26,6 +26,18 @@ function maskedIp(value) {
   return null;
 }
 
+function historicalSource(event) {
+  const source = event.source;
+  const recoverable = !source || ["Unknown", "Direct", "Organic", "Other referral", "Referral", "Internal", "Unverified"].includes(source);
+  const site = "https://musicbusinessarena.com";
+  const path = typeof event.pagePath === "string" && event.pagePath.startsWith("/") && !event.pagePath.startsWith("//") ? event.pagePath : "/";
+  const visitUrl = new URL(site);
+  visitUrl.search = path.split("?")[1]?.split("#")[0] || "";
+  const recovered = attribution(visitUrl, event.referrer, () => "present").source;
+  if (isPaidTraffic(recovered)) return recovered;
+  return recoverable && recovered !== "Direct" ? recovered : source || "Direct";
+}
+
 function historicalRows(events) {
   const names = Object.fromEntries(Object.entries(PLATFORMS).map(([id, name]) => [name.toLowerCase(), id]));
   const durations = new Map();
@@ -45,7 +57,7 @@ function historicalRows(events) {
       at: new Date(time).toISOString(), type, activity: event.activity || event.eventType,
       visitorId: event.visitorId || null, sessionId, maskedIp: maskedIp(event.ipAddress),
       country: event.country || "Unknown", region: event.region, city: event.city, device: event.device, browser: event.browser,
-      source: event.source || "Direct", campaign: event.campaign, artist: event.artistName, artistId: event.artistId, song: event.releaseTitle,
+      source: historicalSource(event), campaign: event.campaign, artist: event.artistName, artistId: event.artistId, song: event.releaseTitle,
       releaseId: event.releaseId, platform: platform || (STREAM_TYPES.includes(type) ? "Unknown platform" : null),
       pathname: String(event.pagePath || "").split("?")[0],
       listeningPage: type === "visit" && (event.pageType === "listen_page" || event.activity === "Viewed listening links"),
@@ -98,6 +110,10 @@ function groups(rows, key) {
 }
 
 function dashboard(rows, params, exportMode = false, historyRows = null) {
+  const withReadableSource = (row) => !row.source || ["Direct", "Unknown", "Unverified", "Internal"].includes(row.source)
+    ? { ...row, source: "Source unavailable" } : row;
+  rows = rows.map(withReadableSource);
+  if (historyRows) historyRows = historyRows.map(withReadableSource);
   // Visitor history covers all retained records for the visitor in this dataset.
   const history = params.get("history") === "true" && Boolean(clean(params.get("visitorId"), 240));
   const filtered = filterRows(rows, params);

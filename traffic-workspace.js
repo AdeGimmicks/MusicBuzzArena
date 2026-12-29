@@ -112,7 +112,7 @@
   const visibleFields = [
     ["Time (UTC)", "at"], ["Activity", "activity"], ["Visitor ID", "visitorId"], ["Session ID", "sessionId"],
     ["IP (masked)", "maskedIp"], ["Country", "country"], ["Region", "region"], ["City", "city"], ["ISP", "provider"],
-    ["ASN", "asn"], ["Network", "network"], ["Device", "device"], ["Browser", "browser"], ["Source", "source"],
+    ["ASN", "asn"], ["Network", "network"], ["Device", "device"], ["Browser", "browser"], ["Traffic source", "source"],
     ["Campaign", "campaign"], ["Artist", "artist"], ["Song", "song"], ["Platform", "platform"], ["Page", "pathname"],
     ["Session span (s)", "sessionSeconds"], ["Measured page activity (s)", "activeSeconds"], ["Listened (s)", "listeningSeconds"],
     ["Verification", "verification"], ["Verification detail", "verificationReason"], ["Risk", "score"],
@@ -178,7 +178,8 @@
       get("detail-next").disabled = data.page >= data.pages;
       detail.params.set("page", data.page);
       const fields = params.has("visitorId") ? summaryFields : [...summaryFields, ["Visitor ID", "visitorId"]];
-      table(get("detail-table"), columns(fields, true), data.rows,
+      const historical = params.get("dataset") === "historical";
+      table(get("detail-table"), columns(fields.filter(([, key]) => !historical || key !== "classification"), true), data.rows,
         extraFields.filter(([, key]) => params.has("visitorId") || key !== "visitorId"));
     } catch (error) {
       if (version === requestNumber) get("detail-status").textContent = error.message;
@@ -348,26 +349,27 @@
   function recent(parent, report) {
     const box = panel(parent, "Recent Visitor Activity");
     action("Browse all records", () => open("Visitor activity"), box, "analytics-button");
-    table(box, columns(activityFields), report.rows.slice(0, 8));
+    table(box, columns(activityFields.filter(([, key]) => scope.get("dataset") !== "historical" || key !== "classification")), report.rows.slice(0, 8));
   }
 
   function visitHistory(parent, report) {
     const summaries = node("div", null, parent);
     summaries.className = "analytics-layout lower";
     const verification = scope.get("dataset") === "verification";
-    const qualityPanel = panel(summaries, "Visitor quality", verification
-      ? "These are estimates from opt-in verification signals."
-      : "Website activity records page views. Use Opt-in verification to see estimates for visits with additional signals.");
-    table(qualityPanel, [
-      { label: "Quality", key: "label", click: (row) => open(row.label + " visits", { type: "visit", classification: row.label }) },
-      { label: "Visits", format: (row) => fmt(row.count) },
-    ], Object.entries(report.visitQuality || {}).filter(([label]) => verification || label === "Unverified")
-      .map(([label, count]) => ({ label, count })));
-    if (!verification) action("View opt-in verification", () => {
-      const select = get("traffic-dataset");
-      select.value = "verification";
-      select.dispatchEvent(new Event("change"));
-    }, qualityPanel, "analytics-button");
+    if (verification) {
+      const qualityPanel = panel(summaries, "Visitor quality", "These estimates describe visitor activity. The traffic source is shown separately.");
+      table(qualityPanel, [
+        { label: "Quality", key: "label", click: (row) => open(row.label + " visits", { type: "visit", classification: row.label }) },
+        { label: "Visits", format: (row) => fmt(row.count) },
+      ], Object.entries(report.visitQuality || {}).map(([label, count]) => ({ label, count })));
+    } else {
+      const sourcePanel = panel(summaries, "Where visitors came from", "Source unavailable means the visit had no identifiable referrer or campaign tag.");
+      table(sourcePanel, [
+        { label: "Traffic source", key: "value",
+          click: (row) => open("Page visits by source", { type: "visit", source: row.value }) },
+        { label: "Visits", format: (row) => fmt(row.count) },
+      ], report.sources || []);
+    }
 
     const ads = panel(summaries, "Visits from ads", "Based on ad click IDs or campaign tags. Ad links without these signals may appear under another source.");
     const sources = report.paidSources || [];
@@ -378,7 +380,7 @@
     ], sources);
     const list = panel(parent, "Page visits", "A visit is a recorded page view. Choose a visitor ID to see that browser’s recorded activity.");
     action(`Browse all ${fmt(report.summary.visits)} matching visits`, () => open("Page visits", { type: "visit" }), list, "analytics-button");
-    table(list, columns(activityFields), report.rows.slice(0, 12));
+    table(list, columns(activityFields.filter(([, key]) => scope.get("dataset") !== "historical" || key !== "classification")), report.rows.slice(0, 12));
 
     const months = panel(parent, "Visits by month", "Choose a month to browse or download its matching visits.");
     table(months, [

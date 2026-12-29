@@ -29,7 +29,7 @@ const fsSync = require("fs");
 const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
-const { attribution, isPaidTraffic } = require("./traffic-model");
+const { attribution } = require("./traffic-model");
 let MongoClient;
 let Stripe;
 
@@ -1197,8 +1197,8 @@ async function recordVisitorEvent(request, response) {
       if (value) landing.searchParams.set(key, value);
     }
     const tagged = attribution(landing, body.landingReferrer || body.referrer || "", () => "present");
-    let source = isPaidTraffic(tagged.source) ? tagged.source : visitorSource(body, request);
-    let campaign = isPaidTraffic(source) ? tagged.campaign : "";
+    let source = tagged.source !== "Direct" ? tagged.source : visitorSource(body, request);
+    let campaign = tagged.source !== "Direct" ? tagged.campaign : "";
     if (source === "Internal") {
       const previousExternalVisit = (store.visitorEvents || [])
         .slice()

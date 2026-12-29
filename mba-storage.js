@@ -436,7 +436,9 @@ function visitorLandingContext() {
   const context = { referrer: document.referrer || "", utmSource: params.get("utm_source") || "", attribution };
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) || "null");
-    if (saved && !Object.keys(attribution).length) return saved;
+    const externalReferrer = /^https?:\/\//i.test(context.referrer) &&
+      new URL(context.referrer).hostname.replace(/^www\./, "") !== location.hostname.replace(/^www\./, "");
+    if (saved && !Object.keys(attribution).length && !externalReferrer) return saved;
     sessionStorage.setItem(key, JSON.stringify(context));
     return context;
   } catch {
