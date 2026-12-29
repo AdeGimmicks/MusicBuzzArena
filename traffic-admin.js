@@ -6,7 +6,7 @@
   const campaignForm = get("traffic-campaign-form");
   const status = get("traffic-status");
   const classifications = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
-  const paidSources = ["Facebook Ads", "Instagram Ads", "Google Ads", "Other paid traffic", "Meta Ads (placement unknown)"];
+  const paidSources = ["Facebook Ads", "Instagram Ads", "Google Ads", "TikTok Ads", "Microsoft Ads", "YouTube Ads", "LinkedIn Ads", "Snapchat Ads", "Pinterest Ads", "Reddit Ads", "X Ads", "Other paid traffic", "Meta Ads (placement unknown)"];
   const platformLabels = {
     spotify: "Spotify", appleMusic: "Apple Music", youtubeMusic: "YouTube Music", amazonMusic: "Amazon Music",
     audiomack: "Audiomack", tidal: "TIDAL", soundcloud: "SoundCloud", deezer: "Deezer", itunes: "iTunes", pandora: "Pandora", iHeartRadio: "iHeartRadio",
@@ -127,7 +127,7 @@
   });
   filters.addEventListener("submit", (event) => { event.preventDefault(); void load(); });
   get("traffic-dataset").addEventListener("change", () => {
-    for (const key of ["country", "source", "campaign", "artistId", "releaseId", "platform", "classification"]) filters.elements[key].value = "";
+    for (const key of ["country", "source", "campaign", "artistId", "releaseId", "platform", "classification", "paid"]) filters.elements[key].value = "";
     void load();
   });
   get("traffic-period").addEventListener("change", (event) => {

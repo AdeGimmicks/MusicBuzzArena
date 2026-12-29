@@ -23,7 +23,7 @@ function campaignRows(data, digest) {
     const source = clean(row?.source, 60);
     const campaign = clean(row?.campaign);
     const currency = clean(row?.currency || "USD", 3).toUpperCase();
-    if (!campaign || !["Facebook Ads", "Instagram Ads", "Google Ads", "Other paid traffic", "Meta Ads (placement unknown)"].includes(source) ||
+    if (!campaign || !["Facebook Ads", "Instagram Ads", "Google Ads", "TikTok Ads", "Microsoft Ads", "YouTube Ads", "LinkedIn Ads", "Snapchat Ads", "Pinterest Ads", "Reddit Ads", "X Ads", "Other paid traffic", "Meta Ads (placement unknown)"].includes(source) ||
       !/^[A-Z]{3}$/.test(currency)) invalid("A supported ad source, campaign and three-letter currency are required");
     if (row.countries !== undefined && (!Array.isArray(row.countries) || row.countries.length > 50)) invalid("Invalid country list");
     const countries = [...new Set((row.countries || []).map((country) => clean(country, 10).toUpperCase()))];

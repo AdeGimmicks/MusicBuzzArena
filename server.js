@@ -29,6 +29,7 @@ const fsSync = require("fs");
 const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
+const { attribution, isPaidTraffic } = require("./traffic-model");
 let MongoClient;
 let Stripe;
 
@@ -1189,19 +1190,28 @@ async function recordVisitorEvent(request, response) {
     );
     if (recentDuplicate) return recentDuplicate;
 
-    let source = visitorSource(body, request);
+    const sessionId = analyticsText(body.sessionId, 120);
+    const landing = new URL("https://musicbusinessarena.com/");
+    for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_id", "gclid", "gbraid", "wbraid", "fbclid", "ttclid", "msclkid"]) {
+      const value = analyticsText(body.landingAttribution?.[key], 120);
+      if (value) landing.searchParams.set(key, value);
+    }
+    const tagged = attribution(landing, body.landingReferrer || body.referrer || "", () => "present");
+    let source = isPaidTraffic(tagged.source) ? tagged.source : visitorSource(body, request);
+    let campaign = isPaidTraffic(source) ? tagged.campaign : "";
     if (source === "Internal") {
       const previousExternalVisit = (store.visitorEvents || [])
         .slice()
         .reverse()
-        .find((item) => item.visitorId === visitorId && item.source && item.source !== "Internal" && item.source !== "musicbusinessarena.com");
+        .find((item) => item.visitorId === visitorId && item.sessionId === sessionId && item.source && item.source !== "Internal" && item.source !== "musicbusinessarena.com");
       source = previousExternalVisit?.source || "Direct";
+      campaign = previousExternalVisit?.campaign || "";
     }
 
     const nextEvent = {
       id: `visit-${Date.now()}-${crypto.randomBytes(5).toString("hex")}`,
       visitorId,
-      sessionId: analyticsText(body.sessionId, 120),
+      sessionId,
       eventType,
       activity: analyticsText(body.activity, 120) || eventType.replaceAll("_", " "),
       pageType: analyticsText(body.pageType, 80) || "page",
@@ -1219,6 +1229,7 @@ async function recordVisitorEvent(request, response) {
       playbackPositionSeconds: analyticsNumber(body.playbackPositionSeconds),
       mediaDurationSeconds: analyticsNumber(body.mediaDurationSeconds),
       source,
+      campaign,
       referrer: normalizedReferrer(body.landingReferrer || body.referrer),
       ipAddress,
       city: location.city,

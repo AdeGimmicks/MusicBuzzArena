@@ -1,5 +1,5 @@
 const { isIP } = require("node:net");
-const { clean, csv } = require("./traffic-model");
+const { clean, csv, isPaidTraffic } = require("./traffic-model");
 
 const LEVELS = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
 const PLATFORMS = {
@@ -45,7 +45,7 @@ function historicalRows(events) {
       at: new Date(time).toISOString(), type, activity: event.activity || event.eventType,
       visitorId: event.visitorId || null, sessionId, maskedIp: maskedIp(event.ipAddress),
       country: event.country || "Unknown", region: event.region, city: event.city, device: event.device, browser: event.browser,
-      source: event.source || "Direct", artist: event.artistName, artistId: event.artistId, song: event.releaseTitle,
+      source: event.source || "Direct", campaign: event.campaign, artist: event.artistName, artistId: event.artistId, song: event.releaseTitle,
       releaseId: event.releaseId, platform: platform || (STREAM_TYPES.includes(type) ? "Unknown platform" : null),
       pathname: String(event.pagePath || "").split("?")[0],
       listeningPage: type === "visit" && (event.pageType === "listen_page" || event.activity === "Viewed listening links"),
@@ -66,6 +66,7 @@ function filterRows(rows, params) {
   const search = clean(params.get("q"), 120).toLowerCase();
   return rows.filter((row) =>
     filters.every(([key, value]) => key === "reason" ? String(row.reasons || "").split("; ").includes(value) : String(row[key] ?? "") === value) &&
+    (params.get("paid") !== "true" || isPaidTraffic(row.source)) &&
     (params.get("landing") !== "true" || row.landing === true) &&
     (params.get("measured") !== "true" || (row.sessionId && Number.isFinite(row.activeSeconds))) &&
     (params.get("stream") !== "true" || STREAM_TYPES.includes(row.type)) &&
@@ -189,6 +190,8 @@ function dashboard(rows, params, exportMode = false, historyRows = null) {
     summary: { verifiedRedirects: filtered.filter((row) => row.redirectIssued === true && row.verification === "passed").length,
       averageActiveSeconds: activeBySession.size ? [...activeBySession.values()].reduce((total, value) => total + value, 0) / activeBySession.size : null,
       visits: visits.length, visitors: people.length, levels, typeCounts },
+    paidSources: groups(visits.filter((row) => isPaidTraffic(row.source)), "source"),
+    visitQuality: Object.fromEntries(LEVELS.map((level) => [level, visits.filter((row) => row.classification === level).length])),
     months: groups(visits, "month").sort((a, b) => b.value.localeCompare(a.value)),
     sources: groups(visits, "source"), countries: groups(visits, "country"), trend: visitDates,
     platforms, funnel: Object.fromEntries(Object.entries(funnels).map(([key, events]) => [key, events.length])),

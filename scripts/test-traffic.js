@@ -25,6 +25,11 @@ test("campaign attribution distinguishes explicit ad tags and strips raw click I
   const label = (query, ref = "") => attribution(new URL(query, "https://musicbusinessarena.com"), ref, () => "pseudonym");
   assert.equal(label("/?utm_source=instagram&utm_medium=paid_social&fbclid=abc", "https://facebook.com/").source, "Instagram Ads");
   assert.equal(label("/?fbclid=abc").source, "Meta (placement unknown)");
+  assert.equal(label("/?ttclid=abc").source, "TikTok Ads");
+  assert.equal(label("/?utm_source=facebook&utm_medium=paid_social").source, "Facebook Ads");
+  assert.equal(label("/?utm_source=pinterest&utm_medium=cpc").source, "Pinterest Ads");
+  assert.equal(label("/?msclkid=abc").source, "Microsoft Ads");
+  assert.equal(label("/?utm_source=tiktok").source, "TikTok");
   assert.equal(label("/?gclid=abc").clickIds.gclid, "pseudonym");
   assert.equal(label("/", "https://www.google.com/search?q=abc").source, "Organic");
   assert.equal(label("/", "https://evil.com/?ref=facebook.com").source, "Other referral");

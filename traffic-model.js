@@ -66,6 +66,10 @@ function visitorIp(request, trusted) {
   return "";
 }
 
+function isPaidTraffic(source) {
+  return / Ads(?: \(placement unknown\))?$/.test(source || "") || source === "Other paid traffic";
+}
+
 function attribution(url, referer, digest) {
   let referrer = "";
   try {
@@ -85,12 +89,23 @@ function attribution(url, referer, digest) {
   const host = referrer ? new URL(referrer).hostname : "";
   const own = (domain) => host === domain || host.endsWith(`.${domain}`);
   const sourceTag = (tags.source || "").toLowerCase();
-  const paid = /^(cpc|ppc|paid(?:[-_ ]?social|[-_ ]?search)?|ads|display|cpm)$/i.test(tags.medium || "");
+  const paid = /^(cpc|ppc|paid(?:[-_ ]?social|[-_ ]?search)?|ads|display|cpm|cpa|cpv|retargeting)$/i.test(tags.medium || "");
+  const tiktok = ["tiktok", "tik_tok"].includes(sourceTag) || (!sourceTag && own("tiktok.com"));
+  const microsoft = ["bing", "microsoft", "microsoft_ads"].includes(sourceTag) || (!sourceTag && own("bing.com"));
+  const otherAds = [
+    ["YouTube Ads", ["youtube", "youtu.be"]], ["LinkedIn Ads", ["linkedin"]],
+    ["Snapchat Ads", ["snapchat", "snap"]], ["Pinterest Ads", ["pinterest"]],
+    ["Reddit Ads", ["reddit"]], ["X Ads", ["x", "twitter"]],
+  ].find(([, aliases]) => aliases.includes(sourceTag));
   const instagram = ["ig", "instagram"].includes(sourceTag) || (!sourceTag && own("instagram.com"));
   const facebook = ["fb", "facebook"].includes(sourceTag) || (!sourceTag && (own("facebook.com") || own("fb.com")));
   const google = sourceTag === "google" || /^([\w-]+\.)*google\.(com|[a-z]{2}|co\.[a-z]{2})$/.test(host);
   let source = "Direct";
-  if (clickIds.gclid || clickIds.gbraid || clickIds.wbraid || (google && paid)) source = "Google Ads";
+  if (paid && otherAds) source = otherAds[0];
+  else if (clickIds.gclid || clickIds.gbraid || clickIds.wbraid || (google && paid)) source = "Google Ads";
+  else if (clickIds.ttclid || (tiktok && paid)) source = "TikTok Ads";
+  else if (clickIds.msclkid || (microsoft && paid)) source = "Microsoft Ads";
+  else if (tiktok) source = "TikTok";
   else if (instagram) source = paid ? "Instagram Ads" : "Instagram";
   else if (facebook) source = paid ? "Facebook Ads" : "Facebook";
   else if (clickIds.fbclid || sourceTag === "meta") source = paid ? "Meta Ads (placement unknown)" : "Meta (placement unknown)";
@@ -151,4 +166,4 @@ function csv(rows) {
   }).join(",")).join("\r\n");
 }
 
-module.exports = { destination, clean, proxyList, visitorIp, nonPublic, attribution, boundedInt, classify, csv };
+module.exports = { destination, clean, proxyList, visitorIp, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic };

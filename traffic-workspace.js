@@ -116,10 +116,10 @@
     ["Campaign", "campaign"], ["Artist", "artist"], ["Song", "song"], ["Platform", "platform"], ["Page", "pathname"],
     ["Session span (s)", "sessionSeconds"], ["Measured page activity (s)", "activeSeconds"], ["Listened (s)", "listeningSeconds"],
     ["Verification", "verification"], ["Verification detail", "verificationReason"], ["Risk", "score"],
-    ["Classification", "classification"], ["Reasons", "reasons"],
+    ["Visitor quality", "classification"], ["Reasons", "reasons"],
   ];
 
-  const summaryKeys = ["at", "activity", "artist", "country", "device", "source", "pathname"];
+  const summaryKeys = ["at", "activity", "artist", "country", "source", "classification", "pathname"];
   const summaryFields = summaryKeys.map((key) => visibleFields.find((field) => field[1] === key));
   const extraFields = visibleFields.filter(([, key]) => !summaryKeys.includes(key));
 
@@ -352,6 +352,30 @@
   }
 
   function visitHistory(parent, report) {
+    const summaries = node("div", null, parent);
+    summaries.className = "analytics-layout lower";
+    const verification = scope.get("dataset") === "verification";
+    const qualityPanel = panel(summaries, "Visitor quality", verification
+      ? "These are estimates from opt-in verification signals."
+      : "Website activity records page views. Use Opt-in verification to see estimates for visits with additional signals.");
+    table(qualityPanel, [
+      { label: "Quality", key: "label", click: (row) => open(row.label + " visits", { type: "visit", classification: row.label }) },
+      { label: "Visits", format: (row) => fmt(row.count) },
+    ], Object.entries(report.visitQuality || {}).filter(([label]) => verification || label === "Unverified")
+      .map(([label, count]) => ({ label, count })));
+    if (!verification) action("View opt-in verification", () => {
+      const select = get("traffic-dataset");
+      select.value = "verification";
+      select.dispatchEvent(new Event("change"));
+    }, qualityPanel, "analytics-button");
+
+    const ads = panel(summaries, "Visits from ads", "Based on ad click IDs or campaign tags. Ad links without these signals may appear under another source.");
+    const sources = report.paidSources || [];
+    if (sources.length) action("Browse all ad visits", () => open("Visits from ads", { type: "visit", paid: "true" }), ads, "analytics-button");
+    table(ads, [
+      { label: "Ad platform", key: "value", click: (row) => open(row.value + " visits", { type: "visit", source: row.value, paid: "true" }) },
+      { label: "Visits", format: (row) => fmt(row.count) },
+    ], sources);
     const list = panel(parent, "Page visits", "A visit is a recorded page view. Choose a visitor ID to see that browser’s recorded activity.");
     action(`Browse all ${fmt(report.summary.visits)} matching visits`, () => open("Page visits", { type: "visit" }), list, "analytics-button");
     table(list, columns(activityFields), report.rows.slice(0, 12));

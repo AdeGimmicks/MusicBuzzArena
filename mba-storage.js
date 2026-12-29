@@ -429,28 +429,18 @@ function visitorSessionId() {
 function visitorLandingContext() {
   const key = "mba-visitor-landing";
   const params = new URLSearchParams(window.location.search);
+  const attributionKeys = ["utm_source", "utm_medium", "utm_campaign", "utm_id", "gclid", "gbraid", "wbraid", "fbclid", "ttclid", "msclkid"];
+  const attribution = Object.fromEntries(attributionKeys.filter((name) => params.get(name)).map((name) => [
+    name, name.endsWith("clid") || name.endsWith("braid") ? "present" : params.get(name).slice(0, 120),
+  ]));
+  const context = { referrer: document.referrer || "", utmSource: params.get("utm_source") || "", attribution };
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) || "null");
-    if (saved) return saved;
-    const context = {
-      referrer: document.referrer || "",
-      utmSource:
-        params.get("utm_source") ||
-        (params.has("gclid") ? "Google Ads" : "") ||
-        (params.has("fbclid") ? "Facebook" : "") ||
-        (params.has("ttclid") ? "TikTok" : ""),
-    };
+    if (saved && !Object.keys(attribution).length) return saved;
     sessionStorage.setItem(key, JSON.stringify(context));
     return context;
   } catch {
-    return {
-      referrer: document.referrer || "",
-      utmSource:
-        params.get("utm_source") ||
-        (params.has("gclid") ? "Google Ads" : "") ||
-        (params.has("fbclid") ? "Facebook" : "") ||
-        (params.has("ttclid") ? "TikTok" : ""),
-    };
+    return context;
   }
 }
 
@@ -488,6 +478,7 @@ async function trackVisitorEvent(details = {}) {
         referrer: document.referrer || "",
         landingReferrer: landing.referrer || "",
         utmSource: landing.utmSource || "",
+        landingAttribution: landing.attribution || {},
         language: navigator.language || "",
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
       }),
