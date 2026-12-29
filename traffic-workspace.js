@@ -53,7 +53,10 @@
         if (recordTable) node("span", column.label, cell).className = "traffic-mobile-label";
         const value = column.format ? column.format(row) : row[column.key];
         if (value != null && value !== "" && column.click) action(value, () => column.click(row), cell);
-        else node("span", value == null || value === "" ? "—" : String(value), cell);
+        else {
+          const display = node("span", value == null || value === "" ? "—" : String(value), cell);
+          if (column.key === "country" && row.city) node("small", row.city, display).className = "traffic-visit-city";
+        }
       }
       if (detailFields.length) {
         const cell = tr.insertCell();
