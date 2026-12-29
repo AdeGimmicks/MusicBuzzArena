@@ -28,9 +28,10 @@
     return button;
   }
 
-  function table(parent, columns, records) {
+  function table(parent, columns, records, detailFields = []) {
     const frame = node("div", null, parent);
-    frame.className = "traffic-table";
+    const recordTable = columns.some(({ key }) => key === "at");
+    frame.className = recordTable ? "traffic-table traffic-record-table" : "traffic-table";
     if (!records.length) {
       node("p", "No matching records.", frame).className = "analytics-muted";
       return;
@@ -48,11 +49,28 @@
       const tr = body.insertRow();
       for (const column of columns) {
         const cell = tr.insertCell();
+        cell.className = column.key ? `traffic-cell-${column.key}` : "";
+        if (recordTable) node("span", column.label, cell).className = "traffic-mobile-label";
         const value = column.format ? column.format(row) : row[column.key];
         if (value != null && value !== "" && column.click) action(value, () => column.click(row), cell);
-        else cell.textContent = value == null || value === "" ? "N/A" : String(value);
+        else node("span", value == null || value === "" ? "—" : String(value), cell);
+      }
+      if (detailFields.length) {
+        const cell = tr.insertCell();
+        const details = node("details", null, cell);
+        details.className = "traffic-record-details";
+        node("summary", "Details", details);
+        const fields = node("dl", null, details);
+        for (const [label, key] of detailFields) {
+          const value = row[key];
+          if (value == null || value === "") continue;
+          const item = node("div", null, fields);
+          node("dt", label, item);
+          node("dd", String(value), item);
+        }
       }
     }
+    if (detailFields.length) node("th", "Record details", header).scope = "col";
   }
 
   function panel(parent, title, note) {
@@ -98,21 +116,37 @@
     ["Classification", "classification"], ["Reasons", "reasons"],
   ];
 
-  function columns(detailed, sortable = detailed) {
-    const fields = detailed ? visibleFields : visibleFields.filter(([, key]) =>
-      ["at", "pathname", "activity", "artist", "visitorId", "country", "source"].includes(key));
+  const summaryKeys = ["at", "activity", "artist", "country", "device", "source", "pathname"];
+  const summaryFields = summaryKeys.map((key) => visibleFields.find((field) => field[1] === key));
+  const extraFields = visibleFields.filter(([, key]) => !summaryKeys.includes(key));
+
+  const countryNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "code" });
+  const activityFields = [...summaryFields.filter(([, key]) => key !== "device"), ["Visitor ID", "visitorId"]];
+
+  function columns(fields, sortable = false) {
     return fields.map(([label, key]) => ({
       label, key,
-      format: key === "at" ? (row) => row.at.replace("T", " ").slice(0, 19) : undefined,
-      click: key === "visitorId" && (!sortable || detail.params.get("history") !== "true") ? (row) => open(`Visitor ${row.visitorId}`, { visitorId: row.visitorId }, { history: true }) : undefined,
+      format: key === "at" ? (row) => row.at.replace("T", " ").slice(0, 19) :
+        key === "country" ? (row) => /^[A-Z]{2}$/.test(row.country || "") ? countryNames.of(row.country) : row.country : undefined,
+      click: key === "visitorId" ? (row) => open(`Visitor ${row.visitorId}`, { visitorId: row.visitorId }, { history: true }) : undefined,
       sort: sortable ? () => {
         const ascending = detail.params.get("sort") === key && detail.params.get("direction") !== "asc";
-        detail.params.set("sort", key);
-        detail.params.set("direction", ascending ? "asc" : "desc");
-        detail.params.set("page", "1");
-        void refreshDetail();
+        sortDetail(key, ascending ? "asc" : "desc");
       } : undefined,
     }));
+  }
+
+  const sortField = get("detail-sort");
+  const sortDirection = get("detail-direction");
+  sortField.replaceChildren(...visibleFields.map(([label, key]) => new Option(label, key)));
+  function sortDetail(key, direction) {
+    detail.params.set("sort", key);
+    detail.params.set("direction", direction);
+    detail.params.set("page", "1");
+    void refreshDetail();
+  }
+  for (const input of [sortField, sortDirection]) {
+    input.addEventListener("change", () => sortDetail(sortField.value, sortDirection.value));
   }
 
   async function refreshDetail() {
@@ -124,6 +158,8 @@
         [params.get("start"), params.get("end")].filter(Boolean).join(" through ") + " · UTC";
     if (params.get("month")) get("detail-context").textContent += ` · ${monthLabel.format(new Date(params.get("month") + "-01"))}`;
     get("detail-back").hidden = detailStack.length === 0;
+    sortField.value = params.get("sort") || "at";
+    sortDirection.value = params.get("direction") || "desc";
     get("detail-filters").elements.q.value = params.get("q") || "";
     get("detail-export").href = `/api/traffic/admin/dashboard-export?${params}`;
     get("detail-status").textContent = "Loading records…";
@@ -138,7 +174,9 @@
       get("detail-prev").disabled = data.page <= 1;
       get("detail-next").disabled = data.page >= data.pages;
       detail.params.set("page", data.page);
-      table(get("detail-table"), columns(params.get("type") !== "visit", true), data.rows);
+      const fields = params.has("visitorId") ? summaryFields : [...summaryFields, ["Visitor ID", "visitorId"]];
+      table(get("detail-table"), columns(fields, true), data.rows,
+        extraFields.filter(([, key]) => params.has("visitorId") || key !== "visitorId"));
     } catch (error) {
       if (version === requestNumber) get("detail-status").textContent = error.message;
     }
@@ -307,13 +345,13 @@
   function recent(parent, report) {
     const box = panel(parent, "Recent Visitor Activity");
     action("Browse all records", () => open("Visitor activity"), box, "analytics-button");
-    table(box, columns(false), report.rows.slice(0, 8));
+    table(box, columns(activityFields), report.rows.slice(0, 8));
   }
 
   function visitHistory(parent, report) {
     const list = panel(parent, "Page visits", "A visit is a recorded page view. Choose a visitor ID to see that browser’s recorded activity.");
     action(`Browse all ${fmt(report.summary.visits)} matching visits`, () => open("Page visits", { type: "visit" }), list, "analytics-button");
-    table(list, columns(false), report.rows.slice(0, 12));
+    table(list, columns(activityFields), report.rows.slice(0, 12));
 
     const months = panel(parent, "Visits by month", "Choose a month to browse or download its matching visits.");
     table(months, [

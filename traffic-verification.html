@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Website Analytics | MusicBusiness Arena</title>
-  <link rel="stylesheet" href="/traffic.css?v=shared-sign-in">
-  <script src="/traffic-workspace.js?v=visit-artist" defer></script>
+  <link rel="stylesheet" href="/traffic.css?v=readable-records">
+  <script src="/traffic-workspace.js?v=readable-records" defer></script>
   <script src="/traffic-admin.js?v=shared-sign-in" defer></script>
 </head>
 <body class="traffic-admin">
@@ -97,7 +97,12 @@
     <div class="detail-heading"><div><h2 id="detail-title"></h2><p id="detail-context"></p></div><form method="dialog"><button type="submit" aria-label="Close records">×</button></form></div>
     <button type="button" id="detail-back" hidden>← Previous records</button>
     <form id="detail-filters"><label>Search these records <input name="q" type="search"></label><button>Search</button><a id="detail-export" href="/api/traffic/admin/dashboard-export">↓ Export CSV</a></form>
-    <p id="detail-status" role="status"></p><div class="traffic-table" id="detail-table"></div>
+    <div class="detail-record-toolbar">
+      <p id="detail-status" role="status"></p>
+      <label>Sort by <select id="detail-sort"></select></label>
+      <label>Order <select id="detail-direction"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label>
+    </div>
+    <div id="detail-table"></div>
     <nav class="detail-pages" aria-label="Record pagination"><button type="button" id="detail-prev">Previous</button><span id="detail-page"></span><button type="button" id="detail-next">Next</button></nav>
   </dialog>
 </body>

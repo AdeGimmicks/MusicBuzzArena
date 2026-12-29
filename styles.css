@@ -2158,6 +2158,8 @@ h3 {
 }
 
 .manager-table-header {
+  overflow-wrap: normal;
+  word-break: normal;
   color: var(--muted);
   font-size: 0.72rem;
   font-weight: 1000;
@@ -2185,9 +2187,15 @@ h3 {
 .manager-table-row strong,
 .manager-table-row span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
+}
+
+.subscriber-columns > :first-child,
+.subscriber-columns > :nth-child(5),
+.visitor-columns > :last-child {
+  overflow-wrap: anywhere;
 }
 
 .manager-table-row span {
@@ -5641,8 +5649,12 @@ select:focus {
     min-width: 0;
   }
 
-  .manager-table-row > *:not(img):not(.manager-thumb) {
-    grid-column: 2;
+  .manager-table-row > * {
+    grid-column: 1 / -1;
+  }
+
+  .manager-table-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .artist-console {
