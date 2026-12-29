@@ -160,7 +160,10 @@
       currentView = button.dataset.view;
       document.querySelectorAll("[data-view]").forEach((item) => item.removeAttribute("aria-current"));
       button.setAttribute("aria-current", "page");
-      if (!content.hidden) void load();
+      if (!content.hidden) {
+        if (currentView === "recent") document.querySelector(".analytics-header").scrollIntoView({ block: "start" });
+        void load();
+      }
     });
   });
 

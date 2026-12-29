@@ -346,10 +346,16 @@
     }
   }
 
-  function recent(parent, report) {
-    const box = panel(parent, "Recent Visitor Activity");
+  function recent(parent, report, standalone = false) {
+    const title = "Recent visitor activity";
+    const box = standalone ? node("section", null, parent) : panel(parent, title);
+    if (standalone) {
+      box.className = "analytics-panel";
+      node("h2", title, box);
+    }
     action("Browse all records", () => open("Visitor activity"), box, "analytics-button");
-    table(box, columns(activityFields.filter(([, key]) => scope.get("dataset") !== "historical" || key !== "classification")), report.rows.slice(0, 8));
+    table(box, columns(activityFields.filter(([, key]) => scope.get("dataset") !== "historical" || key !== "classification")),
+      report.rows.slice(0, standalone ? 20 : 8));
   }
 
   function visitHistory(parent, report) {
@@ -469,6 +475,8 @@
       breakdown(row, "Traffic sources", "source", report.sources);
       breakdown(row, "Countries", "country", report.countries);
       recent(root, report);
+    } else if (view === "recent") {
+      recent(root, report, true);
     } else if (view === "visitors") {
       visitHistory(root, report);
     }
