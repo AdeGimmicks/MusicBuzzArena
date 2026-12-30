@@ -588,7 +588,7 @@
       download.href = `/api/traffic/admin/${name}-export?${active}`;
       status.textContent = `${fmt(data.total)} matching records`;
       const fields = security ? [["Time (UTC)", "at"], ["Event", "kind"], ["Method", "method"],
-        ["Route", "route"], ["Status", "status"], ["IP (masked)", "ip"], ["Network reference", "networkRef"], ["Actor", "actor"], ["Alert", "action"]] :
+        ["Route", "route"], ["Status", "status"], ["IP (masked)", "ip"], ["Country", "country"], ["Network reference", "networkRef"], ["Actor", "actor"], ["Alert", "action"]] :
         [["Time (UTC)", "at"], ["Payment", "type"], ["Artist", "artist"], ["Release", "song"],
           ["License", "license"], ["Source", "source"], ["Campaign", "campaign"], ["Amount", "amount"]];
       if (!security && data.totals.length) {

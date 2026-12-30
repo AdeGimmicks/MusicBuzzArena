@@ -93,9 +93,7 @@ function createVisitorNetwork(env = process.env) {
   const renderMode = env.RENDER === "true" && env.RENDER_SERVICE_NAME === "musicbusinessarena";
   let trusted = () => false;
   try {
-    // The production peer was measured on the live service. Do not infer
-    // trust for the rest of the Render private network from this address.
-    trusted = proxyList(env.TRAFFIC_TRUSTED_PROXY_CIDRS ?? (renderMode ? "10.29.10.142/32" : ""));
+    trusted = proxyList(env.TRAFFIC_TRUSTED_PROXY_CIDRS ?? (renderMode ? "10.28.0.0/14" : ""));
   } catch {
     console.warn("Invalid TRAFFIC_TRUSTED_PROXY_CIDRS. Forwarded addresses will be ignored.");
   }
@@ -105,7 +103,9 @@ function createVisitorNetwork(env = process.env) {
       const ip = visitorIp(request, trusted);
       return { ip: ip && !nonPublic(ip) ? ip : "", country: "" };
     }
-    if (!trusted(peer)) return { ip: "", country: "" };
+    if (!trusted(peer) || !/^([a-f0-9]{16})-[A-Z]{3}$/i.test(request.headers["cf-ray"] || "")) {
+      return { ip: "", country: "" };
+    }
     const chain = forwardingChain(request);
     const edge = normalizeIp(request.headers["cf-connecting-ip"]);
     if (!edge || nonPublic(edge) || !cloudflare(normalizeIp(chain.at(-1))) ||

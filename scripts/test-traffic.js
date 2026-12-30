@@ -5,7 +5,7 @@ const { test } = require("node:test");
 const { EventEmitter } = require("node:events");
 const { salesReport } = require("../traffic-sales");
 const { createSecurityAudit } = require("../security-audit");
-const { attribution, destination, classify, proxyList, visitorIp, csv } = require("../traffic-model");
+const { createVisitorNetwork, attribution, destination, classify, proxyList, visitorIp, csv } = require("../traffic-model");
 const { createTrafficMonitor } = require("../traffic-monitor");
 const { campaignRows, report } = require("../traffic-report");
 const { dashboard, historicalRows } = require("../traffic-dashboard");
@@ -22,6 +22,24 @@ test("untrusted forwarded IPs are ignored and trusted chains are read right to l
   assert.equal(visitorIp(request("192.0.2.1"), allow), "192.0.2.1");
   assert.equal(visitorIp({ socket: { remoteAddress: "10.1.0.5" }, headers: {} }, allow), "");
   assert.throws(() => proxyList("0.0.0.0/0"));
+});
+
+test("Render ingress requires a trusted connection and matching Cloudflare forwarding", () => {
+  const network = createVisitorNetwork({
+    RENDER: "true", RENDER_SERVICE_NAME: "musicbusinessarena", TRAFFIC_TRUSTED_PROXY_CIDRS: "10.29.10.142/32",
+  });
+  const request = { socket: { remoteAddress: "10.29.10.142" }, headers: {
+    "x-forwarded-for": "192.0.2.80, 8.8.8.8, 104.16.0.10",
+    "cf-connecting-ip": "8.8.8.8", "cf-ray": "a71f4d54ce5ae655-DEN", "true-client-ip": "192.0.2.80", "cf-ipcountry": "US",
+  } };
+  assert.deepEqual(network(request), { ip: "8.8.8.8", country: "US" });
+  assert.equal(network({ ...request, socket: { remoteAddress: "10.29.10.143" } }).ip, "");
+  assert.equal(network({ ...request, headers: { ...request.headers, "cf-connecting-ip": "9.9.9.9" } }).ip, "");
+  assert.equal(network({ ...request, headers: { ...request.headers, "cf-ray": "" } }).ip, "");
+  assert.equal(network({ ...request, headers: { ...request.headers, "x-forwarded-for": "8.8.8.8, 10.29.10.1" } }).ip, "");
+  assert.equal(network({ ...request, headers: { ...request.headers, "x-forwarded-for": "x".repeat(2049) } }).ip, "");
+  assert.equal(network({ ...request, headers: { ...request.headers, "cf-connecting-ip": "2001:4860:4860::8888",
+    "x-forwarded-for": "2001:4860:4860:0:0:0:0:8888, 2606:4700::1" } }).ip, "2001:4860:4860::8888");
 });
 
 test("campaign attribution distinguishes explicit ad tags and strips raw click IDs", () => {
