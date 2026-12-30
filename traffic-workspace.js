@@ -114,7 +114,12 @@
     ["IP (masked)", "maskedIp"], ["Country", "country"], ["Region", "region"], ["City", "city"], ["ISP", "provider"],
     ["ASN", "asn"], ["Network", "network"], ["Device", "device"], ["Browser", "browser"], ["Traffic source", "source"],
     ["Campaign", "campaign"], ["Artist", "artist"], ["Song", "song"], ["Platform", "platform"], ["Page", "pathname"],
-    ["Session span (s)", "sessionSeconds"], ["Measured page activity (s)", "activeSeconds"], ["Listened (s)", "listeningSeconds"],
+    ["Operating system", "operatingSystem"], ["Visitor status", "visitorType"], ["Traffic type", "trafficType"],
+    ["Referrer domain", "referrer"], ["First-touch source", "firstTouchSource"], ["First-touch campaign", "firstTouchCampaign"],
+    ["Landing page", "landingPage"], ["Last page seen", "exitPage"], ["Store Manager activity", "internal"],
+    ...["source", "medium", "campaign", "id", "content", "term", "source_platform", "creative_format", "marketing_tactic"]
+      .map((key) => [`UTM ${key.replaceAll("_", " ")}`, `utm_${key}`]),
+    ["Ad click signals", "clickSignals"], ["Session span (s)", "sessionSeconds"], ["Measured page activity (s)", "activeSeconds"], ["Listened (s)", "listeningSeconds"],
     ["Verification", "verification"], ["Verification detail", "verificationReason"], ["Risk", "score"],
     ["Visitor quality", "classification"], ["Reasons", "reasons"],
   ];
@@ -283,7 +288,7 @@
     const box = panel(parent, label);
     const drill = (row) => open(`${row.value} visits`, { [key]: row.value, type: "visit" });
     table(box, [
-      { label: key === "source" ? "Source" : "Country", key: "value", click: drill },
+      { label: { source: "Source", country: "Country", region: "Region", city: "City", trafficType: "Traffic type" }[key], key: "value", click: drill },
       { label: "Visits", format: (row) => fmt(row.count), click: drill },
       { label: "Likely human", format: (row) => scope.get("dataset") === "historical" ? null : fmt(row.humans), click: (row) => open(`${row.value} likely human visits`, { [key]: row.value, type: "visit", classification: "Likely Human" }) },
     ], records);
@@ -474,6 +479,16 @@
       row.className = "analytics-layout lower";
       breakdown(row, "Traffic sources", "source", report.sources);
       breakdown(row, "Countries", "country", report.countries);
+      const sessionBox = panel(root, "Visitors and sessions",
+        "A visitor represents a browser. Returning status uses the history retained for that browser.");
+      table(sessionBox, [{ key: "label", label: "Metric" }, { key: "count", label: "Count", format: (item) => fmt(item.count) }],
+        [["Sessions", s.sessions], ["New visitors", s.newVisitors], ["Returning visitors", s.returningVisitors],
+          ["Visitor status unavailable", s.unknownVisitorStatus]].map(([label, count]) => ({ label, count })));
+      const geography = node("div", null, root);
+      geography.className = "analytics-layout lower";
+      breakdown(geography, "Regions", "region", report.regions);
+      breakdown(geography, "Cities", "city", report.cities);
+      breakdown(geography, "Traffic types", "trafficType", report.trafficTypes);
       recent(root, report);
     } else if (view === "recent") {
       recent(root, report, true);
@@ -516,6 +531,106 @@
       if (report.coverage) coverage(root, report.coverage);
       else node("p", "Automatic request counters are in the Traffic Verification dataset.", box);
     }
+  }
+
+  function extra(name, baseParams, api, initial) {
+    const root = get("analytics-workspace");
+    root.replaceChildren();
+    const box = node("section", null, root);
+    box.className = "analytics-panel";
+    const security = name === "security";
+    node("h2", security ? "Security & audit logs" : "Conversions & revenue", box);
+    node("p", security ? `Server-observed events. IP addresses are masked. Logs expire after ${initial.retention} days.` :
+      "Confirmed Stripe payments. Purchases and voluntary support are totaled separately by currency. Gross amounts precede refunds and payouts.", box)
+      .className = "analytics-muted";
+    const form = node("form", null, box);
+    const select = node("select", null, node("label", security ? "Event type " : "Payment type ", form));
+    select.name = security ? "kind" : "type";
+    select.append(new Option("All", ""));
+    for (const value of security ?
+      ["Alert", "Authentication", "Access denied", "Rate limit", "Download request", "Account or admin action"] : ["Purchase", "Support"]) {
+      select.append(new Option(value, value));
+    }
+    const search = node("input", null, node("label", "Search records ", form));
+    search.name = "q";
+    search.type = "search";
+    search.maxLength = 100;
+    if (!security) {
+      for (const [key, label] of [["source", "Traffic source"], ["campaign", "Campaign"], ["country", "Country code"], ["region", "Region"], ["city", "City"], ["device", "Device"], ["artist", "Artist name"]]) {
+        const input = node("input", null, node("label", label + " ", form));
+        input.name = key;
+        input.maxLength = 120;
+      }
+    }
+    if (!security) {
+      const audience = node("select", null, node("label", "Audience ", form));
+      audience.name = "audience";
+      audience.append(new Option("Customer traffic", "customers"), new Option("All traffic", "all"));
+    }
+    node("button", "Apply filters", form).type = "submit";
+    const download = node("a", "Download CSV", box);
+    download.className = "analytics-link";
+    const status = node("p", null, box);
+    status.setAttribute("role", "status");
+    const result = node("div", null, box);
+    const pager = node("nav", null, box);
+    pager.className = "detail-pages";
+    const previous = action("Previous", () => load(data.page - 1), pager, "analytics-button");
+    const pageLabel = node("span", null, pager);
+    const next = action("Next", () => load(data.page + 1), pager, "analytics-button");
+    let data = initial;
+    let sequence = 0;
+    let active = new URLSearchParams(baseParams);
+
+    function show(report) {
+      data = report;
+      result.replaceChildren();
+      download.href = `/api/traffic/admin/${name}-export?${active}`;
+      status.textContent = `${fmt(data.total)} matching records`;
+      const fields = security ? [["Time (UTC)", "at"], ["Event", "kind"], ["Method", "method"],
+        ["Route", "route"], ["Status", "status"], ["IP (masked)", "ip"], ["Actor", "actor"], ["Alert", "action"]] :
+        [["Time (UTC)", "at"], ["Payment", "type"], ["Artist", "artist"], ["Release", "song"],
+          ["License", "license"], ["Source", "source"], ["Campaign", "campaign"], ["Amount", "amount"]];
+      if (!security && data.totals.length) {
+        const totalList = node("ul", null, result);
+        for (const total of data.totals) node("li",
+          `${total.currency} ${total.purchases.toFixed(2)} in ${fmt(total.purchaseCount)} purchases · ${total.support.toFixed(2)} from ${fmt(total.supportCount)} support payments`, totalList);
+      }
+      if (!security && data.paidCampaigns?.length) {
+        const campaignTotals = panel(result, "Confirmed purchases by paid campaign",
+          "Up to 50 campaigns with the most matching purchases. The CSV lists individual purchases.");
+        table(campaignTotals, [
+          { key: "source", label: "Source" }, { key: "campaign", label: "Campaign" },
+          { key: "purchases", label: "Purchases" },
+          { label: "Gross revenue", format: (row) => `${row.currency} ${row.grossRevenue.toFixed(2)}` },
+        ], data.paidCampaigns);
+      }
+      table(result, columns(fields).map((column) => column.key === "amount" ?
+        { ...column, format: (row) => `${row.currency} ${row.amount.toFixed(2)}` } : column), data.rows);
+      previous.disabled = data.page <= 1;
+      next.disabled = data.page >= data.pages;
+      pageLabel.textContent = `Page ${data.page} of ${data.pages}`;
+    }
+
+    async function load(page) {
+      const id = ++sequence;
+      status.textContent = "Loading records…";
+      const params = new URLSearchParams(active);
+      params.set("page", page);
+      try {
+        const report = await api(`admin/${name}?${params}`);
+        if (id === sequence) show(report);
+      } catch (error) {
+        if (id === sequence) status.textContent = error.message;
+      }
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      active = new URLSearchParams(baseParams);
+      for (const [key, value] of new FormData(form)) if (value.trim()) active.set(key, value.trim());
+      void load(1);
+    });
+    show(initial);
   }
 
   function campaignTable(host, rows, sort) {
@@ -584,5 +699,5 @@
     await refresh();
   }
 
-  window.MBAAnalyticsWorkspace = { render, campaigns };
+  window.MBAAnalyticsWorkspace = { render, campaigns, extra };
 })();

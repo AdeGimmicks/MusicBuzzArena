@@ -2,6 +2,9 @@ const assert = require("node:assert/strict");
 const { Readable, Writable } = require("node:stream");
 const { finished } = require("node:stream/promises");
 const { test } = require("node:test");
+const { EventEmitter } = require("node:events");
+const { salesReport } = require("../traffic-sales");
+const { createSecurityAudit } = require("../security-audit");
 const { attribution, destination, classify, proxyList, visitorIp, csv } = require("../traffic-model");
 const { createTrafficMonitor } = require("../traffic-monitor");
 const { campaignRows, report } = require("../traffic-report");
@@ -74,9 +77,11 @@ test("verification and independent evidence contribute without classifying VPN o
 function fakeDatabase() {
   const tables = new Map();
   const indexes = [];
+  let insertedId = 0;
   const read = (doc, key) => key.split(".").reduce((value, part) => value?.[part], doc);
   function matches(doc, query) {
     return Object.entries(query).every(([key, expected]) => {
+      if (key === "$or") return expected.some((clause) => matches(doc, clause));
       const value = read(doc, key);
       if (expected && typeof expected === "object" && !(expected instanceof Date)) {
         if ("$exists" in expected) return (value !== undefined) === expected.$exists;
@@ -103,8 +108,23 @@ function fakeDatabase() {
       return {
         createIndex: async (key, options) => indexes.push([name, key, options]),
         findOne: async (query) => structuredClone([...rows.values()].find((doc) => matches(doc, query)) || null),
+        async findOneAndUpdate(query, update, options) {
+          await this.updateOne(query, update, options);
+          return this.findOne(query);
+        },
         countDocuments: async (query) => [...rows.values()].filter((doc) => matches(doc, query)).length,
+        find(query) {
+          const matched = [...rows.values()].filter((doc) => matches(doc, query));
+          const cursor = {
+            sort() { matched.sort((a, b) => +b.at - +a.at); return cursor; },
+            skip(count) { matched.splice(0, count); return cursor; },
+            limit(count) { matched.splice(count); return cursor; },
+            async toArray() { return matched; },
+          };
+          return cursor;
+        },
         async insertOne(record) {
+          record = { _id: ++insertedId, ...record };
           if (rows.has(record._id)) throw Object.assign(new Error("Duplicate"), { code: 11000 });
           rows.set(record._id, structuredClone(record));
         },
@@ -145,6 +165,7 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
     env: {
       TRAFFIC_MONITOR_ENABLED: "true", TRAFFIC_ORIGIN: origin, TRAFFIC_SIGNING_SECRET: "x".repeat(48),
       TRAFFIC_COUNTRY_EDGE_SECRET: "e".repeat(48),
+      TRAFFIC_TRUSTED_PROXY_CIDRS: "127.0.0.1", IPINFO_TOKEN: "test-token", IPINFO_MODE: "plus",
       TRAFFIC_ADMIN_PASSWORD: "local-test-admin-password", TURNSTILE_SITE_KEY: "example", TURNSTILE_SECRET_KEY: "example-secret",
     },
     database: async () => db,
@@ -153,7 +174,14 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
       releases: [{ id: "r", artistId: "a", title: "Song", status: "approved", streaming: { spotify: "https://open.spotify.com/track/a" } }],
     }),
     device: () => ({ browser: "Chrome" }),
-    fetcher: async () => {
+    fetcher: async (url) => {
+      if (String(url).includes("api.ipinfo.io")) {
+        assert.match(url, /8\.8\.8\.8$/);
+        return { ok: true, json: async () => ({
+          geo: { country_code: "IN", region: "Maharashtra", city: "Mumbai" },
+          as: { asn: "AS12345", name: "Example ISP", type: "isp" },
+        }) };
+      }
       siteverifyRequests++;
       return { ok: true, json: async () => ({
         success: true, hostname: "127.0.0.1", action: "mba_traffic", cdata: sessionId, challenge_ts: new Date().toISOString(),
@@ -171,6 +199,13 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
         ...(data === undefined ? {} : { origin, "content-type": "application/json" }), ...extra,
       },
     });
+    if (url.pathname === "/activity-test") {
+      monitor.clientActivity(request, data, false);
+      return new Response(null, { status: 202 });
+    }
+    if (url.pathname === "/checkout-test") {
+      return Response.json(monitor.checkoutMetadata(request));
+    }
     const headers = new Headers();
     const chunks = [];
     let status = 200;
@@ -218,11 +253,36 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
   assert.equal((await request("/api/traffic/admin/dashboard-export?dataset=historical")).status, 401);
   assert.equal((await request("/api/traffic/start", { page, consent: true }, { origin: "https://elsewhere.example" })).status, 403);
   assert.equal((await request("/api/traffic/start", { page, consent: true }, { "sec-gpc": "1" })).status, 403);
-  const start = await (await request("/api/traffic/start", { page, consent: true })).json();
+  assert.deepEqual(await (await request("/checkout-test")).json(), {});
+  const start = await (await request("/api/traffic/start", { page, consent: true }, {
+    "x-forwarded-for": "9.9.9.9, 8.8.8.8",
+  })).json();
   sessionId = start.sessionId;
   await eventually(() => assert.equal(db.tables.get("trafficVisits")?.size, 1));
   assert.equal(db.tables.get("trafficSessions").get(sessionId).source, "Facebook Ads");
   assert.equal(db.tables.get("trafficSessions").get(sessionId).attribution.clickIds.fbclid.length, 43);
+  await eventually(() => assert.equal(db.tables.get("trafficSessions").get(sessionId).network.city, "Mumbai"));
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).network.provider, "Example ISP");
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).firstTouch.source, "Facebook Ads");
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).visitorType, "New");
+  await request("/crownbeats/beats", undefined, { referer: origin + "/listen/artist/song" });
+  await eventually(() => assert.equal(db.tables.get("trafficVisits").size, 2));
+  assert.equal(db.tables.get("trafficSessions").size, 1);
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).source, "Facebook Ads");
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).exitPage, "/crownbeats/beats");
+  await request("/marketplace/beats?purchase=fixture&session_id=hidden", undefined, { referer: "https://checkout.stripe.com/" });
+  await eventually(() => assert.equal(db.tables.get("trafficVisits").size, 3));
+  assert.equal(db.tables.get("trafficSessions").size, 1);
+  assert.equal(db.tables.get("trafficSessions").get(sessionId).exitPage, "/marketplace/beats");
+  await request("/activity-test", { eventType: "beat_preview", pagePath: "/crownbeats/beats?secret=hidden" });
+  await eventually(() => assert.equal(db.tables.get("trafficActivity").size, 1));
+  assert.equal([...db.tables.get("trafficActivity").values()][0].pathname, "/crownbeats/beats");
+  const metadata = { ...await (await request("/checkout-test")).json(), checkoutType: "beat_license" };
+  assert.deepEqual(await monitor.transactionAttribution({ id: "fixture", payment_status: "unpaid", metadata }), {});
+  const paid = { id: "fixture", payment_status: "paid", metadata };
+  await Promise.all([monitor.transactionAttribution(paid), monitor.transactionAttribution(paid)]);
+  assert.equal((await monitor.transactionAttribution(paid)).analytics.source, "Facebook Ads");
+  assert.equal(db.tables.get("trafficActivity").size, 2);
   assert.equal(db.indexes.find(([name, , options]) => name === "trafficVisits" && options)?.[2].expireAfterSeconds, 0);
   const verify = (token) => request("/api/traffic/verify", { page: start.page, token }).then((res) => res.json());
   assert.equal((await verify("valid-token")).status, "passed");
@@ -254,7 +314,13 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
   assert.equal((await request("/api/traffic/login", { password: "local-test-admin-password" })).status, 200);
   assert.equal((await request("/api/traffic/admin/logout", {})).status, 200);
   assert.equal((await request("/api/traffic/admin/report")).status, 401);
+  await request("/crownbeats?utm_source=tiktok&utm_medium=paid_social&ttclid=sample");
+  await eventually(() => assert.equal(db.tables.get("trafficSessions").size, 2));
+  const newest = [...db.tables.get("trafficSessions").values()].find((entry) => entry.source === "TikTok Ads");
+  assert.equal(newest.firstTouch.source, "Facebook Ads");
+  assert.equal(newest.visitorType, "Returning");
   assert.equal((await request("/api/traffic/opt-out", {})).status, 200);
+  assert.deepEqual(await (await request("/checkout-test")).json(), {});
   assert.equal((await request("/api/traffic/links", { page: start.page, links: [] })).status, 403);
   assert.equal((await request(links.links[0])).status, 302);
   assert.equal(db.tables.get("trafficOutbound").size, 1);
@@ -384,4 +450,52 @@ test("public page preparation does not connect to MongoDB synchronously", () => 
   assert.match(enabled.document(request, response, url, "/artist-page-2.html"), /data-choice="ask"/);
   assert.equal(disabled.document(request, {}, url, "/artist-page-2.html"), null);
   assert.equal(attempts, 0);
+});
+
+
+test("security audit masks the trusted address, classifies repeated failures, limits requests, and exports safe columns", async () => {
+  const db = fakeDatabase();
+  const audit = createSecurityAudit({
+    env: { TRAFFIC_TRUSTED_PROXY_CIDRS: "10.1.0.0/16" },
+    database: async () => db,
+  });
+  for (let attempt = 1; attempt <= 21; attempt++) {
+    const request = {
+      method: "POST", socket: { remoteAddress: "10.1.0.2" },
+      headers: { "x-forwarded-for": "9.9.9.9, 8.8.8.8", cookie: "session=private" },
+      url: "/api/admin/login?token=private",
+    };
+    const response = Object.assign(new EventEmitter(), { statusCode: 401, getHeader: () => null });
+    const guard = audit.observe(request, response, "/api/admin/login");
+    assert.equal(guard.blocked, attempt > 20);
+    if (guard.blocked) response.statusCode = 429;
+    response.emit("finish");
+  }
+  await eventually(() => assert.equal(db.tables.get("securityAuditEvents").size, 22));
+  const report = await audit.report(new URLSearchParams({ kind: "Alert" }), false);
+  assert.equal(report.total, 1);
+  assert.equal(report.rows[0].action, "Repeated authentication failures");
+  assert.equal(report.rows[0].ip, "8.8.×.×");
+  const exported = await audit.report(new URLSearchParams(), true);
+  assert.doesNotMatch(exported, /8\.8\.8\.8|9\.9\.9\.9|private|token=/);
+  assert.match(exported, /"Rate limit"/);
+  assert.equal(db.indexes.find(([name, , options]) => name === "securityAuditEvents" && options)?.[2].expireAfterSeconds, 0);
+});
+
+test("revenue reports use confirmed transactions and keep currencies and support separate", () => {
+  const fixture = { checkoutSessionId: "secret", paymentStatus: "paid", currency: "usd", amount: 5, createdAt: "2026-10-01",
+    analytics: { source: "TikTok Ads", campaign: "october" } };
+  const store = { transactions: [
+    fixture, { ...fixture, amount: 99 }, { ...fixture, checkoutSessionId: "private2", type: "support", amount: 3 },
+    { ...fixture, checkoutSessionId: "private3", currency: "eur" },
+    { ...fixture, checkoutSessionId: "private4", paymentStatus: "unpaid" },
+    { ...fixture, checkoutSessionId: "private5", analytics: { internal: true } },
+  ] };
+  const data = salesReport(store, new URLSearchParams());
+  assert.equal(data.total, 3);
+  assert.deepEqual(data.totals, [
+    { currency: "USD", purchaseCount: 1, purchases: 5, supportCount: 1, support: 3 },
+    { currency: "EUR", purchaseCount: 1, purchases: 5, supportCount: 0, support: 0 },
+  ]);
+  assert.doesNotMatch(salesReport(store, new URLSearchParams(), true), /secret|private/);
 });

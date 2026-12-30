@@ -1,6 +1,6 @@
-# Independent traffic verification
+# Website Analytics and security monitoring
 
-Traffic Verification counts public page requests automatically and offers optional detailed monitoring through the footer privacy settings. It uses the application's existing Node HTTP server and MongoDB connection. Existing analytics are a separate data source. Historical visits are not backfilled.
+Traffic Verification counts public page requests automatically and offers optional detailed monitoring through the footer privacy settings. It uses the application's existing Node HTTP server and MongoDB connection. Use Store Manager → Analytics. New detailed activity appears in **Website activity (opt-in)**. The existing snapshot remains available under **Earlier website activity** with its historical dates and CSV. The older Store Manager reports link is still available. Visitor identities in the earlier and current datasets cannot be matched reliably.
 
 ## Configuration
 
@@ -9,10 +9,13 @@ Traffic Verification counts public page requests automatically and offers option
 | `TRAFFIC_MONITOR_ENABLED` | Set to `true` only after configuring and approving the deployment. Defaults to off. |
 | `TRAFFIC_ORIGIN` | Exact public origin, for example `https://musicbusinessarena.com`. Local HTTP is supported for `localhost` and `127.0.0.1`. |
 | `TRAFFIC_SIGNING_SECRET` | Stable secret of at least 32 characters. Generate a strong random value such as with `openssl rand -hex 32`. Rotation invalidates cookies and signed links and changes the keyed IP and click identifiers. |
-| `TRAFFIC_ADMIN_PASSWORD` | Unique strong administrator password, at least 16 characters. Changing it invalidates existing administrator sessions. |
+| Store Manager credentials | The existing Store Manager session authorizes both the main console and analytics. The legacy standalone traffic password does not grant access to the integrated reports. |
 | `MONGODB_URI`, `MONGODB_DB_NAME` | Existing MongoDB settings. Test with a separate database and permissions that allow index creation. |
 | `TRAFFIC_TRUSTED_PROXY_CIDRS` | Comma-separated addresses or CIDRs of **verified** proxy hops. Defaults to empty and ignores forwarded headers. See proxy setup below. |
 | `TRAFFIC_RETENTION_DAYS` | Default 90. Accepts 1 to 365. Expiration applies to new or updated records. |
+| `SECURITY_RETENTION_DAYS` | Security log retention. Defaults to 90 days and accepts 7 to 365. |
+| `SECURITY_RATE_LIMIT_ENABLED` | Defaults to true. Set to `false` to observe without blocking if validating proxy configuration. |
+| `STRIPE_BEAT_WEBHOOK_SECRET` | Signing secret for the existing `/api/beats/webhook`. Set it on Render and configure the matching Stripe endpoint in the correct account and mode. |
 | `TRAFFIC_AGGREGATE_ENABLED` | Defaults to on when the monitor is enabled. Set to `false` to disable anonymous page-request counts. |
 | `TRAFFIC_COUNTRY_EDGE_SECRET` | Optional independent random secret of at least 32 characters for authenticating the edge that supplies the country. |
 | `TRAFFIC_SUSPICIOUS_THRESHOLD` | Default 30. Accepts 20 to 79. |
@@ -44,7 +47,7 @@ Use a free Lite token for country and ASN organization. Leave the token blank to
 2. Use a separate Render staging service or run locally with a staging MongoDB database. Enter configuration through secret environment variables. The existing `npm start` command starts the feature.
 3. Verify staging with the checks below. Check that artist pages, paid-download pages, checkout start and existing analytics still behave as expected.
 4. After production approval, set the environment variables in the target Render service and deploy the reviewed revision. A linked branch can auto-deploy on push, so keep the code off that branch until approval. [Render web services](https://render.com/docs/web-services)
-5. Open `/traffic-verification` directly or use **Traffic Verification** in Store Manager. Enter the separate traffic administrator password. Reports, CSV export and campaign writes require this session, which expires after four hours.
+5. Sign in to Store Manager and open **Website Analytics**. Check Website activity, Earlier website activity, Conversions & revenue, and Security & audit logs. Confirm that their data and CSV endpoints require the Store Manager session.
 
 To disable new collection while allowing already-issued streaming links to work until expiry, set `TRAFFIC_MONITOR_ENABLED=false` and leave the origin and signing secret configured.
 
@@ -57,6 +60,9 @@ The feature creates the following collections and indexes lazily. It requires no
 | `trafficSessions` | Signed visitor/session IDs, landing source and campaign, pseudonymized ad click IDs, device and user agent, keyed IP, network and verification, aggregate behavior, and latest risk snapshot. TTL by `expiresAt`, plus source/campaign/start index. |
 | `trafficVisits` | One server-generated document ID per recorded page response, landing indicator, public artist and song when resolved, timestamp, and maximum per-page behavior counters. TTL plus time and session/time indexes. |
 | `trafficOutbound` | Signed release/platform context, click and redirect flags, verification and risk snapshots, and a repetition indicator. The unique document ID merges browser and server observations of one activation. TTL plus time, session/time, and session/song/platform/time indexes. |
+| `trafficVisitors` | Pseudonymous first-touch profile and first recorded session. TTL refreshed by consented page activity. |
+| `trafficActivity` | Opted-in site activity and server-observed checkout and download events. TTL with date and visitor/time indexes. |
+| `securityAuditEvents` | Selected security and account events, status, timestamp, route label, masked public address and alert. Separate TTL and date/kind indexes. |
 | `trafficNetworkCache` | Normalized IPinfo result, keyed by an IP digest. TTL by lookup validity. |
 | `trafficTurnstileTokens` | Unique token digest with 10-minute TTL. |
 | `trafficCoverage` | Anonymous counts by UTC date, broad source and available country, TTL and date index. |
@@ -103,3 +109,13 @@ Comparisons match UTC date, source and campaign. Cost per visitor uses unique la
 - Risk weights are implemented in `traffic-model.js`. Server automation, rapid requests, browser automation markers, and network indicators add risk. Valid Turnstile and engagement reduce it. Two independent signal groups and automation or a request burst are required for Likely Bot. Low-risk sessions without a successful check remain Unverified. Visit views use the session's current evidence; outbound events retain the evidence captured when first recorded.
 - Consent and ad blockers limit visibility. Some bots can spoof multiple signals or pass challenges; some legitimate visitors use unusual networks. Server-side redirects are evidence of a navigation request. They cannot confirm that the destination loaded, that someone listened, or that a stream was counted. Each automated test uses fixtures or stand-ins; validate real widget responses, database indexes, and proxy behavior on staging.
 - Hashed IDs are pseudonymous, not anonymous. Rate limits are per running instance and can affect shared networks during peaks. An unsupported, expired, or not-yet-prepared link uses the original link in the page when possible, so it might only appear in legacy analytics. The new module cannot track off-site clicks inside third-party player frames. Report discrepancies can reflect consent coverage, missing tags, redirect blockers, provider data gaps, or different reporting windows.
+
+
+## Attribution, security and payments
+
+- The first recorded landing remains available across later sessions while the visitor profile is retained. Session attribution follows the latest evidenced arrival. An untagged internal page keeps the session’s source. An untagged arrival without a referrer is shown as Source unavailable. Browser privacy settings and app redirects can remove those signals.
+- Source and quality are independent. Known automation user agents appear as likely bots. Other labels use the available verification and behavior signals. Customer reports omit known internal traffic and likely bots. Visitor counts represent distinct browser IDs.
+- With a trusted edge, send optional location headers `X-MBA-Geo-Region` and `X-MBA-Geo-City` alongside the country proof. Strip or overwrite all three geolocation headers and overwrite the proof at the edge. This can supply city and region without adding a paid lookup. Otherwise those fields depend on the enabled IPinfo entitlement.
+- Alerts appear under **Security & audit logs**. Request counters are per running app instance and reset on restart. Sign-in requests with a known public IP are limited to 20 per endpoint per 15 minutes and monitored download requests to 120 per minute. Shared networks can share a limit. The scope is selected application routes and denied requests, not a complete network access log.
+- Sales use existing Stripe-confirmed transaction records and group gross amounts by currency. Support is tallied separately. Earlier transactions retain whichever fields were originally captured. Campaign details depend on monitoring consent and a still-retained originating session. Stripe checkout IDs and payment details are excluded from CSV.
+- Register the existing endpoint for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.expired`. Verify signed test-mode delivery on staging and that a replay leaves the sale count unchanged. Test-card transactions belong in Stripe test mode. [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)

@@ -1,5 +1,5 @@
 const { isIP } = require("node:net");
-const { clean, csv, isPaidTraffic, attribution } = require("./traffic-model");
+const { clean, csv, isPaidTraffic, attribution, UTM_KEYS } = require("./traffic-model");
 
 const LEVELS = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
 const PLATFORMS = {
@@ -12,10 +12,13 @@ const CLASSES = {
   platform_embed_open: "embed", platform_playback_start: "play", platform_playback_complete: "complete",
   platform_playback_pause: "pause", platform_playback_resume: "resume", platform_playback_progress: "progress",
 };
-const FILTERS = ["source", "country", "campaign", "artistId", "releaseId", "platform", "classification", "type", "visitorId", "sessionId", "reason"];
+const FILTERS = ["source", "country", "region", "city", "device", "trafficType", "campaign", "artistId", "releaseId", "platform",
+  "classification", "type", "visitorId", "sessionId", "reason"];
 const FIELDS = ["at", "activity", "type", "visitorId", "sessionId", "maskedIp", "country", "region", "city", "provider",
   "asn", "network", "device", "browser", "source", "campaign", "artist", "song", "platform", "pathname", "sessionSeconds",
-  "activeSeconds", "listeningSeconds", "verification", "verificationReason", "score", "classification", "reasons", "landing", "redirectIssued"];
+  "activeSeconds", "listeningSeconds", "verification", "verificationReason", "score", "classification", "reasons", "landing", "redirectIssued",
+  "internal", "trafficType", "operatingSystem", "visitorType", "firstTouchSource", "firstTouchCampaign",
+  "landingPage", "exitPage", "referrer", ...UTM_KEYS.map((key) => `utm_${key}`), "clickSignals"];
 const STREAM_TYPES = ["external", "embed", "play", "complete", "pause", "resume", "progress", "legacy-link"];
 
 function maskedIp(value) {
@@ -53,11 +56,13 @@ function historicalRows(events) {
     const type = Object.hasOwn(CLASSES, event.eventType) ? CLASSES[event.eventType] : event.eventType || "other";
     const platform = event.platformKey || (type === "legacy-link" ?
       names[String(event.platformName || event.activity || "").replace(/^Opened\s+/i, "").trim().toLowerCase()] : "") || null;
+    const source = historicalSource(event);
     rows.push({
       at: new Date(time).toISOString(), type, activity: event.activity || event.eventType,
       visitorId: event.visitorId || null, sessionId, maskedIp: maskedIp(event.ipAddress),
       country: event.country || "Unknown", region: event.region, city: event.city, device: event.device, browser: event.browser,
-      source: historicalSource(event), campaign: event.campaign, artist: event.artistName, artistId: event.artistId, song: event.releaseTitle,
+      operatingSystem: event.operatingSystem, trafficType: isPaidTraffic(source) ? "Paid" : "Unknown",
+      source, campaign: event.campaign, artist: event.artistName, artistId: event.artistId, song: event.releaseTitle,
       releaseId: event.releaseId, platform: platform || (STREAM_TYPES.includes(type) ? "Unknown platform" : null),
       pathname: String(event.pagePath || "").split("?")[0],
       listeningPage: type === "visit" && (event.pageType === "listen_page" || event.activity === "Viewed listening links"),
@@ -76,7 +81,10 @@ function historicalRows(events) {
 function filterRows(rows, params) {
   const filters = FILTERS.map((key) => [key, clean(params.get(key), 240)]).filter(([, value]) => value);
   const search = clean(params.get("q"), 120).toLowerCase();
+  const audience = params.get("audience");
   return rows.filter((row) =>
+    (audience === "customers" ? !row.internal && row.classification !== "Likely Bot" :
+      audience === "internal" ? row.internal : audience === "bots" ? !row.internal && row.classification === "Likely Bot" : true) &&
     filters.every(([key, value]) => key === "reason" ? String(row.reasons || "").split("; ").includes(value) : String(row[key] ?? "") === value) &&
     (params.get("paid") !== "true" || isPaidTraffic(row.source)) &&
     (params.get("landing") !== "true" || row.landing === true) &&
@@ -110,7 +118,7 @@ function groups(rows, key) {
 }
 
 function dashboard(rows, params, exportMode = false, historyRows = null) {
-  const withReadableSource = (row) => !row.source || ["Direct", "Unknown", "Unverified", "Internal"].includes(row.source)
+  const withReadableSource = (row) => !row.source || ["Direct", "Unknown", "Unverified", "Internal"].includes(row.source) && row.trafficType !== "Direct"
     ? { ...row, source: "Source unavailable" } : row;
   rows = rows.map(withReadableSource);
   if (historyRows) historyRows = historyRows.map(withReadableSource);
@@ -195,6 +203,7 @@ function dashboard(rows, params, exportMode = false, historyRows = null) {
   for (const row of people) for (const reason of new Set(String(row.reasons || "").split("; ").filter(Boolean))) {
     reasons.set(reason, (reasons.get(reason) || 0) + 1);
   }
+  const newInPeriod = new Set(visits.filter((row) => row.visitorType === "New").map((row) => row.visitorId));
   const measured = visits.filter((row) => Number.isFinite(row.activeSeconds));
   const activeBySession = new Map();
   for (const row of measured) if (row.sessionId) {
@@ -205,13 +214,18 @@ function dashboard(rows, params, exportMode = false, historyRows = null) {
     firstVisitDay: visitDates[0]?.value ?? null, lastVisitDay: visitDates.at(-1)?.value ?? null,
     summary: { verifiedRedirects: filtered.filter((row) => row.redirectIssued === true && row.verification === "passed").length,
       averageActiveSeconds: activeBySession.size ? [...activeBySession.values()].reduce((total, value) => total + value, 0) / activeBySession.size : null,
-      visits: visits.length, visitors: people.length, levels, typeCounts },
+      visits: visits.length, visitors: people.length, levels, typeCounts,
+      sessions: new Set(visits.map((row) => row.sessionId).filter(Boolean)).size,
+      newVisitors: people.filter((row) => newInPeriod.has(row.visitorId)).length,
+      returningVisitors: people.filter((row) => !newInPeriod.has(row.visitorId) && row.visitorType === "Returning").length,
+      unknownVisitorStatus: people.filter((row) => !row.visitorType).length },
     paidSources: groups(visits.filter((row) => isPaidTraffic(row.source)), "source"),
     visitQuality: Object.fromEntries(LEVELS.map((level) => [level, visits.filter((row) => row.classification === level).length])),
     months: groups(visits, "month").sort((a, b) => b.value.localeCompare(a.value)),
     sources: groups(visits, "source"), countries: groups(visits, "country"), trend: visitDates,
+    regions: groups(visits, "region"), cities: groups(visits, "city"), trafficTypes: groups(visits, "trafficType"),
     platforms, funnel: Object.fromEntries(Object.entries(funnels).map(([key, events]) => [key, events.length])),
-    options: Object.fromEntries(["source", "country", "campaign", "artistId", "releaseId", "platform"].map((key) => {
+    options: Object.fromEntries(["source", "country", "region", "city", "device", "trafficType", "campaign", "artistId", "releaseId", "platform", "type"].map((key) => {
       const labels = new Map();
       for (const row of rows) if (row[key]) labels.set(row[key],
         key === "artistId" ? row.artist || row[key] : key === "releaseId" ? row.song || row[key] : PLATFORMS[row[key]] && key === "platform" ? PLATFORMS[row[key]] : row[key]);
@@ -222,4 +236,4 @@ function dashboard(rows, params, exportMode = false, historyRows = null) {
   };
 }
 
-module.exports = { dashboard, historicalRows };
+module.exports = { dashboard, historicalRows, CLASSES };

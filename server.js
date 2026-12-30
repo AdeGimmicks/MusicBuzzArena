@@ -24,12 +24,12 @@ const { quotePurchase, matchesQuote, paidPricing, taxCheckoutOptions, checkoutTa
 const { createBeatLicenses } = require("./beat-licenses");
 const http = require("http");
 const crypto = require("crypto");
-const net = require("net");
 const fsSync = require("fs");
 const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
-const { attribution } = require("./traffic-model");
+const { createSecurityAudit } = require("./security-audit");
+const { salesReport } = require("./traffic-sales");
 let MongoClient;
 let Stripe;
 
@@ -55,11 +55,10 @@ const MONGODB_URI = process.env.MONGODB_URI || "";
 const MONGODB_DB_NAME = process.env.MONGODB_DB_NAME || "musicbusinessarena";
 const MONGODB_COLLECTION = process.env.MONGODB_COLLECTION || "siteStore";
 const STORE_DOCUMENT_ID = "musicbusiness-arena";
+const analyticsDatabase = async () => await connectMongo() ? mongoClient.db(MONGODB_DB_NAME) : null;
+const securityAudit = createSecurityAudit({ database: analyticsDatabase });
 const trafficMonitor = createTrafficMonitor({
-  database: async () => {
-    const collection = await connectMongo();
-    return collection ? mongoClient.db(MONGODB_DB_NAME) : null;
-  },
+  database: analyticsDatabase,
   readStore,
   device: visitorDevice,
 });
@@ -113,7 +112,6 @@ let mongoClient;
 let storeCollection;
 let cachedStore = null;
 let storeWriteQueue = Promise.resolve();
-const visitorGeoCache = new Map();
 let adminSessionCollection;
 const artistSessions = new Map();
 const stripe = STRIPE_SECRET_KEY && Stripe ? Stripe(STRIPE_SECRET_KEY) : null;
@@ -1014,138 +1012,6 @@ async function incrementAnalytics(request, response) {
   sendJson(response, 200, { ok: true, entityType, entityId, field, value: result.value });
 }
 
-const VISITOR_EVENT_TYPES = new Set([
-  "page_view",
-  "listen_click",
-  "download_click",
-  "streaming_click",
-  "video_click",
-  "platform_embed_open",
-  "platform_playback_start",
-  "platform_playback_pause",
-  "platform_playback_resume",
-  "platform_playback_progress",
-  "platform_playback_complete",
-  "platform_external_click",
-  "platform_measurement_unavailable",
-]);
-const VISITOR_EVENT_LIMIT = 7500;
-
-function analyticsText(value, maxLength = 240) {
-  return String(value || "").trim().slice(0, maxLength);
-}
-
-function analyticsNumber(value, max = 24 * 60 * 60) {
-  const number = Number(value);
-  if (!Number.isFinite(number) || number < 0) return 0;
-  return Math.min(number, max);
-}
-
-function requestIpAddress(request) {
-  const forwarded = analyticsText(request.headers["x-forwarded-for"], 200).split(",")[0].trim();
-  const candidate = analyticsText(
-    request.headers["cf-connecting-ip"] || request.headers["true-client-ip"] || forwarded || request.socket?.remoteAddress,
-    100
-  );
-  const normalized = candidate.replace(/^::ffff:/, "").replace(/^\[|\]$/g, "");
-  return net.isIP(normalized) ? normalized : "Unknown";
-}
-
-function isPublicVisitorIp(ip) {
-  if (!net.isIP(ip)) return false;
-  return !(
-    ip === "127.0.0.1" ||
-    ip === "::1" ||
-    ip.startsWith("10.") ||
-    ip.startsWith("192.168.") ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
-    ip.startsWith("fc") ||
-    ip.startsWith("fd") ||
-    ip.startsWith("fe80:")
-  );
-}
-
-function requestHeaderLocation(request) {
-  return {
-    city: analyticsText(request.headers["x-vercel-ip-city"] || request.headers["x-appengine-city"], 100),
-    region: analyticsText(request.headers["x-vercel-ip-country-region"] || request.headers["x-appengine-region"], 100),
-    country: analyticsText(
-      request.headers["cf-ipcountry"] || request.headers["x-vercel-ip-country"] || request.headers["x-appengine-country"],
-      100
-    ),
-  };
-}
-
-async function visitorLocation(request, ip) {
-  const headerLocation = requestHeaderLocation(request);
-  if (headerLocation.city || headerLocation.region || headerLocation.country) return headerLocation;
-  if (!isPublicVisitorIp(ip)) return { city: "", region: "", country: "" };
-  if (visitorGeoCache.has(ip)) return visitorGeoCache.get(ip);
-
-  let location = { city: "", region: "", country: "" };
-  try {
-    const lookup = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(2200),
-    });
-    const payload = lookup.ok ? await lookup.json() : null;
-    if (payload?.success !== false) {
-      location = {
-        city: analyticsText(payload?.city, 100),
-        region: analyticsText(payload?.region, 100),
-        country: analyticsText(payload?.country, 100),
-      };
-    }
-  } catch {
-    // The visit is still recorded when a location provider is unavailable.
-  }
-  if (visitorGeoCache.size >= 2000) visitorGeoCache.delete(visitorGeoCache.keys().next().value);
-  visitorGeoCache.set(ip, location);
-  return location;
-}
-
-function normalizedReferrer(value) {
-  const text = analyticsText(value, 800);
-  if (!text) return "";
-  try {
-    const url = new URL(text);
-    return `${url.origin}${url.pathname}`.slice(0, 500);
-  } catch {
-    return text.slice(0, 500);
-  }
-}
-
-function visitorSource(body, request) {
-  const supplied = analyticsText(body.utmSource, 100);
-  const referrer = normalizedReferrer(body.landingReferrer || body.referrer);
-  const sourceText = `${supplied} ${referrer}`.toLowerCase();
-  const sources = [
-    ["instagram", "Instagram"], ["facebook", "Facebook"], ["fb.com", "Facebook"],
-    ["tiktok", "TikTok"], ["youtube", "YouTube"], ["youtu.be", "YouTube"],
-    ["twitter", "X"], ["x.com", "X"], ["t.co", "X"], ["threads", "Threads"],
-    ["linkedin", "LinkedIn"], ["snapchat", "Snapchat"], ["telegram", "Telegram"], ["t.me", "Telegram"],
-    ["reddit", "Reddit"], ["pinterest", "Pinterest"], ["twitch", "Twitch"], ["discord", "Discord"],
-    ["google", "Google"], ["bing", "Bing"],
-    ["spotify", "Spotify"], ["audiomack", "Audiomack"], ["deezer", "Deezer"],
-    ["music.apple", "Apple Music"], ["amazon", "Amazon"], ["pandora", "Pandora"],
-    ["iheart", "iHeartRadio"], ["soundcloud", "SoundCloud"], ["whatsapp", "WhatsApp"],
-  ];
-  const match = sources.find(([needle]) => sourceText.includes(needle));
-  if (match) return match[1];
-  if (supplied) return supplied.replace(/[-_]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase());
-  if (!referrer) return "Direct";
-  try {
-    const referrerHost = new URL(referrer).hostname.replace(/^www\./, "").toLowerCase();
-    const requestHost = analyticsText(request?.headers?.host, 200).split(":")[0].replace(/^www\./, "").toLowerCase();
-    if (referrerHost === requestHost || referrerHost === "musicbusinessarena.com" || referrerHost.endsWith(".musicbusinessarena.com")) {
-      return "Internal";
-    }
-    return referrerHost || "Referral";
-  } catch {
-    return "Referral";
-  }
-}
-
 function visitorDevice(userAgent) {
   const ua = String(userAgent || "");
   const device = /ipad|tablet/i.test(ua) ? "Tablet" : /mobile|iphone|android/i.test(ua) ? "Mobile" : "Desktop";
@@ -1154,109 +1020,26 @@ function visitorDevice(userAgent) {
   return { device, browser, operatingSystem };
 }
 
-async function recordVisitorEvent(request, response) {
-  const bodyText = await readRequestBody(request);
-  const body = bodyText ? JSON.parse(bodyText) : {};
-  const eventType = VISITOR_EVENT_TYPES.has(body.eventType) ? body.eventType : "page_view";
-  const visitorId = analyticsText(body.visitorId, 100);
-  const pagePath = analyticsText(body.pagePath, 500);
-  if (!visitorId || !pagePath.startsWith("/")) {
-    sendJson(response, 400, { error: "A visitor ID and public page path are required." });
-    return;
+async function recordVisitorEvent(request, response, internal) {
+  // Existing player and link integrations post here. Page views come from the
+  // HTML response and server-observed operations have their own event hooks.
+  const origin = requestOrigin(request);
+  if (request.headers.origin !== origin &&
+      !(origin === "https://musicbusinessarena.com" && request.headers.origin === "https://www.musicbusinessarena.com")) {
+    return sendJson(response, 403, { error: "Same-origin request required." });
   }
-
-  const userAgent = analyticsText(request.headers["user-agent"], 500);
-  if (/bot|crawler|spider|slurp|preview|facebookexternalhit|headless/i.test(userAgent)) {
-    sendJson(response, 200, { ok: true, ignored: true });
-    return;
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 16000) return sendJson(response, 413, { error: "Activity request too large." });
+    chunks.push(chunk);
   }
-
-  const ipAddress = requestIpAddress(request);
-  const location = await visitorLocation(request, ipAddress);
-  const device = visitorDevice(userAgent);
-  const now = new Date();
-  const event = await mutateStore((store) => {
-    const artistId = analyticsText(body.artistId, 120);
-    const releaseId = analyticsText(body.releaseId, 120);
-    const artist = (store.artists || []).find((item) => String(item.id) === artistId);
-    const release = (store.releases || []).find((item) => String(item.id) === releaseId);
-    const platformKey = analyticsText(body.platformKey, 80);
-    const playbackSessionId = analyticsText(body.playbackSessionId, 120);
-    const recentDuplicate = eventType === "platform_playback_progress" ? null : (store.visitorEvents || []).slice(-20).find((item) =>
-      item.visitorId === visitorId && item.eventType === eventType && item.pagePath === pagePath &&
-      String(item.platformKey || "") === platformKey &&
-      String(item.playbackSessionId || "") === playbackSessionId &&
-      now.getTime() - new Date(item.createdAt || 0).getTime() < 5000
-    );
-    if (recentDuplicate) return recentDuplicate;
-
-    const sessionId = analyticsText(body.sessionId, 120);
-    const landing = new URL("https://musicbusinessarena.com/");
-    for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_id", "gclid", "gbraid", "wbraid", "fbclid", "ttclid", "msclkid"]) {
-      const value = analyticsText(body.landingAttribution?.[key], 120);
-      if (value) landing.searchParams.set(key, value);
-    }
-    const tagged = attribution(landing, body.landingReferrer || body.referrer || "", () => "present");
-    let source = tagged.source !== "Direct" ? tagged.source : visitorSource(body, request);
-    let campaign = tagged.source !== "Direct" ? tagged.campaign : "";
-    if (source === "Internal") {
-      const previousExternalVisit = (store.visitorEvents || [])
-        .slice()
-        .reverse()
-        .find((item) => item.visitorId === visitorId && item.sessionId === sessionId && item.source && item.source !== "Internal" && item.source !== "musicbusinessarena.com");
-      source = previousExternalVisit?.source || "Direct";
-      campaign = previousExternalVisit?.campaign || "";
-    }
-
-    const nextEvent = {
-      id: `visit-${Date.now()}-${crypto.randomBytes(5).toString("hex")}`,
-      visitorId,
-      sessionId,
-      eventType,
-      activity: analyticsText(body.activity, 120) || eventType.replaceAll("_", " "),
-      pageType: analyticsText(body.pageType, 80) || "page",
-      pagePath,
-      pageTitle: analyticsText(body.pageTitle, 200),
-      artistId: artist?.id || artistId,
-      artistName: artist?.name || artist?.handle || analyticsText(body.artistName, 160),
-      releaseId: release?.id || releaseId,
-      releaseTitle: release?.title || analyticsText(body.releaseTitle, 200),
-      platformKey,
-      platformName: analyticsText(body.platformName, 120),
-      playbackSessionId,
-      playbackMeasurement: analyticsText(body.playbackMeasurement, 40),
-      listeningSeconds: analyticsNumber(body.listeningSeconds),
-      playbackPositionSeconds: analyticsNumber(body.playbackPositionSeconds),
-      mediaDurationSeconds: analyticsNumber(body.mediaDurationSeconds),
-      source,
-      campaign,
-      referrer: normalizedReferrer(body.landingReferrer || body.referrer),
-      ipAddress,
-      city: location.city,
-      region: location.region,
-      country: location.country,
-      device: device.device,
-      browser: device.browser,
-      operatingSystem: device.operatingSystem,
-      language: analyticsText(body.language, 40),
-      timezone: analyticsText(body.timezone, 100),
-      createdAt: now.toISOString(),
-    };
-    const existingProgressIndex = eventType === "platform_playback_progress" && playbackSessionId
-      ? (store.visitorEvents || []).findIndex((item) =>
-          item.eventType === "platform_playback_progress" && item.playbackSessionId === playbackSessionId
-        )
-      : -1;
-    if (existingProgressIndex >= 0) {
-      nextEvent.id = store.visitorEvents[existingProgressIndex].id;
-      store.visitorEvents[existingProgressIndex] = nextEvent;
-    } else {
-      store.visitorEvents = [...(store.visitorEvents || []), nextEvent].slice(-VISITOR_EVENT_LIMIT);
-    }
-    return nextEvent;
-  });
-
-  sendJson(response, 200, { ok: true, eventId: event.id });
+  let data;
+  try { data = JSON.parse(Buffer.concat(chunks)); } catch {}
+  if (!data || typeof data !== "object") return sendJson(response, 400, { error: "Invalid activity request." });
+  trafficMonitor.clientActivity(request, data, internal);
+  sendJson(response, 202, { ok: true });
 }
 
 /* ===================================================
@@ -3382,27 +3165,33 @@ const beatLicenses = createBeatLicenses({
     return { transfer_data: { destination: account.id, amount: purchasePayout(pricing).artistPayout } };
   },
   recordSupport: recordSupportPayment,
+  checkoutMetadata: trafficMonitor.checkoutMetadata,
+  recordActivity: trafficMonitor.recordActivity,
   recordDownload: (session) => paidDownloadPurchase(session.id, session.metadata.releaseId, { recordOnly: true }),
-  recordSale: (order, session) => mutateStore((store) => {
-    if (store.transactions.some((transaction) => transaction.checkoutSessionId === session.id)) return;
-    const amount = (order.pricing?.advertisedTotal ?? order.offer.cents) / 100;
-    const breakdown = order.pricing ? purchasePayout(order.pricing) : salePayoutBreakdownMinor(order.offer.cents);
-    const destination = session.metadata?.stripeTransferDestination || "";
-    store.transactions.push({
-      id: `beat-${session.id}`, checkoutSessionId: session.id, artistId: order.artistId, releaseId: order.releaseId,
-      type: "download", license: order.offer.key, amount, grossAmount: amount, currency: "usd", paymentStatus: "paid",
-      releaseTitle: order.title, buyerCountry: session.customer_details?.address?.country || "",
-      ...(order.pricing ? paidPriceRecord(order.pricing) : {}),
-      artistPayout: breakdown.artistPayout / 100, platformFee: breakdown.platformServiceFee / 100,
-      paymentProcessingFee: breakdown.paymentProcessingFee / 100, platformOperationsFee: breakdown.platformOperationsFee / 100,
-      totalDeductions: breakdown.totalDeductions / 100, payoutModel: "mba_80_20",
-      payoutStatus: destination ? "processing" : "pending", stripeTransferDestination: destination, createdAt: order.paidAt.toISOString(),
+  async recordSale(order, session) {
+    const attribution = await trafficMonitor.transactionAttribution(session);
+    return mutateStore((store) => {
+      if (store.transactions.some((transaction) => transaction.checkoutSessionId === session.id)) return;
+      const amount = (order.pricing?.advertisedTotal ?? order.offer.cents) / 100;
+      const breakdown = order.pricing ? purchasePayout(order.pricing) : salePayoutBreakdownMinor(order.offer.cents);
+      const destination = session.metadata?.stripeTransferDestination || "";
+      store.transactions.push({
+        ...attribution,
+        id: `beat-${session.id}`, checkoutSessionId: session.id, artistId: order.artistId, releaseId: order.releaseId,
+        type: "download", license: order.offer.key, amount, grossAmount: amount, currency: "usd", paymentStatus: "paid",
+        releaseTitle: order.title, buyerCountry: session.customer_details?.address?.country || "",
+        ...(order.pricing ? paidPriceRecord(order.pricing) : {}),
+        artistPayout: breakdown.artistPayout / 100, platformFee: breakdown.platformServiceFee / 100,
+        paymentProcessingFee: breakdown.paymentProcessingFee / 100, platformOperationsFee: breakdown.platformOperationsFee / 100,
+        totalDeductions: breakdown.totalDeductions / 100, payoutModel: "mba_80_20",
+        payoutStatus: destination ? "processing" : "pending", stripeTransferDestination: destination, createdAt: order.paidAt.toISOString(),
+      });
     });
-  }),
+  },
   sendJson: (response, status, payload) => sendJsonWithHeaders(response, status, payload, { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }),
 });
 
-async function createCheckoutSession(request, response) {
+async function createCheckoutSession(request, response, adminSession) {
   if (!stripe) {
     sendJson(response, 503, {
       error: "Stripe is not configured. Add STRIPE_SECRET_KEY in Render environment variables.",
@@ -3465,6 +3254,7 @@ async function createCheckoutSession(request, response) {
     ? `Support ${artistLabel}`
     : `Download ${release.title || "song"} by ${artistLabel}`;
   const metadata = {
+    ...trafficMonitor.checkoutMetadata(request, Boolean(adminSession)),
     checkoutType,
     releaseId: release.id,
     artistId: release.artistId || "",
@@ -3535,6 +3325,10 @@ async function createCheckoutSession(request, response) {
   }
   const requestOptions = pricing ? { idempotencyKey: `download-${release.id}-${body.checkoutAttempt}` } : {};
   const session = await stripe.checkout.sessions.create(sessionParams, requestOptions);
+  trafficMonitor.recordActivity(request, {
+    type: "checkout_started", activity: checkoutType === "support" ? "Started support checkout" : "Started music checkout",
+    pathname: downloadPath, releaseId: release.id, song: release.title, artistId: artist.id, artist: artistLabel, dedupeId: session.id,
+  }, Boolean(adminSession));
   sendJson(response, 200, { url: session.url });
 }
 
@@ -3569,6 +3363,7 @@ async function recordSupportPayment(session) {
     return { status: 403, payload: { error: "This artist support payment has not been completed." } };
   }
 
+  const attribution = await trafficMonitor.transactionAttribution(session);
   const payload = await mutateStore((store) => {
     const release = store.releases.find((item) => item.id === session.metadata.releaseId);
     const artist = store.artists.find((item) => item.id === session.metadata.artistId);
@@ -3589,6 +3384,7 @@ async function recordSupportPayment(session) {
       const stripeTransferDestination = session.metadata?.stripeTransferDestination || "";
       const createdAt = new Date((session.created || Math.floor(Date.now() / 1000)) * 1000).toISOString();
       transaction = {
+        ...attribution,
         id: `support-${session.id}`,
         releaseId: release?.id || session.metadata?.releaseId || "",
         artistId: session.metadata.artistId || "",
@@ -3732,6 +3528,7 @@ async function paidDownloadPurchase(sessionId, releaseId, { recordOnly = false }
     );
     const stripeTransferDestination = session.metadata?.stripeTransferDestination || "";
     transaction = {
+      ...await trafficMonitor.transactionAttribution(session),
       id: `txn-${session.id}`,
       releaseId: session.metadata.releaseId,
       releaseTitle: release?.title || session.metadata.releaseTitle || "",
@@ -4117,7 +3914,7 @@ function cacheControlFor(ext, pathname) {
   return "no-cache";
 }
 
-async function serveStatic(request, response) {
+async function serveStatic(request, response, adminSession) {
   const url = new URL(request.url, `http://${request.headers.host}`);
   const requestedPath = decodeURIComponent(url.pathname);
   if (path.posix.normalize(requestedPath).startsWith("/data/")) {
@@ -4239,7 +4036,9 @@ async function serveStatic(request, response) {
 
     let file = await fs.readFile(filePath);
     if (hubCategory) file = Buffer.from(musicHubCategoryPage(file.toString("utf8"), hubCategory, requestedPath));
-    let context = artistRoute?.artist ? { artistId: artistRoute.artist.id, artistName: artistRoute.artist.name } : null;
+    let context = artistRoute?.artist ? {
+      artistId: artistRoute.artist.id, artistName: artistRoute.artist.name,
+    } : null;
     if (ext === ".html" && (cleanReleaseRoute || pathname === "/download.html")) {
       const isDownload = pathname === "/download.html";
       const routePath = requestedPath === "/download.html" ? "/download" : requestedPath;
@@ -4265,7 +4064,7 @@ async function serveStatic(request, response) {
       }
       let client;
       try {
-        client = trafficMonitor.document(request, response, url, pathname, context);
+        client = trafficMonitor.document(request, response, url, pathname, context, Boolean(adminSession));
       } catch {
         // Traffic monitoring is optional and must never stop the public page.
       }
@@ -4304,12 +4103,52 @@ async function handleRequest(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
 
   try {
+    const audit = securityAudit.observe(request, response, url.pathname);
+    if (audit.blocked) {
+      return sendJsonWithHeaders(response, 429, { error: "Too many requests. Try again later." },
+        { "Retry-After": String(audit.retryAfter), "Cache-Control": "no-store" });
+    }
     const managerPage = isStoreManagerRequest(request);
     const analyticsPage = ["/store-manager/analytics", "/traffic-verification", "/traffic-verification.html"].includes(url.pathname);
     const analyticsAdminApi = url.pathname.startsWith("/api/traffic/admin/");
     const needsManagerSession = managerPage || analyticsPage || analyticsAdminApi ||
       url.pathname.startsWith("/api/admin/") || (url.pathname === "/api/store" && request.method === "POST");
-    const adminSession = needsManagerSession ? await getAdminSession(request) : null;
+    const hasManagerCookie = /(?:^|;\s*)mba_store_manager=/.test(request.headers.cookie || "");
+    const isDocument = request.headers["sec-fetch-dest"] === "document" ||
+      (!request.headers["sec-fetch-dest"] && (!path.extname(url.pathname) || url.pathname.endsWith(".html")));
+    const isAnalyticsActivity = ["/api/visitor-event", "/api/create-checkout-session", "/api/claim-download"].includes(url.pathname) ||
+      ["/api/beats/file", "/api/beats/checkout"].includes(url.pathname) || !url.pathname.startsWith("/api/") && isDocument;
+    let adminSession = null;
+    if (needsManagerSession) adminSession = await getAdminSession(request);
+    else if (hasManagerCookie && isAnalyticsActivity) adminSession = await getAdminSession(request).catch(() => null);
+    audit.identify(adminSession);
+    const extraReport = /^\/api\/traffic\/admin\/(security|sales)(-export)?$/.exec(url.pathname);
+    if (extraReport && request.method === "GET") {
+      if (!adminSession) return sendAdminUnauthorized(response);
+      const [, name, exportSuffix] = extraReport;
+      try {
+        const result = name === "security" ? await securityAudit.report(url.searchParams, Boolean(exportSuffix))
+          : salesReport(await readStore(), url.searchParams, Boolean(exportSuffix));
+        const headers = { "Cache-Control": "private, no-store" };
+        if (exportSuffix) {
+          response.writeHead(200, { ...headers, "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": `attachment; filename="mba-${name}.csv"` });
+          return response.end(result);
+        }
+        return sendJsonWithHeaders(response, 200, result, headers);
+      } catch (error) {
+        return sendJsonWithHeaders(response, error.status || 503,
+          { error: error.status ? error.message : "The report is temporarily unavailable." }, { "Cache-Control": "no-store" });
+      }
+    }
+    if (url.pathname === "/api/claim-download" && request.method === "GET") {
+      response.once("finish", () => {
+        if ([200, 206, 303].includes(response.statusCode)) trafficMonitor.recordActivity(request, {
+          type: "download_delivered", activity: "Delivered music download", pathname: url.pathname,
+          releaseId: (url.searchParams.get("release") || "").slice(0, 120),
+        }, Boolean(adminSession));
+      });
+    }
     if (analyticsAdminApi && url.pathname.endsWith("/logout") && request.method === "POST") {
       redirect(response, "/api/admin/logout", 307);
       return;
@@ -4483,6 +4322,7 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname === "/api/admin/account" && request.method === "POST") {
+      audit.action("Store Manager account settings");
       await updateStoreManagerAccount(request, response, adminSession);
       return;
     }
@@ -4558,6 +4398,7 @@ async function handleRequest(request, response) {
       delete incoming.donations;
       const auditReason = auditReasonForAdminSave(payload);
       if (auditReason) {
+        audit.action("Store Manager catalog or account update");
         incoming.auditLogs = [
           ...(incoming.auditLogs || []),
           adminAuditLogEntry(adminSession.session, "Store Manager data update", auditReason),
@@ -4608,7 +4449,7 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname === "/api/visitor-event" && request.method === "POST") {
-      await recordVisitorEvent(request, response);
+      await recordVisitorEvent(request, response, Boolean(adminSession));
       return;
     }
 
@@ -4618,16 +4459,16 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname.startsWith("/api/beats/")) {
-      await beatLicenses.handle(request, response, url);
+      await beatLicenses.handle(request, response, url, { internal: Boolean(adminSession) });
       return;
     }
 
     if (url.pathname === "/api/create-checkout-session" && request.method === "POST") {
-      await createCheckoutSession(request, response);
+      await createCheckoutSession(request, response, adminSession);
       return;
     }
 
-    await serveStatic(request, response);
+    await serveStatic(request, response, adminSession);
   } catch (error) {
     sendJson(response, 500, { error: error.message || "Local server error" });
   }

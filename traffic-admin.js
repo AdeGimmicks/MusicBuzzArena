@@ -58,11 +58,12 @@
 
   function render(data) {
     for (const [key, values] of Object.entries(data.options || {})) {
+      if (!filters.elements[key]) continue;
       options(filters.elements[key], values.map(([value, label]) => [value, key === "platform" ? platformLabels[value] || label : label]));
     }
     get("analytics-scope").textContent = currentParams.get("dataset") === "historical"
-      ? "Website activity includes page visits and actions such as link clicks. It shows the latest 7,500 stored events."
-      : "Verification records cover opt-in activity. Visitor quality uses the latest matching page visit. Automatic request totals are shown separately.";
+      ? "Earlier website activity shows the records kept by the previous tracking system."
+      : "Website activity covers visitors who allow monitoring. Visitor quality is estimated. Automatic request totals are shown separately.";
     get("analytics-scope").textContent += data.firstVisitDay
       ? ` Matching visits span ${data.firstVisitDay} to ${data.lastVisitDay} (UTC).`
       : " No page visits match this selection.";
@@ -86,8 +87,18 @@
     if (currentView === "campaigns") params.set("dataset", "verification");
     const dashboardParams = new URLSearchParams(params);
     if (currentView === "visitors") dashboardParams.set("type", "visit");
+    const separateReport = ["security", "sales"].includes(currentView);
+    if (currentView === "bots") {
+      dashboardParams.set("audience", "all");
+      params.set("audience", "all");
+    }
+    if (separateReport) {
+      for (const key of [...dashboardParams.keys()]) {
+        if (!["start", "end", "range"].includes(key)) dashboardParams.delete(key);
+      }
+    }
     try {
-      const data = await api(`admin/dashboard?${dashboardParams}`);
+      const data = await api(`admin/${separateReport ? currentView : "dashboard"}?${dashboardParams}`);
       if (id !== loadSequence) return;
       login.hidden = true;
       content.hidden = false;
@@ -97,16 +108,22 @@
       if (currentView === "streaming") exportParams.set("stream", "true");
       if (currentView === "campaigns") exportParams.set("campaignReport", "true");
       const activityExport = get("traffic-export");
+      document.querySelector(".analytics-filters").hidden = separateReport;
+      activityExport.hidden = separateReport;
       activityExport.href = `/api/traffic/admin/dashboard-export?${exportParams}`;
       activityExport.textContent = currentView === "campaigns" ? "Download campaigns CSV" :
         currentView === "streaming" ? "Download streaming CSV" : "Download activity CSV";
       const visitsExport = get("traffic-export-visits");
-      visitsExport.hidden = currentView === "campaigns";
+      visitsExport.hidden = separateReport || currentView === "campaigns";
       const visitParams = new URLSearchParams(params);
       visitParams.set("type", "visit");
       visitsExport.href = `/api/traffic/admin/dashboard-export?${visitParams}`;
       status.textContent = "";
-      render(data);
+      if (separateReport) {
+        get("analytics-campaigns").hidden = true;
+        get("analytics-scope").textContent = "";
+        window.MBAAnalyticsWorkspace.extra(currentView, dashboardParams, api, data);
+      } else render(data);
     } catch (error) {
       if (id !== loadSequence) return;
       if (error.status === 401) {
@@ -127,7 +144,7 @@
   });
   filters.addEventListener("submit", (event) => { event.preventDefault(); void load(); });
   get("traffic-dataset").addEventListener("change", () => {
-    for (const key of ["country", "source", "campaign", "artistId", "releaseId", "platform", "classification", "paid"]) filters.elements[key].value = "";
+    for (const key of ["country", "source", "campaign", "artistId", "releaseId", "platform", "classification", "paid", "region", "city", "device", "trafficType", "type"]) filters.elements[key].value = "";
     void load();
   });
   get("traffic-period").addEventListener("change", (event) => {
@@ -142,7 +159,9 @@
       return;
     }
     if (event.target.value === "custom") {
-      document.querySelector(".analytics-filters").open = true;
+      const reportFilters = document.querySelector(".analytics-filters");
+      reportFilters.hidden = false;
+      reportFilters.open = true;
       filters.elements.start.focus();
       return;
     }

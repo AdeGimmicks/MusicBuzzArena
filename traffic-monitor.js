@@ -2,17 +2,41 @@ const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { destination, clean, proxyList, visitorIp, nonPublic, attribution, boundedInt, classify } = require("./traffic-model");
+const { maskedPublicIp } = require("./security-audit");
 const { report, campaignRows } = require("./traffic-report");
+const CLIENT_ACTIVITIES = new Set([
+  "listen_click", "download_click", "video_click", "streaming_click", "platform_external_click",
+  "platform_embed_open", "platform_playback_start", "platform_playback_pause", "platform_playback_resume",
+  "platform_playback_progress", "platform_playback_complete", "platform_measurement_unavailable", "link_click", "beat_preview", "music_preview",
+]);
 
 const DAY = 86400000;
 const SESSION = 30 * 60000;
 const ACTION = "mba_traffic";
 const MAX_ACTIVE_PER_PAGE = 7200;
-const PUBLIC_FILES = new Set(["/marketplace.html", "/main dashboard.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/download.html", "/videos.html"]);
+const PUBLIC_FILES = new Set([
+  "/marketplace.html", "/main dashboard.html", "/index.html", "/artist-page.html", "/artist-page-2.html", "/download.html",
+  "/videos.html", "/about.html", "/contact.html", "/upload.html",
+]);
 const COOKIE = { consent: "mba_traffic_consent", visitor: "mba_traffic_visitor", session: "mba_traffic_session", admin: "mba_traffic_admin" };
 
 function cookies(request) {
   return Object.fromEntries(String(request.headers.cookie || "").split(";").map((part) => part.trim().split("=")));
+}
+
+function documentActivity(pathname, file, catalog) {
+  if (pathname.startsWith("/listen/")) return "Viewed listening links";
+  if (file === "/download.html") return "Viewed download page";
+  if (file === "/marketplace.html") {
+    const section = { beats: "Beats", music: "Music", artists: "Artists", producers: "Producers" }[pathname.split("/")[2]];
+    return section ? `Viewed MBA Music Hub — ${section}` : "Viewed MBA Music Hub";
+  }
+  if (file === "/artist-page.html" || file === "/artist-page-2.html") {
+    if (pathname.split("/")[2] === "beats") return catalog?.releaseId ? "Viewed beat" : "Viewed producer beats";
+    if (pathname.split("/")[2] === "music") return "Viewed music catalog";
+    return "Viewed artist or producer profile";
+  }
+  return file === "/videos.html" ? "Viewed videos" : "Viewed page";
 }
 
 function navigation(request) {
@@ -63,6 +87,8 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
   }
   const enabled = env.TRAFFIC_MONITOR_ENABLED === "true" && secret.length >= 32 && origin &&
     (origin.protocol === "https:" || ["localhost", "127.0.0.1"].includes(origin.hostname));
+  const configuredHost = origin?.hostname;
+  const firstParty = (url) => url.host === origin?.host || (configuredHost === "musicbusinessarena.com" && url.host === "www.musicbusinessarena.com");
   const canVerifyLinks = secret.length >= 32 && origin;
   const aggregateEnabled = env.TRAFFIC_AGGREGATE_ENABLED !== "false";
   const edgeSecret = env.TRAFFIC_COUNTRY_EDGE_SECRET || "";
@@ -132,8 +158,10 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         const tokens = db.collection("trafficTurnstileTokens");
         const campaigns = db.collection("trafficCampaignReports");
         const coverage = db.collection("trafficCoverage");
+        const activity = db.collection("trafficActivity");
+        const visitors = db.collection("trafficVisitors");
         await Promise.all([
-          ...[sessions, visits, clicks, network, tokens, coverage].map((collection) =>
+          ...[sessions, visits, clicks, network, tokens, coverage, activity, visitors].map((collection) =>
             collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })),
           visits.createIndex({ at: -1 }), clicks.createIndex({ at: -1 }),
           visits.createIndex({ visitorId: 1, at: -1 }), clicks.createIndex({ visitorId: 1, at: -1 }),
@@ -141,9 +169,10 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
           clicks.createIndex({ sessionId: 1, releaseId: 1, platform: 1, at: -1 }),
           sessions.createIndex({ source: 1, campaign: 1, startedAt: 1 }),
           coverage.createIndex({ date: 1 }),
+          activity.createIndex({ at: -1 }), activity.createIndex({ visitorId: 1, at: -1 }),
           campaigns.createIndex({ date: -1, source: 1, campaign: 1 }),
         ]);
-        return { sessions, visits, clicks, network, tokens, campaigns, coverage };
+        return { sessions, visits, clicks, network, tokens, campaigns, coverage, activity, visitors };
       })().catch((error) => {
         collectionsPromise = null;
         throw error;
@@ -159,7 +188,8 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
   }
 
   function networkDetails(request) {
-    const ip = visitorIp(request, trusted);
+    const candidate = visitorIp(request, trusted);
+    const ip = candidate && !nonPublic(candidate) ? candidate : "";
     return { ip, ipId: ip ? digest(`address:${ip}`) : "" };
   }
 
@@ -206,11 +236,12 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     const adClick = Object.values(page.attribution.clickIds)[0] || "";
     const newAdClick = adClick && session?.adClick !== adClick;
     const newCampaign = page.attribution.campaign && session?.campaign !== page.attribution.campaign;
-    const newSource = page.attribution.source !== "Direct" && session?.source !== page.attribution.source;
-    if (!session || session.visitor !== visitor || newCampaign || newSource || newAdClick) {
+    const changedAudience = session?.internal !== undefined && session.internal !== page.internal;
+    const newSource = page.attribution.acquired && page.attribution.source !== "Direct" && session?.source !== page.attribution.source;
+    if (!session || session.visitor !== visitor || newCampaign || newSource || newAdClick || changedAudience) {
       session = {
         id: crypto.randomUUID(), visitor, start: page.at, landingId: page.id,
-        source: page.attribution.source, campaign: page.attribution.campaign, adClick,
+        source: page.attribution.source, campaign: page.attribution.campaign, adClick, internal: page.internal,
       };
     }
     response.setHeader("Set-Cookie", [
@@ -225,30 +256,54 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     if (!rate(`session-pages:${session.id}`, 120, 60000)) return;
     const { ip, ipId } = networkDetails(request);
     const at = new Date(page.at);
+    const headerCountry = clean(request.headers["cf-ipcountry"], 2).toUpperCase();
+    const proof = clean(request.headers["x-mba-country-proof"], 256);
+    const verifiedEdge = edgeSecret.length >= 32 && equal(proof, edgeSecret);
+    const edge = verifiedEdge && /^[A-Z]{2}$/.test(headerCountry) && headerCountry !== "XX"
+      ? { country: headerCountry, region: clean(request.headers["x-mba-geo-region"]), city: clean(request.headers["x-mba-geo-city"]) }
+      : {};
     const expiresAt = new Date(page.at + retention * DAY);
-    const { sessions, visits, network } = await collections();
+    const { sessions, visits, network, visitors } = await collections();
+    const visitor = await visitors.findOneAndUpdate({ _id: session.visitor }, {
+      $setOnInsert: { firstSeenAt: at, firstSessionId: session.id, firstTouch: page.attribution },
+      $max: { expiresAt },
+    }, { upsert: true, returnDocument: "after" }).catch((error) => {
+      if (error.code !== 11000) throw error;
+      return visitors.findOne({ _id: session.visitor });
+    });
     const sessionUpdate = {
       $setOnInsert: {
         visitorId: session.visitor, source: session.source, campaign: session.campaign,
-        attribution: page.attribution, landingPage: page.pathname, startedAt: new Date(session.start),
-        device: page.device, userAgent: page.userAgent, ipId, network: { type: "Unknown" },
+        attribution: session.landingId === page.id ? page.attribution : null,
+        firstTouch: visitor?.firstTouch, visitorType: visitor?.firstSessionId === session.id ? "New" : "Returning",
+        landingPage: session.landingId === page.id ? page.pathname : "", startedAt: new Date(session.start),
+        maskedIp: maskedPublicIp(ip), internal: page.internal,
+        device: page.device, userAgent: page.userAgent, ipId, network: { type: "Unknown", ...edge },
         verification: { status: "unavailable" },
       },
       $max: { "server.automation": page.server.automation, lastSeenAt: at, expiresAt },
     };
+    if (session.landingId === page.id) {
+      delete sessionUpdate.$setOnInsert.attribution;
+      delete sessionUpdate.$setOnInsert.landingPage;
+      sessionUpdate.$set = { attribution: page.attribution, landingPage: page.pathname };
+    }
     const inserted = await sessions.updateOne({ _id: session.id }, sessionUpdate, { upsert: true }).catch((error) => {
       if (error.code !== 11000) throw error;
       return sessions.updateOne({ _id: session.id }, sessionUpdate);
     });
     await visits.updateOne({ _id: page.id }, { $setOnInsert: {
       sessionId: session.id, visitorId: session.visitor, pathname: page.pathname, kind: page.kind,
-      artistId: page.artistId, artist: page.artist, releaseId: page.releaseId, song: page.song,
-      landing: session.landingId === page.id, at, expiresAt,
+      artistId: page.artistId, artist: page.artist, releaseId: page.releaseId, song: page.song, activity: page.activity,
+      internal: page.internal, landing: session.landingId === page.id, at, expiresAt,
     } }, { upsert: true });
+    await sessions.updateOne({ _id: session.id, $or: [{ lastPageAt: { $lte: at } }, { lastPageAt: { $exists: false } }] },
+      { $set: { exitPage: page.pathname, lastPageAt: at } });
     if (page.server.automation) background(saveRisk(sessions, session.id));
     if (inserted.upsertedCount) {
       background(lookupNetwork(ip, ipId, network).then(async (result) => {
-        await sessions.updateOne({ _id: session.id }, { $set: { network: result } });
+        const fromEdge = Object.entries(edge).filter(([key, value]) => value && !result[key]);
+        await sessions.updateOne({ _id: session.id }, { $set: { network: { ...result, ...Object.fromEntries(fromEdge) } } });
         await saveRisk(sessions, session.id);
       }));
     }
@@ -265,19 +320,23 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     });
   }
 
-  function document(request, response, url, file, catalog) {
-    if (!enabled || url.host !== origin.host || !navigation(request) || !PUBLIC_FILES.has(file)) return null;
+  function document(request, response, url, file, catalog, internal = false) {
+    if (!enabled || !firstParty(url) || !navigation(request) || !PUBLIC_FILES.has(file)) return null;
     const userAgent = clean(request.headers["user-agent"], 300);
+    const referrer = request.headers.referer;
+    const paymentReturn = ["checkout", "support", "purchase", "cancelled"].some((name) => url.searchParams.has(name));
+    const paymentReferrer = paymentReturn && /^https:\/\/(checkout|billing)\.stripe\.com(?:[/:]|$)/i.test(referrer || "");
     const page = {
       id: crypto.randomUUID(), at: Date.now(), pathname: clean(url.pathname, 350), kind: file,
       artistId: catalog?.artistId || "", artist: catalog?.artistName || "",
+      activity: documentActivity(url.pathname, file, catalog),
       releaseId: catalog?.releaseId || "", song: catalog?.releaseTitle || "",
-      attribution: attribution(new URL(url.pathname + url.search, origin), request.headers.referer, digest),
-      userAgent, device: device(userAgent),
+      attribution: attribution(url, paymentReferrer ? "" : referrer, digest),
+      userAgent, device: device(userAgent), internal,
       server: { automation: /bot\b|crawler|spider|slurp|preview|facebookexternalhit|facebot|headless|curl\/|wget\/|python-requests/i.test(userAgent) },
     };
     const consent = request.headers["sec-gpc"] === "1" ? "no" : cookies(request)[COOKIE.consent];
-    if (aggregateEnabled) {
+    if (aggregateEnabled && !internal) {
       const countryHeader = clean(request.headers["cf-ipcountry"], 8).toUpperCase();
       const edgeProof = clean(request.headers["x-mba-country-proof"], 256);
       const country = edgeSecret.length >= 32 && equal(edgeProof, edgeSecret) && /^[A-Z]{2}$/.test(countryHeader) && countryHeader !== "XX"
@@ -291,10 +350,91 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     if (consent === "yes") {
       const session = sessionFor(request, page, response);
       page.sessionId = session.id;
-      response.once("finish", () => background(savePage(session, page, request)));
+      response.once("finish", () => {
+        if (response.statusCode === 200) background(savePage(session, page, request));
+      });
     }
     const choice = ["yes", "no"].includes(consent) ? consent : "ask";
-    return `<script src="/traffic-client.js?v=automatic-arrivals" defer data-choice="${choice}" data-page="${sign("page", page, 2 * 3600000)}"></script>`;
+    return `<script src="/traffic-client.js?v=visitor-monitoring" defer data-choice="${choice}" data-page="${sign("page", page, 2 * 3600000)}"></script>`;
+  }
+
+
+  function currentSession(request) {
+    if (!enabled || request.headers["sec-gpc"] === "1") return null;
+    const saved = cookies(request);
+    if (saved[COOKIE.consent] !== "yes") return null;
+    const session = verify("session", saved[COOKIE.session]);
+    const visitor = verify("visitor", saved[COOKIE.visitor]);
+    return session && visitor?.id === session.visitor ? session : null;
+  }
+
+  function recordActivity(request, details, internal = false) {
+    const session = currentSession(request);
+    if (!session || !rate(`activity:${session.id}`, 90, 60000)) return;
+    const at = new Date();
+    background(collections().then(async ({ activity, sessions }) => {
+      const { dedupeId, ...fields } = details;
+      const event = {
+        ...fields, internal, at, sessionId: session.id, visitorId: session.visitor,
+        expiresAt: new Date(+at + retention * DAY),
+      };
+      if (dedupeId) {
+        const id = digest(`activity:${details.type}:${dedupeId}`);
+        await activity.updateOne({ _id: id }, { $setOnInsert: event }, { upsert: true });
+      } else if (details.type === "platform_playback_progress" && details.playbackId) {
+        const id = digest(`progress:${session.id}:${details.playbackId}`);
+        await activity.updateOne({ _id: id }, { $set: event }, { upsert: true });
+      } else {
+        await activity.insertOne(event);
+      }
+      await sessions.updateOne({ _id: session.id }, { $max: { lastSeenAt: at, expiresAt: event.expiresAt } });
+    }));
+  }
+
+  function clientActivity(request, data, internal) {
+    if (!CLIENT_ACTIVITIES.has(data.eventType)) return;
+    const pathname = clean(data.pagePath, 350).split(/[?#]/, 1)[0];
+    if (!pathname.startsWith("/") || pathname.startsWith("//")) return;
+    recordActivity(request, {
+      type: data.eventType, pathname, activity: clean(data.activity, 120),
+      artistId: clean(data.artistId, 120), artist: clean(data.artistName, 160),
+      releaseId: clean(data.releaseId, 120), song: clean(data.releaseTitle, 200),
+      platform: clean(data.platformKey, 80), playbackId: clean(data.playbackSessionId, 120),
+      listeningSeconds: data.playbackMeasurement === "supported" ? boundedInt(data.listeningSeconds, null, 0, 86400) : null,
+    }, internal);
+  }
+
+  function checkoutMetadata(request, internal = false) {
+    const session = currentSession(request);
+    return session ? { mbaAnalyticsSession: session.id, ...(internal ? { mbaAnalyticsInternal: "1" } : {}) } : {};
+  }
+
+  async function transactionAttribution(checkout) {
+    if (checkout.payment_status !== "paid" || !checkout.id) return {};
+    const id = checkout.metadata?.mbaAnalyticsSession;
+    if (!/^[a-f0-9-]{36}$/.test(id || "")) return {};
+    try {
+      const { sessions, activity } = await collections();
+      const session = await sessions.findOne({ _id: id, expiresAt: { $gt: new Date() } });
+      if (!session) return {};
+      const at = new Date();
+      const type = checkout.metadata.checkoutType === "support" ? "support_completed" : "purchase_completed";
+      await activity.updateOne({ _id: digest(`paid:${checkout.id}`) }, { $setOnInsert: {
+        type, at, visitorId: session.visitorId, sessionId: id, expiresAt: new Date(+at + retention * DAY),
+        artistId: clean(checkout.metadata.artistId, 120), releaseId: clean(checkout.metadata.releaseId, 120),
+        activity: type === "purchase_completed" ? "Completed purchase" : "Completed support payment",
+        internal: session.internal === true || checkout.metadata.mbaAnalyticsInternal === "1",
+        classification: session.server?.automation ? "Likely Bot" : session.risk?.classification || classify(session, thresholds).classification,
+      } }, { upsert: true }).catch(() => {});
+      return { analytics: {
+        source: session.source, campaign: session.campaign, trafficType: session.attribution?.trafficType,
+        country: session.network?.country, region: session.network?.region, city: session.network?.city,
+        device: session.device?.device, internal: session.internal === true || checkout.metadata.mbaAnalyticsInternal === "1",
+        classification: session.server?.automation ? "Likely Bot" : session.risk?.classification || classify(session, thresholds).classification,
+      } };
+    } catch {
+      return {};
+    }
   }
 
   async function saveCoverage(page, optedIn, country) {
@@ -405,7 +545,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     const admin = ["/traffic-verification", "/traffic-verification.html", "/store-manager/analytics"].includes(route);
     const outbound = route.startsWith("/traffic-out/");
     if (!api && !admin && !outbound) return false;
-    if (!canVerifyLinks || url.host !== origin.host || (!enabled && !outbound)) {
+    if (!canVerifyLinks || !firstParty(url) || (!enabled && !outbound)) {
       reply(response, 404, { error: "Traffic monitoring is unavailable" });
       return true;
     }
@@ -426,7 +566,9 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
       const { ipId } = networkDetails(request);
       const saved = cookies(request);
       const ipRateKey = ipId || "unknown";
-      if (request.method === "POST" && request.headers.origin !== origin.origin) {
+      const requestOrigin = request.headers.origin;
+      if (request.method === "POST" && requestOrigin !== origin.origin &&
+          !(configuredHost === "musicbusinessarena.com" && requestOrigin === "https://www.musicbusinessarena.com")) {
         reply(response, 403, { error: "Same-origin request required" });
         return true;
       }
@@ -467,7 +609,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
           const historical = url.searchParams.get("dataset") === "historical";
           const exportMode = route.endsWith("-export");
           const result = await report(historical ? null : await collections(), url.searchParams, thresholds, exportMode, aggregateEnabled,
-            historical ? { historical, events: (await readStore()).visitorEvents || [] } : {});
+            historical ? { historical, events: (await readStore()).visitorEvents || [] } : { enhanced: true });
           const visitMonth = url.searchParams.get("month");
           const monthSuffix = /^\d{4}-(0[1-9]|1[0-2])$/.test(visitMonth || "") ? `-${visitMonth}` : "";
           const filename = url.searchParams.get("type") === "visit" ? `website-visits${monthSuffix}.csv` : "analytics-records.csv";
@@ -604,7 +746,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     return true;
   }
 
-  return { document, handle, enabled: Boolean(enabled) };
+  return { document, handle, enabled: Boolean(enabled), clientActivity, recordActivity, checkoutMetadata, transactionAttribution };
 }
 
 module.exports = { createTrafficMonitor };

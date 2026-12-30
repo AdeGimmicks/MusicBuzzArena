@@ -418,8 +418,15 @@
       window.clearTimeout(previewStopTimer);
       previewStopTimer = null;
     }
+    const recordPlayback = (audio) => audio.addEventListener("playing", () => {
+      const beat = release.releaseType === "Beat / Instrumental";
+      window.MBA?.trackVisitorEvent({ eventType: beat ? "beat_preview" : "music_preview",
+        activity: beat ? "Played beat preview" : "Played music preview",
+        artistId: release.artistId, artistName: release.artistName, releaseId: release.id, releaseTitle: release.title });
+    }, { once: true });
     if (release.licensedBeat) {
       const audio = new Audio();
+      recordPlayback(audio);
       previewAudio = audio;
       audio.preload = "metadata";
       audio.playsInline = true;
@@ -467,6 +474,7 @@
     }
 
     previewAudio = new Audio(release.audioUrl);
+    recordPlayback(previewAudio);
     previewAudio.preload = "metadata";
     previewAudio.playsInline = true;
     previewAudio.setAttribute("playsinline", "");
@@ -703,10 +711,10 @@
 
   function setupStreamingTracking(release, artist) {
     document.querySelectorAll(".download-platform-link").forEach((link) => {
-      link.addEventListener("click", () => {
+      link.addEventListener("click", (event) => {
         const platformKey = link.dataset.platformKey || "";
         const platformName = link.dataset.platformName || "Streaming platform";
-        window.MBA.trackVisitorEvent({
+        if (!event.mbaTrafficRedirect) window.MBA.trackVisitorEvent({
           eventType: "platform_external_click",
           activity: `Clicked ${platformName} external link - opened website/app`,
           pageType: "download_page",

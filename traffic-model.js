@@ -70,6 +70,9 @@ function isPaidTraffic(source) {
   return / Ads(?: \(placement unknown\))?$/.test(source || "") || source === "Other paid traffic";
 }
 
+const UTM_KEYS = ["source", "medium", "campaign", "id", "content", "term", "source_platform", "creative_format", "marketing_tactic"];
+const CLICK_KEYS = ["fbclid", "gclid", "gbraid", "wbraid", "dclid", "ttclid", "msclkid", "twclid", "li_fat_id", "sccid", "epik", "rdt_cid"];
+
 function attribution(url, referer, digest) {
   let referrer = "";
   try {
@@ -77,12 +80,12 @@ function attribution(url, referer, digest) {
     if (["http:", "https:"].includes(parsed.protocol) && parsed.hostname.replace(/^www\./, "") !== url.hostname.replace(/^www\./, "")) referrer = parsed.origin;
   } catch {}
   const tags = {};
-  for (const name of ["source", "medium", "campaign", "id", "content", "term"]) {
+  for (const name of UTM_KEYS) {
     const value = clean(url.searchParams.get(`utm_${name}`));
     if (value) tags[name] = value;
   }
   const clickIds = {};
-  for (const key of ["fbclid", "gclid", "gbraid", "wbraid", "ttclid", "msclkid"]) {
+  for (const key of CLICK_KEYS) {
     const value = clean(url.searchParams.get(key), 512);
     if (value) clickIds[key] = digest(`ad-click:${key}:${value}`);
   }
@@ -115,9 +118,13 @@ function attribution(url, referer, digest) {
   const google = sourceTag === "google" || (!sourceTag && /^([\w-]+\.)*google\.(com|[a-z]{2}|co\.[a-z]{2})$/.test(host));
   let source = "Direct";
   if (paid && platform && sourceTag) source = platform[0] + " Ads";
-  else if (clickIds.gclid || clickIds.gbraid || clickIds.wbraid || (google && paid)) source = "Google Ads";
+  else if (clickIds.gclid || clickIds.gbraid || clickIds.wbraid || clickIds.dclid || (google && paid)) source = "Google Ads";
   else if (clickIds.ttclid || (tiktok && paid)) source = "TikTok Ads";
   else if (clickIds.msclkid || (microsoft && paid)) source = "Microsoft Ads";
+  else if (clickIds.twclid) source = "X Ads";
+  else if (clickIds.li_fat_id) source = "LinkedIn Ads";
+  else if (clickIds.sccid) source = "Snapchat Ads";
+  else if (clickIds.rdt_cid) source = "Reddit Ads";
   else if (tiktok) source = "TikTok";
   else if (instagram) source = paid ? "Instagram Ads" : "Instagram";
   else if (facebook) source = paid ? "Facebook Ads" : "Facebook";
@@ -130,7 +137,13 @@ function attribution(url, referer, digest) {
   else if (host) source = host.replace(/^www\./, "");
   else if (sourceTag) source = tags.source;
   else if (tags.medium === "organic") source = "Organic";
-  return { source, referrer, tags, clickIds, campaign: tags.id || tags.campaign || "" };
+  const medium = (tags.medium || "").toLowerCase();
+  const trafficType = isPaidTraffic(source) ? "Paid" :
+    (medium === "organic" || (!medium && ["Google", "Bing", "DuckDuckGo"].includes(source))) ? "Organic" :
+    (sourceTag === "direct" || medium === "direct" || medium === "(none)" && sourceTag === "(direct)") && !referrer ? "Direct" :
+    referrer || medium === "referral" ? "Referral" : "Unknown";
+  const acquired = Boolean(referrer || Object.keys(clickIds).length || tags.source || tags.medium || tags.campaign || tags.id);
+  return { source, referrer, tags, clickIds, trafficType, acquired, campaign: tags.id || tags.campaign || "" };
 }
 
 function boundedInt(value, fallback, min, max) {
@@ -184,4 +197,4 @@ function csv(rows) {
   }).join(",")).join("\r\n");
 }
 
-module.exports = { destination, clean, proxyList, visitorIp, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic };
+module.exports = { destination, clean, proxyList, visitorIp, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, UTM_KEYS };

@@ -2,6 +2,7 @@
   const script = document.currentScript;
   let page = script.dataset.page;
   let choice = script.dataset.choice;
+  window.MBAActivityConsent = choice === "yes" && !navigator.globalPrivacyControl;
   let tracking = false;
   let busy = false;
   let lastInteraction = 0;
@@ -148,6 +149,7 @@
     if (!tracking || !event.isTrusted || event.defaultPrevented || ![0, 1].includes(event.button)) return;
     const anchor = event.target.closest?.(selector);
     if (!directLinks.has(anchor) || !anchor.pathname.startsWith("/traffic-out/") || !crypto.randomUUID) return;
+    event.mbaTrafficRedirect = true;
     const original = anchor.href;
     const url = new URL(original);
     url.search = "";
@@ -162,8 +164,8 @@
       }
     }, 0);
   }
-  document.addEventListener("click", recordActivation);
-  document.addEventListener("auxclick", recordActivation);
+  document.addEventListener("click", recordActivation, true);
+  document.addEventListener("auxclick", recordActivation, true);
 
   function loadTurnstile(config) {
     if (!config.sitekey) return;
@@ -191,6 +193,7 @@
     if (navigator.globalPrivacyControl) return;
     const config = await post("start", { consent });
     page = config.page;
+    window.MBAActivityConsent = true;
     if (tracking) return;
     tracking = true;
     visibleSince = document.hidden ? 0 : performance.now();
@@ -209,6 +212,7 @@
 
   function stop() {
     tracking = false;
+    window.MBAActivityConsent = false;
     linkGeneration++;
     linkObserver?.disconnect();
     clearInterval(heartbeat);
@@ -246,6 +250,15 @@
     }
   }
 
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.("a[href]");
+    if (!event.isTrusted || !link || link.matches(selector) || !["http:", "https:"].includes(link.protocol) ||
+        link.hostname === location.hostname && link.pathname === location.pathname) return;
+    window.MBA?.trackVisitorEvent({
+      eventType: "link_click",
+      activity: link.hostname === location.hostname ? "Clicked internal link" : "Clicked external link",
+    });
+  });
   panel.querySelectorAll("[data-choice]").forEach((button) => {
     button.addEventListener("click", () => choose(button.dataset.choice));
   });

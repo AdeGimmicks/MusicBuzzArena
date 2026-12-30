@@ -396,76 +396,21 @@ async function incrementAnalytics(entityType, entityId, field) {
   return response.json();
 }
 
-const recordedVisitorPageViews = new Set();
-
-function visitorId() {
-  const key = "mba-anonymous-visitor-id";
-  try {
-    let value = localStorage.getItem(key);
-    if (!value) {
-      value = crypto.randomUUID?.() || `visitor-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      localStorage.setItem(key, value);
-    }
-    return value;
-  } catch {
-    return `session-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  }
-}
-
-function visitorSessionId() {
-  const key = "mba-visitor-session-id";
-  try {
-    let value = sessionStorage.getItem(key);
-    if (!value) {
-      value = crypto.randomUUID?.() || `session-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      sessionStorage.setItem(key, value);
-    }
-    return value;
-  } catch {
-    return `session-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  }
-}
-
-function visitorLandingContext() {
-  const key = "mba-visitor-landing";
-  const params = new URLSearchParams(window.location.search);
-  const attributionKeys = ["utm_source", "utm_medium", "utm_campaign", "utm_id", "gclid", "gbraid", "wbraid", "fbclid", "ttclid", "msclkid"];
-  const attribution = Object.fromEntries(attributionKeys.filter((name) => params.get(name)).map((name) => [
-    name, name.endsWith("clid") || name.endsWith("braid") ? "present" : params.get(name).slice(0, 120),
-  ]));
-  const context = { referrer: document.referrer || "", utmSource: params.get("utm_source") || "", attribution };
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key) || "null");
-    const externalReferrer = /^https?:\/\//i.test(context.referrer) &&
-      new URL(context.referrer).hostname.replace(/^www\./, "") !== location.hostname.replace(/^www\./, "");
-    if (saved && !Object.keys(attribution).length && !externalReferrer) return saved;
-    sessionStorage.setItem(key, JSON.stringify(context));
-    return context;
-  } catch {
-    return context;
-  }
-}
 
 async function trackVisitorEvent(details = {}) {
   const eventType = details.eventType || "page_view";
-  const pagePath = `${window.location.pathname}${window.location.search}`;
-  const dedupeKey = `${eventType}:${pagePath}:${details.artistId || ""}:${details.releaseId || ""}`;
-  if (eventType === "page_view" && recordedVisitorPageViews.has(dedupeKey)) return null;
-  if (eventType === "page_view") recordedVisitorPageViews.add(dedupeKey);
-  const landing = visitorLandingContext();
+  if (eventType === "page_view" || !window.MBAActivityConsent || navigator.globalPrivacyControl) return null;
+  const pagePath = window.location.pathname;
 
   try {
     const response = await fetch(apiUrl("/api/visitor-event"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        visitorId: visitorId(),
-        sessionId: visitorSessionId(),
         eventType,
         activity: details.activity || "",
         pageType: details.pageType || "page",
         pagePath,
-        pageTitle: document.title,
         artistId: details.artistId || "",
         artistName: details.artistName || "",
         releaseId: details.releaseId || "",
@@ -477,12 +422,6 @@ async function trackVisitorEvent(details = {}) {
         listeningSeconds: details.listeningSeconds,
         playbackPositionSeconds: details.playbackPositionSeconds,
         mediaDurationSeconds: details.mediaDurationSeconds,
-        referrer: document.referrer || "",
-        landingReferrer: landing.referrer || "",
-        utmSource: landing.utmSource || "",
-        landingAttribution: landing.attribution || {},
-        language: navigator.language || "",
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
       }),
       keepalive: true,
     });

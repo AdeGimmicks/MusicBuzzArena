@@ -365,6 +365,10 @@
         const listener = playback(release, audio);
         player = { audio, button, playback: listener };
         audio.addEventListener("play", () => { button.textContent = "Pause"; });
+        audio.addEventListener("playing", () => {
+          window.MBA?.trackVisitorEvent({ eventType: "beat_preview", activity: "Played beat preview",
+            artistId: release.artistId, artistName: release.artistName, releaseId: release.id, releaseTitle: release.title });
+        }, { once: true });
         audio.addEventListener("pause", () => { button.textContent = listener.label; });
         audio.addEventListener("ended", () => { button.textContent = "Preview"; });
       }

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Website Analytics | MusicBusiness Arena</title>
   <link rel="stylesheet" href="/traffic.css?v=readable-locations">
-  <script src="/traffic-workspace.js?v=recent-visitors" defer></script>
-  <script src="/traffic-admin.js?v=recent-visitors" defer></script>
+  <script src="/traffic-workspace.js?v=visitor-monitoring" defer></script>
+  <script src="/traffic-admin.js?v=visitor-monitoring" defer></script>
 </head>
 <body class="traffic-admin">
   <aside class="analytics-sidebar">
@@ -19,6 +19,8 @@
       <button type="button" data-view="campaigns">Ad campaigns</button>
       <button type="button" data-view="bots">Traffic verification</button>
       <button type="button" data-view="reports">Reports</button>
+      <button type="button" data-view="sales">Conversions &amp; revenue</button>
+      <button type="button" data-view="security">Security &amp; audit logs</button>
     </nav>
     <div class="analytics-sidebar-links">
       <a href="/store-manager">← Store Manager</a>
@@ -38,7 +40,7 @@
     <p id="traffic-status" role="status" aria-live="polite"></p>
     <section id="traffic-content" hidden>
       <div class="analytics-toolbar">
-        <label>Data source <select form="traffic-filters" name="dataset" id="traffic-dataset"><option value="historical">Website activity</option><option value="verification">Opt-in verification</option></select></label>
+        <label>Data source <select form="traffic-filters" name="dataset" id="traffic-dataset"><option value="verification">Website activity (opt-in)</option><option value="historical">Earlier website activity</option></select></label>
         <label>Date range <select id="traffic-period"><option value="all" selected>All recorded dates</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="month">Choose a month</option><option value="custom">Custom dates</option></select></label>
         <form id="traffic-month-form" hidden>
           <label>Month (UTC) <input type="month" id="traffic-month" required></label>
@@ -55,6 +57,12 @@
         <label>Start date (UTC) <input type="date" name="start" required></label>
         <label>End date (UTC) <input type="date" name="end" required></label>
         <label>Country <select name="country"></select></label>
+        <label>Region <select name="region"></select></label>
+        <label>City <select name="city"></select></label>
+        <label>Device <select name="device"></select></label>
+        <label>Traffic type <select name="trafficType"></select></label>
+        <label>Activity type <select name="type"></select></label>
+        <label>Audience <select name="audience"><option value="customers">Customer traffic</option><option value="all">All traffic</option><option value="internal">Store Manager</option><option value="bots">Likely bots</option></select></label>
         <label>Traffic source <select name="source"></select></label>
         <label>Campaign <select name="campaign"></select></label>
         <label>Visitor quality <select name="classification"></select></label>

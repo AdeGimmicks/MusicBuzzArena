@@ -416,7 +416,8 @@ function trackRow(release, artist, artistReleases = []) {
   });
 
   row.querySelectorAll(".streaming-link").forEach((link) => {
-    link.addEventListener("click", () => {
+    link.addEventListener("click", (event) => {
+      if (event.mbaTrafficRedirect) return;
       window.MBA.trackVisitorEvent({
         eventType: "platform_external_click",
         activity: `Clicked ${platformLabel(link.dataset.platformKey)} external link - opened website/app`,

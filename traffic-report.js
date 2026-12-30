@@ -1,5 +1,5 @@
-const { clean, classify, csv } = require("./traffic-model");
-const { dashboard, historicalRows } = require("./traffic-dashboard");
+const { clean, classify, csv, isPaidTraffic, UTM_KEYS } = require("./traffic-model");
+const { dashboard, historicalRows, CLASSES: ACTIVITY_TYPES } = require("./traffic-dashboard");
 const DAY = 86400000;
 const CLASSES = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
 const MAX_EVENTS = 100000;
@@ -105,15 +105,19 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
     "artist", "song", "platform", "activeSeconds", "firstLinkSeconds", "secondsBeforeClick", "verification", "verificationReason", "score",
     "classification", "reasons", "repeat", "browserClick", "redirectIssued",
   ];
+  const activityStages = workspace?.enhanced && db.activity && params.get("campaignReport") !== "true" ? [
+    { $unionWith: { coll: "trafficActivity", pipeline: [{ $match: dateFilter }, { $set: { eventKind: "Site activity" } }] } },
+  ] : [];
   const combined = db.visits.aggregate([
     { $match: dateFilter },
     { $set: { eventKind: "Page visit" } },
     { $unionWith: { coll: "trafficOutbound", pipeline: [{ $match: dateFilter }, { $set: { eventKind: "Outbound activity" } }] } },
+    ...activityStages,
     { $sort: { at: -1, _id: 1 } },
     { $limit: MAX_EVENTS + 1 },
     { $lookup: { from: "trafficSessions", localField: "sessionId", foreignField: "_id", as: "session" } },
     { $set: { session: { $first: "$session" } } },
-    { $project: { "session.userAgent": 0, "session.ipId": 0, "session.attribution": 0 } },
+    { $project: { "session.userAgent": 0, "session.ipId": 0 } },
   ], { maxTimeMS: 15000, allowDiskUse: true, batchSize: 200 });
   let count = 0;
   try {
@@ -121,16 +125,24 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       if (++count > MAX_EVENTS) invalid("This date range contains more than 100,000 events. Select a shorter range.");
       const session = event.session || {};
       const isClick = event.eventKind === "Outbound activity";
+      const isActivity = event.eventKind === "Site activity";
+      const isVisit = !isClick && !isActivity;
       const verification = isClick ? event.verification : session.verification;
       const network = isClick ? event.network : session.network;
-      const risk = isClick && event.classification ? event : classify(session, thresholds);
+      const inferredRisk = isClick && event.classification ? event : classify(session, thresholds);
+      const risk = session.server?.automation === true ?
+        { ...inferredRisk, classification: "Likely Bot", reasons: [...new Set([...(inferredRisk.reasons || []), "Automation or crawler user agent"])] } :
+        inferredRisk;
       const date = event.at.toISOString();
       const source = event.source || session.source || "Unknown";
       const campaign = event.campaign || session.campaign || "";
-      const country = network?.country || "Unknown";
+      const country = network?.country || session.network?.country || "Unknown";
+      const internal = event.internal === true || session.internal === true;
+      const trafficType = session.attribution?.trafficType || (isPaidTraffic(source) ? "Paid" : "Unknown");
       const row = {
         at: date, kind: event.eventKind, pathname: event.pathname, visitorId: event.visitorId, sessionId: event.sessionId,
-        source, campaign, country, region: network?.region, city: network?.city, network: network?.type || "Unknown",
+        source, campaign, country, region: network?.region || session.network?.region,
+        city: network?.city || session.network?.city, network: network?.type || "Unknown",
         provider: network?.provider, asn: network?.asn, artist: event.artist, song: event.song, platform: event.platform,
         activeSeconds: event.behavior?.activeSeconds, firstLinkSeconds: event.behavior?.firstLinkSeconds,
         secondsBeforeClick: event.secondsBeforeClick,
@@ -139,7 +151,16 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
         repeat: event.repeat, browserClick: event.browserClick, redirectIssued: event.redirectIssued,
       };
       if (workspace && params.get("campaignReport") !== "true") rows.push({
-        ...row, type: isClick ? "external" : "visit", activity: isClick ? `Clicked ${event.platform || "external link"}` : row.kind, artistId: event.artistId, releaseId: event.releaseId,
+        ...row, type: isActivity ? (Object.hasOwn(ACTIVITY_TYPES, event.type) ? ACTIVITY_TYPES[event.type] : event.type) : isClick ? "external" : "visit",
+        activity: isActivity ? event.activity || event.type.replaceAll("_", " ") :
+          isClick ? `Clicked ${event.platform || "external link"}` : event.activity || row.kind,
+        artistId: event.artistId, releaseId: event.releaseId, internal, trafficType,
+        firstTouchSource: session.firstTouch?.source === "Direct" ? null : session.firstTouch?.source,
+        firstTouchCampaign: session.firstTouch?.campaign, referrer: session.attribution?.referrer, visitorType: session.visitorType,
+        landingPage: session.landingPage, exitPage: session.exitPage,
+        operatingSystem: session.device?.operatingSystem, maskedIp: session.maskedIp,
+        ...Object.fromEntries(UTM_KEYS.map((key) => [`utm_${key}`, session.attribution?.tags?.[key]])),
+        clickSignals: Object.keys(session.attribution?.clickIds || {}).join(", "), listeningSeconds: event.listeningSeconds,
         landing: event.landing === true, device: session.device?.device, browser: session.device?.browser,
         sessionSeconds: session.lastSeenAt && session.startedAt
           ? Math.max(0, Math.floor((Math.max(+session.lastSeenAt, +event.at) - +session.startedAt) / 1000)) : null,
@@ -149,12 +170,12 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
         ["campaign", campaign], ["source", source], ["country", country],
       ]) if (value) options[key].set(value, label || value);
       const suspicious = ["Suspicious", "Likely Bot"].includes(risk.classification);
-      if (campaign) {
+      if (campaign && !internal && !isActivity && risk.classification !== "Likely Bot") {
         const key = JSON.stringify([date.slice(0, 10), source, campaign]);
         if (!comparisons.has(key)) comparisons.set(key, { visitors: new Map(), verified: 0, visits: 0 });
         const stats = comparisons.get(key);
         if (isClick) stats.verified += Number(row.redirectIssued === true && row.verification === "passed");
-        else if (event.landing === true) {
+        else if (isVisit && event.landing === true) {
           stats.visits++;
           if (row.visitorId && !stats.visitors.has(row.visitorId)) stats.visitors.set(row.visitorId, { classification: row.classification, country });
         }
@@ -190,7 +211,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
   const campaignMode = Boolean(workspace && params.get("campaignReport") === "true");
   const view = workspace && !campaignMode ? dashboard(rows, params, exportMode) : null;
   const campaignExport = campaignMode && exportMode;
-  if (workspace && !campaignMode && (exportMode || params.get("records") === "true")) return view;
+  if (workspace && !campaignMode) return view;
   if (exportMode && !campaignExport) return csv([fields, ...rows]);
 
   summary.uniqueVisitors = visitors.size;

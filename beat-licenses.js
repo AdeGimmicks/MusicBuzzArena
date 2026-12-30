@@ -150,7 +150,7 @@ function licensePdf(order, response) {
   doc.end();
 }
 
-function createBeatLicenses({ database, readStore, artistSession, adminSession, stripe, origin, privateDir, uploadDir, payout, recordSale, recordDownload, recordSupport, sendJson }) {
+function createBeatLicenses({ database, readStore, artistSession, adminSession, stripe, origin, privateDir, uploadDir, payout, recordSale, recordDownload, recordSupport, checkoutMetadata, recordActivity, sendJson }) {
   const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
   const storage = async () => {
     const db = await database();
@@ -223,7 +223,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     }
   }
 
-  async function checkout(request, response, collections, store) {
+  async function checkout(request, response, collections, store, internal) {
     if (!stripe) fail(503, "Beat checkout is not configured.");
     const body = await json(request);
     const { release, artist } = publicBeat(store, body.releaseId);
@@ -250,7 +250,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     const lock = await beats.updateOne({ _id: release.id, artistId: artist.id, revision: config.revision, sold: { $ne: true }, pending: { $exists: false } },
       { $set: { pending: { id, expiresAt } } });
     if (!lock.modifiedCount) fail(409, "Another checkout is in progress or availability has changed.");
-    const metadata = { checkoutType: "beat_license", orderId: id, releaseId: release.id, artistId: artist.id,
+    const metadata = { ...checkoutMetadata?.(request, internal), checkoutType: "beat_license", orderId: id, releaseId: release.id, artistId: artist.id,
       stripeTransferDestination: transfer.transfer_data?.destination || "" };
     const files = Object.fromEntries(offer.kinds.map((key) => [key, config.files[key]]));
     try {
@@ -276,6 +276,10 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
       throw error;
     });
     await orders.updateOne({ _id: id }, { $set: { sessionId: session.id } });
+    recordActivity?.(request, {
+      type: "checkout_started", activity: "Started beat license checkout", pathname: "/marketplace/beats",
+      artistId: artist.id, artist: artist.name, releaseId: release.id, song: release.title, dedupeId: session.id,
+    }, internal);
     sendJson(response, 200, { url: session.url });
   }
 
@@ -544,7 +548,7 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     return sendJson(response, 202, { ok: true });
   }
 
-  async function route(request, response, url) {
+  async function route(request, response, url, context) {
     const route = url.pathname.slice("/api/beats/".length);
     const method = request.method;
     if (method === "POST" && request.headers.origin) {
@@ -626,11 +630,18 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
         return licensePdf(order, response);
       }
       if (!order.offer.kinds.includes(kind)) fail(404, "This file is unavailable for your license.");
+      if (recordActivity && response.once) response.once("finish", () => {
+        if ([200, 206].includes(response.statusCode)) recordActivity(request, {
+          type: "download_delivered", activity: "Delivered beat license audio", pathname: "/api/beats/file",
+          artistId: order.artistId, artist: order.producer, releaseId: order.releaseId, song: order.title,
+          dedupeId: order._id + ":" + kind,
+        }, context.internal === true);
+      });
       return streamFile(response, order.files[kind], kind, (order.title || "beat").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80));
     }
 
     const store = await readStore();
-    if (route === "checkout" && method === "POST") return checkout(request, response, collections, store);
+    if (route === "checkout" && method === "POST") return checkout(request, response, collections, store, context.internal === true);
     if (route === "catalog" && method === "GET") {
       const releaseId = url.searchParams.get("release");
       const suspendedArtists = new Set((store.artists || []).filter((artist) => artist.status === "suspended").map((artist) => artist.id));
@@ -784,8 +795,8 @@ function createBeatLicenses({ database, readStore, artistSession, adminSession, 
     });
   }
 
-  const handle = async (request, response, url) => {
-    try { await route(request, response, url); }
+  const handle = async (request, response, url, context = {}) => {
+    try { await route(request, response, url, context); }
     catch (error) {
       if (response.headersSent) return response.destroy();
       if (!error.beatStatus) console.error("Beat licensing error:", error.name);
