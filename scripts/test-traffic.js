@@ -564,9 +564,9 @@ test("restricted evidence encrypts complete IPs, audits disclosures first, and r
   const request = { day: record.at.toISOString().slice(0, 10), networkRef: record.networkRef, caseId: "CASE-001", mode: "view" };
   assert.equal(evidence.canInvestigate("legacy-admin"), false);
   await assert.rejects(evidence.investigate("other", request), { status: 403 });
-  await evidence.retain({ ...record, kind: "Page request" }, "8.8.8.8");
+  await evidence.retain({ ...record, kind: "Page request" }, "10.0.0.1");
   assert.equal(db.tables.has("securityIpEvidence"), false);
-  await evidence.retain(record, "8.8.8.8");
+  await evidence.retain({ ...record, kind: "Page request" }, "8.8.8.8");
   const stored = db.tables.get("securityIpEvidence").get(record._id);
   assert.doesNotMatch(JSON.stringify(stored), /8\.8\.8\.8/);
   assert.equal((await evidence.investigate("investigator", request)).rows[0].ip, "8.8.8.8");

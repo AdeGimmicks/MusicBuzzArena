@@ -6,7 +6,7 @@ const DAY = 86400000;
 const EXPORT_LIMIT = 250;
 const EVIDENCE = "securityIpEvidence";
 const ACCESS = "securityIpAccessAudit";
-const RETAINED_KINDS = new Set(["Alert", "Authentication", "Access denied", "Rate limit", "Download request", "Account or admin action"]);
+const RETAINED_KINDS = new Set(["Page request", "Alert", "Authentication", "Access denied", "Rate limit", "Download request", "Account or admin action"]);
 
 function evidenceError(status, message) {
   return Object.assign(new Error(message), { status });
@@ -26,6 +26,7 @@ function createSecurityEvidence({ database, env = process.env }) {
   const enabled = env.SECURITY_EVIDENCE_ENABLED === "true" && !!env.SECURITY_EVIDENCE_MONGODB_URI && keys.has(keyId);
   const retention = boundedInt(env.SECURITY_RETENTION_DAYS, 90, 7, 365);
   let pending;
+  const verifiedStorage = { ready: false };
 
   function canInvestigate(accountId) {
     return enabled && Boolean(accountId) && accountId !== "legacy-admin" && allowed.has(accountId);
@@ -41,6 +42,7 @@ function createSecurityEvidence({ database, env = process.env }) {
         evidence.createIndex({ networkRef: 1, at: -1 }),
         access.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       ]);
+      verifiedStorage.ready = true;
       return { evidence, access };
     })().catch((error) => {
       pending = null;
@@ -111,7 +113,11 @@ function createSecurityEvidence({ database, env = process.env }) {
     return { csv: csv([fields, ...rows.map((row) => fields.map((field) => row[field]))]) };
   }
 
-  return { enabled, canInvestigate, retain, investigate };
+  async function initialize() {
+    if (!enabled) return;
+    await collections();
+  }
+  return { enabled, canInvestigate, retain, investigate, initialize, verifiedStorage };
 }
 
 module.exports = { createSecurityEvidence };

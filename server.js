@@ -71,6 +71,9 @@ const securityEvidence = createSecurityEvidence({
     return evidenceClient.db(evidenceDbName);
   },
 });
+if (securityEvidence.enabled) securityEvidence.initialize()
+  .then(() => console.info("Restricted IP evidence storage ready"))
+  .catch(() => console.warn("Restricted IP evidence storage initialization failed"));
 const securityAudit = createSecurityAudit({ database: analyticsDatabase, network: visitorNetwork, evidence: securityEvidence });
 const trafficMonitor = createTrafficMonitor({
   database: analyticsDatabase,

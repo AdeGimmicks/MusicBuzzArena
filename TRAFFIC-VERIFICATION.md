@@ -126,7 +126,7 @@ Comparisons match UTC date, source and campaign. Cost per visitor uses unique la
 
 ## Restricted IP evidence
 
-The feature defaults to off. The service owner must document the investigation purpose, permitted scope, retention and authorized named Store Manager accounts before enabling it. Collection is limited to verified public IPs tied to authentication, access denial, rate limit, download, alert or account and admin events. Ordinary page requests remain masked. Earlier records cannot be reconstructed.
+The feature defaults to off. The service owner must document the investigation purpose, permitted scope, retention and authorized named Store Manager accounts before enabling it. Collection is limited to verified public IPs tied to public page requests, authentication, access denial, rate limit, download, alert or account and admin events. Ordinary reports and CSV exports remain masked. Earlier records cannot be reconstructed.
 
 Use the existing MongoDB deployment. Give a dedicated application database user only `find`, `insert` and `createIndex` on `securityIpEvidence` and `securityIpAccessAudit` in `mbaSecurityEvidence`. Have the provisioning administrator create the two collections first. Do not grant update, remove, drop or collMod to this user. Scope the main application database user to its existing application database so it has no privileges on the evidence database. Confirm those grants in Atlas before enabling. MongoDB TTL removes expired rows using `expiresAt`. [Atlas custom roles](https://www.mongodb.com/docs/atlas/security-add-mongodb-roles/) · [MongoDB TTL](https://www.mongodb.com/docs/manual/tutorial/expire-data/)
 
