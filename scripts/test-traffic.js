@@ -4,6 +4,7 @@ const { finished } = require("node:stream/promises");
 const { test } = require("node:test");
 const { EventEmitter } = require("node:events");
 const { salesReport } = require("../traffic-sales");
+const { createSecurityEvidence } = require("../security-evidence");
 const { createSecurityAudit } = require("../security-audit");
 const { createVisitorNetwork, attribution, destination, classify, proxyList, visitorIp, csv } = require("../traffic-model");
 const { createTrafficMonitor } = require("../traffic-monitor");
@@ -548,4 +549,38 @@ test("public page security entries work with opt-out and group by trusted networ
   assert.match(result.rows[0].networkRef, /^[0-9a-f]{20}$/);
   assert.equal(result.rows[0].networkRef, result.rows[1].networkRef);
   assert.doesNotMatch(JSON.stringify(result), /sensitive|consent|8\.8\.8\.8/);
+});
+
+test("restricted evidence encrypts complete IPs, audits disclosures first, and rejects altered or expired rows", async () => {
+  const db = fakeDatabase();
+  const evidence = createSecurityEvidence({ database: async () => db, env: {
+    SECURITY_EVIDENCE_ENABLED: "true", SECURITY_EVIDENCE_MONGODB_URI: "configured",
+    SECURITY_EVIDENCE_ADMIN_IDS: "investigator,legacy-admin",
+    SECURITY_EVIDENCE_KEYS: JSON.stringify({ v1: "ab".repeat(32) }),
+  } });
+  const record = { _id: "security-event", kind: "Access denied", at: new Date(),
+    expiresAt: new Date(Date.now() + 86400000), method: "GET", route: "/api/admin/", status: 403,
+    networkRef: "a".repeat(20), country: "US" };
+  const request = { day: record.at.toISOString().slice(0, 10), networkRef: record.networkRef, caseId: "CASE-001", mode: "view" };
+  assert.equal(evidence.canInvestigate("legacy-admin"), false);
+  await assert.rejects(evidence.investigate("other", request), { status: 403 });
+  await evidence.retain({ ...record, kind: "Page request" }, "8.8.8.8");
+  assert.equal(db.tables.has("securityIpEvidence"), false);
+  await evidence.retain(record, "8.8.8.8");
+  const stored = db.tables.get("securityIpEvidence").get(record._id);
+  assert.doesNotMatch(JSON.stringify(stored), /8\.8\.8\.8/);
+  assert.equal((await evidence.investigate("investigator", request)).rows[0].ip, "8.8.8.8");
+  assert.match((await evidence.investigate("investigator", { ...request, mode: "export" })).csv, /8\.8\.8\.8/);
+  assert.equal(db.tables.get("securityIpAccessAudit").size, 2);
+  const auditRows = db.tables.get("securityIpAccessAudit");
+  const savedSet = auditRows.set;
+  auditRows.set = () => { throw new Error("Audit storage unavailable"); };
+  await assert.rejects(evidence.investigate("investigator", request), /Audit storage unavailable/);
+  auditRows.set = savedSet;
+  stored.route = "/changed";
+  await assert.rejects(evidence.investigate("investigator", request));
+  assert.equal(db.tables.get("securityIpAccessAudit").size, 3);
+  stored.expiresAt = new Date(Date.now() - 1000);
+  assert.deepEqual((await evidence.investigate("investigator", request)).rows, []);
+  assert.doesNotMatch(JSON.stringify([...db.tables.get("securityIpAccessAudit").values()]), /8\.8\.8\.8/);
 });

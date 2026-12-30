@@ -123,3 +123,27 @@ Comparisons match UTC date, source and campaign. Cost per visitor uses unique la
 - Public page requests are recorded under **Security & audit logs** independently of optional analytics. Records use the resolved page type, masked public IP and a keyed network reference that changes each UTC day. A reference identifies a network address for the day and may be shared by multiple people. Alerts appear in the same report. Request counters are per running app instance and reset on restart. Sign-in requests with a known public IP are limited to 20 per endpoint per 15 minutes and monitored download requests to 120 per minute. Shared networks can share a limit. The scope is selected application routes and denied requests, not a complete network access log.
 - Sales use existing Stripe-confirmed transaction records and group gross amounts by currency. Support is tallied separately. Earlier transactions retain whichever fields were originally captured. Campaign details depend on monitoring consent and a still-retained originating session. Stripe checkout IDs and payment details are excluded from CSV.
 - Register the existing endpoint for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `checkout.session.expired`. Verify signed test-mode delivery on staging and that a replay leaves the sale count unchanged. Test-card transactions belong in Stripe test mode. [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment)
+
+## Restricted IP evidence
+
+The feature defaults to off. The service owner must document the investigation purpose, permitted scope, retention and authorized named Store Manager accounts before enabling it. Collection is limited to verified public IPs tied to authentication, access denial, rate limit, download, alert or account and admin events. Ordinary page requests remain masked. Earlier records cannot be reconstructed.
+
+Use the existing MongoDB deployment. Give a dedicated application database user only `find`, `insert` and `createIndex` on `securityIpEvidence` and `securityIpAccessAudit` in `mbaSecurityEvidence`. Have the provisioning administrator create the two collections first. Do not grant update, remove, drop or collMod to this user. Scope the main application database user to its existing application database so it has no privileges on the evidence database. Confirm those grants in Atlas before enabling. MongoDB TTL removes expired rows using `expiresAt`. [Atlas custom roles](https://www.mongodb.com/docs/atlas/security-add-mongodb-roles/) · [MongoDB TTL](https://www.mongodb.com/docs/manual/tutorial/expire-data/)
+
+Set the following in Render:
+
+| Variable | Purpose |
+| --- | --- |
+| `SECURITY_EVIDENCE_ENABLED` | Set to `true` after the privacy, access and retention review. |
+| `SECURITY_EVIDENCE_MONGODB_URI` | Secret TLS connection string for the dedicated MongoDB user. |
+| `SECURITY_EVIDENCE_MONGODB_DB` | Defaults to `mbaSecurityEvidence`, separate from the application database. |
+| `SECURITY_EVIDENCE_KEYS` | JSON mapping key IDs to independent random 32-byte keys encoded as 64 hex characters. Keep in Render secrets outside MongoDB. |
+| `SECURITY_EVIDENCE_KEY_ID` | Active write key, default `v1`. Keep old keys until their evidence and audit records expire. |
+| `SECURITY_EVIDENCE_ADMIN_IDS` | Comma-separated named Store Manager account IDs approved for investigation. The shared legacy login is ineligible. |
+| `SECURITY_RETENTION_DAYS` | Existing 7–365 day setting, default 90. Changes apply to new records. |
+
+Authorized investigators open Security & audit logs and expand Restricted IP investigation. Enter an approved case reference, UTC date, network reference, and the current Store Manager password. Use a case reference without personal information. Each disclosure attempt that reaches decryption first writes a durable append-only audit row with the investigator, case, lookup criteria and matching evidence IDs. A failed audit write blocks disclosure. Exports are subject to the same audit and authorization checks. Handle downloaded CSVs under the case's access and retention rules.
+
+AES-256-GCM protects each address and authenticates the linked record metadata. Separate restricted database grants protect the evidence and access history from application-level modification or deletion. Database owners can still administer the database. A privileged deletion cannot be detected from the remaining rows alone, and this storage is not an immutable archive or legal-hold system. For an authorized preservation request, make a controlled case export before expiry and record its custody and disposal separately.
+
+Before enabling production, verify in an isolated test that the dedicated user can insert and read evidence but cannot update or remove it. Confirm with a named authorized account that reauthentication, reveal, export and corresponding audit rows work. Verify that other managers cannot access the endpoint and ordinary CSVs remain masked.

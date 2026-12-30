@@ -1,5 +1,5 @@
 const { boundedInt, clean, csv, nonPublic, createVisitorNetwork } = require("./traffic-model");
-const { createHmac } = require("node:crypto");
+const { createHmac, randomUUID } = require("node:crypto");
 const { isIP } = require("node:net");
 
 const DAY = 86400000;
@@ -16,7 +16,7 @@ function maskedPublicIp(ip) {
   return [parts[0] || "0", parts[1] || "0"].join(":") + "::×";
 }
 
-function createSecurityAudit({ database, env = process.env, network = createVisitorNetwork(env) }) {
+function createSecurityAudit({ database, env = process.env, network = createVisitorNetwork(env), evidence }) {
   const retention = boundedInt(env.SECURITY_RETENTION_DAYS, 90, 7, 365);
   const rateEnabled = env.SECURITY_RATE_LIMIT_ENABLED !== "false";
   const counters = new Map();
@@ -56,14 +56,16 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
     return ++entry.total;
   }
 
-  function write(record) {
+  function write(record, ip) {
     const at = new Date();
-    void collection().then((events) => events.insertOne({
-      ...record, at, expiresAt: new Date(+at + retention * DAY),
-    })).catch(() => {
+    const event = { ...record, _id: randomUUID(), at, expiresAt: new Date(+at + retention * DAY) };
+    void collection().then(async (events) => {
+      await events.insertOne(event);
+      await evidence?.retain(event, ip);
+    }).catch(() => {
       if (Date.now() - lastWarning > 60000) {
         lastWarning = Date.now();
-        console.warn("Security audit write unavailable");
+        console.warn("Security audit or evidence write unavailable");
       }
     });
   }
@@ -78,8 +80,9 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
     const route = auth || download ? pathname.split("/").slice(0, 4).join("/") :
       /^\/api\/(admin|artist|traffic|beats)(\/|$)/.exec(pathname)?.[0] || (pathname === "/api/store" ? pathname : "Other request");
     const routeLabel = /^\/api\/(admin|artist|traffic\/admin|beats)\/[a-z-]{1,40}$/.test(pathname) && mutation ? pathname : route;
-    const limited = ip && (auth && method === "POST" && !pathname.endsWith("/logout") || download);
-    const limit = download ? 120 : 20;
+    const evidenceAccess = pathname === "/api/traffic/admin/security-evidence" && method === "POST";
+    const limited = (ip || evidenceAccess) && (auth && method === "POST" && !pathname.endsWith("/logout") || download || evidenceAccess);
+    const limit = download ? 120 : evidenceAccess ? 10 : 20;
     const window = download ? 60000 : 900000;
     const overLimit = Boolean(limited && count(`limit:${download ? "download" : route}:${ip}`, window) > limit);
     let pageRoute = "";
@@ -96,7 +99,7 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
       const networkRef = ip && referenceSecret.length >= 32 ?
         createHmac("sha256", referenceSecret).update(`security-network:${new Date().toISOString().slice(0, 10)}:${ip}`).digest("hex").slice(0, 20) : "";
       const record = { method, route: kind === "Page request" ? pageRoute : routeLabel, status, ip: maskedPublicIp(ip), country, networkRef, actor };
-      if (kind && (kind === "Page request" || count(`audit:${kind}:${ip || "unknown"}`, 60000) <= 150)) write({ ...record, kind, ...(actionLabel ? { action: actionLabel } : {}) });
+      if (kind && (kind === "Page request" || count(`audit:${kind}:${ip || "unknown"}`, 60000) <= 150)) write({ ...record, kind, ...(actionLabel ? { action: actionLabel } : {}) }, ip);
       if (!ip) return;
       const signals = [
         [badSignIn, "Repeated authentication failures", 5, 900000],
@@ -106,7 +109,7 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
         [pathname.startsWith("/api/"), "High application request volume", 500, 60000],
       ];
       for (const [matched, action, threshold, interval] of signals) {
-        if (matched && count(`alert:${action}:${ip}`, interval) === threshold) write({ ...record, kind: "Alert", action });
+        if (matched && count(`alert:${action}:${ip}`, interval) === threshold) write({ ...record, kind: "Alert", action }, ip);
       }
     });
     return {

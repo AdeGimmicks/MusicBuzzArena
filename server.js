@@ -28,6 +28,7 @@ const fsSync = require("fs");
 const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
+const { createSecurityEvidence } = require("./security-evidence");
 const { createSecurityAudit } = require("./security-audit");
 const { createVisitorNetwork } = require("./traffic-model");
 const { salesReport } = require("./traffic-sales");
@@ -58,7 +59,19 @@ const MONGODB_COLLECTION = process.env.MONGODB_COLLECTION || "siteStore";
 const STORE_DOCUMENT_ID = "musicbusiness-arena";
 const analyticsDatabase = async () => await connectMongo() ? mongoClient.db(MONGODB_DB_NAME) : null;
 const visitorNetwork = createVisitorNetwork();
-const securityAudit = createSecurityAudit({ database: analyticsDatabase, network: visitorNetwork });
+const evidenceUri = process.env.SECURITY_EVIDENCE_MONGODB_URI || "";
+const evidenceDbName = process.env.SECURITY_EVIDENCE_MONGODB_DB || "mbaSecurityEvidence";
+let evidenceClient;
+const securityEvidence = createSecurityEvidence({
+  database: async () => {
+    if (!MongoClient || !evidenceUri || evidenceUri === MONGODB_URI || evidenceDbName === MONGODB_DB_NAME) {
+      throw new Error("Separate security evidence storage is required.");
+    }
+    evidenceClient ||= new MongoClient(evidenceUri, { serverSelectionTimeoutMS: 3000 });
+    return evidenceClient.db(evidenceDbName);
+  },
+});
+const securityAudit = createSecurityAudit({ database: analyticsDatabase, network: visitorNetwork, evidence: securityEvidence });
 const trafficMonitor = createTrafficMonitor({
   database: analyticsDatabase,
   visitorNetwork,
@@ -4129,6 +4142,40 @@ async function handleRequest(request, response) {
     if (needsManagerSession) adminSession = await getAdminSession(request);
     else if (hasManagerCookie && isAnalyticsActivity) adminSession = await getAdminSession(request).catch(() => null);
     audit.identify(adminSession);
+    if (url.pathname === "/api/traffic/admin/security-evidence" && request.method === "POST") {
+      const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
+      if (!adminSession) return sendAdminUnauthorized(response);
+      const accountId = adminSession.session.accountId;
+      if (!securityEvidence.canInvestigate(accountId)) {
+        return sendJsonWithHeaders(response, 403, { error: "Investigator access is required." }, headers);
+      }
+      if (request.headers.origin !== requestOrigin(request)) {
+        return sendJsonWithHeaders(response, 403, { error: "Same-origin request required." }, headers);
+      }
+      try {
+        let size = 0;
+        const chunks = [];
+        for await (const chunk of request) {
+          size += chunk.length;
+          if (size > 4096) return sendJsonWithHeaders(response, 413, { error: "Request too large." }, headers);
+          chunks.push(chunk);
+        }
+        let body;
+        try { body = JSON.parse(Buffer.concat(chunks)); } catch {
+          return sendJsonWithHeaders(response, 400, { error: "Invalid investigation request." }, headers);
+        }
+        const account = (await readStore()).storeManagerAccounts.find((item) => item.id === accountId);
+        if (!account || typeof body?.password !== "string" || body.password.length > 512 ||
+            !(await verifyPassword(body.password, account.passwordHash))) {
+          return sendJsonWithHeaders(response, 403, { error: "Confirm your Store Manager password." }, headers);
+        }
+        audit.action(body.mode === "export" ? "Exported restricted IP evidence" : "Viewed restricted IP evidence");
+        return sendJsonWithHeaders(response, 200, await securityEvidence.investigate(accountId, body), headers);
+      } catch (error) {
+        return sendJsonWithHeaders(response, error.status || 503,
+          { error: error.status ? error.message : "Security evidence is temporarily unavailable." }, headers);
+      }
+    }
     const extraReport = /^\/api\/traffic\/admin\/(security|sales)(-export)?$/.exec(url.pathname);
     if (extraReport && request.method === "GET") {
       if (!adminSession) return sendAdminUnauthorized(response);
@@ -4142,6 +4189,7 @@ async function handleRequest(request, response) {
             "Content-Disposition": `attachment; filename="mba-${name}.csv"` });
           return response.end(result);
         }
+        if (name === "security") result.canInvestigate = securityEvidence.canInvestigate(adminSession.session.accountId);
         return sendJsonWithHeaders(response, 200, result, headers);
       } catch (error) {
         return sendJsonWithHeaders(response, error.status || 503,

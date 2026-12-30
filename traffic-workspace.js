@@ -533,6 +533,75 @@
     }
   }
 
+  function investigation(parent, api) {
+    const panel = node("details", null, parent);
+    node("summary", "Restricted IP investigation", panel);
+    node("p", "Use an approved security case reference and a network reference from the log. Each disclosure is audited.", panel);
+    const form = node("form", null, panel);
+    const inputs = [
+      ["caseId", "Case reference", "text", "[A-Za-z0-9][A-Za-z0-9._-]{2,63}"],
+      ["day", "Date (UTC)", "date"],
+      ["networkRef", "Network reference", "text", "[a-f0-9]{20}"],
+      ["password", "Confirm Store Manager password", "password"],
+    ];
+    for (const [name, label, type, pattern] of inputs) {
+      const input = node("input", null, node("label", label, form));
+      input.name = name;
+      input.type = type;
+      input.required = true;
+      if (pattern) input.pattern = pattern;
+      if (name === "password") input.autocomplete = "current-password";
+    }
+    for (const [mode, label] of [["view", "View full IP evidence"], ["export", "Export full IP evidence"]]) {
+      const button = node("button", label, form);
+      button.name = "mode";
+      button.value = mode;
+    }
+    const status = node("p", null, panel);
+    status.setAttribute("role", "status");
+    const results = node("div", null, panel);
+    let pending = false;
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (pending) return;
+      pending = true;
+      const mode = event.submitter?.value || "view";
+      const payload = { ...Object.fromEntries(new FormData(form)), mode };
+      form.elements.password.value = "";
+      results.replaceChildren();
+      status.textContent = "Requesting restricted evidence…";
+      try {
+        const data = await api("admin/security-evidence", payload);
+        if (!panel.open || !panel.isConnected) return;
+        if (mode === "view") {
+          status.textContent = `${data.rows.length} matching retained records.`;
+          table(results, [["Time (UTC)", "at"], ["Evidence reference", "reference"], ["Event", "kind"],
+            ["Route", "route"], ["Public IP", "ip"]].map(([label, key]) => ({ label, key })), data.rows);
+        } else {
+          const url = URL.createObjectURL(new Blob([data.csv], { type: "text/csv;charset=utf-8" }));
+          const link = node("a", null, panel);
+          link.href = url;
+          link.download = "mba-restricted-ip-evidence.csv";
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          status.textContent = "Restricted export downloaded.";
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        pending = false;
+      }
+    });
+    panel.addEventListener("toggle", () => {
+      if (!panel.open) {
+        form.elements.password.value = "";
+        results.replaceChildren();
+        status.textContent = "";
+      }
+    });
+  }
+
   function extra(name, baseParams, api, initial) {
     const root = get("analytics-workspace");
     root.replaceChildren();
@@ -630,6 +699,7 @@
       for (const [key, value] of new FormData(form)) if (value.trim()) active.set(key, value.trim());
       void load(1);
     });
+    if (security && initial.canInvestigate) investigation(box, api);
     show(initial);
   }
 
