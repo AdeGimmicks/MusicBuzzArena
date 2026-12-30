@@ -1424,13 +1424,39 @@ function renderSubscribers() {
     : emptyState("Subscribers will appear here after visitors subscribe on artist listen pages.");
 }
 
+const VISITOR_SOURCE_GROUPS = {
+  "YouTube and YouTube Ads": ["YouTube", "YouTube Ads", "YouTube Music", "YouTube Music Ads"],
+  "Google and Google Ads": ["Google", "Google Search", "Google Ads"],
+};
+
+function legacyVisitorSource(event) {
+  const recorded = String(event.source || "Direct");
+  const page = new URL("https://musicbusinessarena.com");
+  page.search = String(event.pagePath || "").split("?")[1]?.split("#")[0] || "";
+  const tag = (page.searchParams.get("utm_source") || "").toLowerCase();
+  const paid = /^(cpc|ppc|paid(?:[-_ ]?(?:search|video|social))?|ads|display|cpv)$/i.test(page.searchParams.get("utm_medium") || "");
+  let host = "";
+  try {
+    host = new URL(event.referrer).hostname.toLowerCase();
+  } catch {}
+  const youtube = /^(youtube(?:_ads|_music)?|youtu\.be)$/.test(tag);
+  const generic = /^(Direct|Internal|Unknown|Other referral|Referral|Source unavailable)$/i.test(recorded);
+  if (youtube && paid) return "YouTube Ads";
+  if (["gclid", "gbraid", "wbraid", "dclid"].some((key) => page.searchParams.get(key))) return "Google Ads";
+  if (paid && /^(google|google_ads|adwords)$/.test(tag)) return "Google Ads";
+  if (!generic) return recorded;
+  if (youtube || (!tag && /(^|\.)(youtube\.com|youtu\.be)$/.test(host))) return "YouTube";
+  if (/^(google|google_ads|adwords)$/.test(tag) || (!tag && /(^|\.)google\.(com|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(host))) return "Google";
+  return recorded;
+}
+
 function attributedVisitorEvents() {
   const lastExternalSourceByVisitor = new Map();
   return (currentStore.visitorEvents || [])
     .slice()
     .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0))
     .map((event) => {
-      const source = String(event.source || "Direct");
+      const source = legacyVisitorSource(event);
       const internalSource = source === "Internal" || source === "musicbusinessarena.com" || source.endsWith(".musicbusinessarena.com");
       const attributedSource = internalSource
         ? lastExternalSourceByVisitor.get(event.visitorId) || "Direct"
@@ -1538,7 +1564,10 @@ function filteredVisitorEvents(events, options = {}) {
     if (exactDate) {
       if (visitorActivityDateKey(event.createdAt) !== exactDate) return false;
     } else if (cutoff && new Date(event.createdAt || 0).getTime() < cutoff) return false;
-    if (!options.ignoreSource && source && (event.source || "Direct") !== source) return false;
+    if (!options.ignoreSource && source) {
+      const recordedSource = event.source || "Direct";
+      if (Object.hasOwn(VISITOR_SOURCE_GROUPS, source) ? !VISITOR_SOURCE_GROUPS[source].includes(recordedSource) : recordedSource !== source) return false;
+    }
     if (!query) return true;
     return [event.ipAddress, event.visitorId, event.sessionId, event.source, event.country, event.region, event.city, event.artistName, event.releaseTitle, event.platformName, event.activity, event.pagePath]
       .some((value) => String(value || "").toLowerCase().includes(query));
@@ -1578,6 +1607,7 @@ function populateVisitorSourceFilter(events) {
   const selected = visitorSourceSelect.value;
   const recordedSources = [...new Set(events.map((event) => event.source).filter(Boolean))];
   const sources = [
+    ...Object.keys(VISITOR_SOURCE_GROUPS),
     ...VISITOR_SOURCE_CATEGORIES,
     ...recordedSources.filter((source) => !VISITOR_SOURCE_CATEGORIES.includes(source)).sort(),
   ];
@@ -1721,7 +1751,7 @@ function renderVisitorActivity(events) {
   const listeningViews = recordedEvents.filter(isListeningPageVisit);
   const viewOnly = listeningViews.filter((event) => !clickedJourneys.has(listeningJourneyKey(event)));
   const otherActivity = recordedEvents.filter((event) => !isExternalPlatformClickEvent(event) && !isListeningPageVisit(event));
-  setText("#analyticsVisitorActivityTitle", selectedSource ? `${selectedSource} Visitor Activity` : "Visitor Activity");
+  setText("#analyticsVisitorActivityTitle", selectedSource ? `${selectedSource.split(" and ")[0]} Visitor Activity` : "Visitor Activity");
 
   const subsection = (title, description, rows, kind) => `
     <section class="visitor-activity-subsection">
@@ -2706,10 +2736,9 @@ document.querySelector("#managerAnalytics")?.addEventListener("click", (event) =
     message: `Downloaded ${exportEvents.length} ${kind === "streaming" || kind === "platform-clicks" ? "platform" : "website"} activit${exportEvents.length === 1 ? "y" : "ies"} for ${visitorActivityDateLabel(dateKey)}.`,
   });
 });
-document.querySelector("#analyticsTrafficSourceBreakdown")?.addEventListener("click", (event) => {
-  const sourceButton = event.target.closest("[data-visitor-source]");
-  if (!sourceButton || !visitorSourceSelect) return;
-  visitorSourceSelect.value = sourceButton.dataset.visitorSource || "";
+function openVisitorSource(source) {
+  if (!visitorSourceSelect) return;
+  visitorSourceSelect.value = source;
   renderAnalytics();
   const activity = document.querySelector("#analyticsVisitorActivity");
   if (activity) {
@@ -2717,14 +2746,27 @@ document.querySelector("#analyticsTrafficSourceBreakdown")?.addEventListener("cl
     activity.querySelector("summary")?.focus({ preventScroll: true });
     activity.scrollIntoView({ block: "start" });
   }
+}
+
+document.querySelector("#analyticsTrafficSourceBreakdown")?.addEventListener("click", (event) => {
+  const sourceButton = event.target.closest("[data-visitor-source]");
+  if (sourceButton) openVisitorSource(sourceButton.dataset.visitorSource || "");
 });
 
 const trafficSourcesLink = document.querySelector("#managerTrafficSourcesLink");
+const visitorSourceLinks = [...document.querySelectorAll("[data-visitor-source-link]")];
 
 function showManagerSectionFromHash() {
   const requested = window.location.hash.slice(1);
   const breakdown = requested === "trafficSourceBreakdown" && document.getElementById(requested);
+  const sourceLink = visitorSourceLinks.find((link) => link.hash === window.location.hash);
+  visitorSourceLinks.forEach((link) => link.classList.toggle("is-active", link === sourceLink));
   trafficSourcesLink?.classList.toggle("is-active", Boolean(breakdown));
+  if (sourceLink) {
+    showManagerSection("managerAnalytics");
+    openVisitorSource(sourceLink.dataset.visitorSourceLink);
+    return;
+  }
   if (breakdown) {
     showManagerSection("managerAnalytics");
     breakdown.open = true;
@@ -2735,8 +2777,10 @@ function showManagerSectionFromHash() {
 }
 
 window.addEventListener("hashchange", showManagerSectionFromHash);
-trafficSourcesLink?.addEventListener("click", () => {
-  if (window.location.hash === trafficSourcesLink.hash) showManagerSectionFromHash();
+[trafficSourcesLink, ...visitorSourceLinks].forEach((link) => {
+  link?.addEventListener("click", () => {
+    if (window.location.hash === link.hash) showManagerSectionFromHash();
+  });
 });
 managerNavLinks.forEach((link) => {
   link.addEventListener("click", () => showManagerSection(link.dataset.managerSection));
