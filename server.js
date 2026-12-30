@@ -22,6 +22,7 @@
 const { quotePurchase, matchesQuote, paidPricing, taxCheckoutOptions, checkoutTaxBehavior,
   checkoutPriceDescription } = require("./purchase-pricing");
 const { createBeatLicenses } = require("./beat-licenses");
+const { createCheckoutReconciliation } = require("./checkout-reconciliation");
 const http = require("http");
 const crypto = require("crypto");
 const fsSync = require("fs");
@@ -3221,6 +3222,12 @@ const beatLicenses = createBeatLicenses({
   sendJson: (response, status, payload) => sendJsonWithHeaders(response, status, payload, { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }),
 });
 
+const checkoutReconciliation = createCheckoutReconciliation({
+  database: analyticsDatabase, stripe: hasValidStripeSecretKey ? stripe : null,
+  recordDownload: (session) => paidDownloadPurchase(session.id, session.metadata.releaseId, { recordOnly: true }),
+  recordSupport: recordSupportPayment,
+});
+
 async function createCheckoutSession(request, response, adminSession) {
   if (!stripe) {
     sendJson(response, 503, {
@@ -3355,6 +3362,8 @@ async function createCheckoutSession(request, response, adminSession) {
   }
   const requestOptions = pricing ? { idempotencyKey: `download-${release.id}-${body.checkoutAttempt}` } : {};
   const session = await stripe.checkout.sessions.create(sessionParams, requestOptions);
+  // Persist before handing out the checkout URL so payment recording survives a closed tab.
+  if (MONGODB_URI) await checkoutReconciliation.track(session);
   trafficMonitor.recordActivity(request, {
     type: "checkout_started", activity: checkoutType === "support" ? "Started support checkout" : "Started music checkout",
     pathname: downloadPath, releaseId: release.id, song: release.title, artistId: artist.id, artist: artistLabel, dedupeId: session.id,
@@ -4558,9 +4567,12 @@ ensureStorage().then(() => {
     if (MONGODB_URI && hasValidStripeSecretKey) {
       const reconcile = async () => {
         try {
-          await beatLicenses.reconcilePending();
+          const results = await Promise.allSettled([checkoutReconciliation.reconcile(), beatLicenses.reconcilePending()]);
+          for (const result of results) if (result.status === "rejected") {
+            console.error("Checkout reconciliation failed:", result.reason?.name || "Error");
+          }
         } catch (error) {
-          console.error("Beat checkout reconciliation failed:", error.name);
+          console.error("Checkout reconciliation failed:", error.name);
         } finally {
           setTimeout(reconcile, 60_000).unref();
         }

@@ -142,7 +142,8 @@ function attribution(url, referer, digest) {
   let referrer = "";
   try {
     const parsed = new URL(referer);
-    if (["http:", "https:"].includes(parsed.protocol) && parsed.hostname.replace(/^www\./, "") !== url.hostname.replace(/^www\./, "")) referrer = parsed.origin;
+    if (["http:", "https:"].includes(parsed.protocol) && parsed.hostname.replace(/^www\./, "") !== url.hostname.replace(/^www\./, "") &&
+        !["checkout.stripe.com", "billing.stripe.com"].includes(parsed.hostname)) referrer = parsed.origin;
   } catch {}
   const tags = {};
   for (const name of UTM_KEYS) {

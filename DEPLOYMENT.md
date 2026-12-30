@@ -184,3 +184,39 @@ command and set `STEM_PYTHON=.stem-venv/bin/python` and
 `TORCH_HOME=/var/data/stem-models` in the service environment. Keep the
 existing upload disk attached. An authenticated manager can verify the
 setup by generating stems for a beat with a saved WAV and no existing ZIP.
+
+
+## Checkout recording and owner traffic
+
+New ordinary music and support checkouts are stored in MongoDB's
+`pendingMusicCheckouts` before their Stripe URL is returned. The server checks
+up to 50 due sessions every minute, verifies payment with Stripe, and calls the
+existing idempotent purchase/support recording functions. Failed checks retry;
+unpaid sessions never become purchases. This works without optional analytics
+consent and survives restarts. It covers checkouts created after this change;
+it does not backfill earlier unrecorded payments. Local runs without MongoDB
+continue to verify purchases on the customer's return.
+
+The existing `/api/beats/webhook` also records ordinary music and support payments
+when configured. Subscribe to `checkout.session.completed`,
+`checkout.session.async_payment_succeeded`, and `checkout.session.expired` and set
+`STRIPE_BEAT_WEBHOOK_SECRET` to that destination's signing secret for immediate
+notifications. Background reconciliation does not require a webhook secret.
+Beat license orders retain their existing pending-order reconciliation.
+
+Stay signed in to Store Manager in the browser used for owner testing. Internal
+checkout metadata is now retained even when detailed monitoring is declined or
+its session expires. Stripe test-mode payments are excluded from customer sales.
+Payments remain in the underlying transaction records for reconciliation.
+Checkout/billing Stripe returns no longer replace the original acquisition source.
+
+The owner identified the historical Stripe referral visits through December 30,
+2026 as their own testing. The historical analytics view treats those page visits
+as internal, retaining them under the internal/all audiences without deleting
+history or modifying purchases. Later records are not classified as owner
+activity based only on a Stripe referrer.
+
+Automatic page-request counts include available referral/UTM source information;
+detailed browser history and source-to-purchase attribution require monitoring
+consent. When apps omit referrers, add UTM tags to shared campaign links, e.g.
+`?utm_source=youtube&utm_medium=referral&utm_campaign=channel`.

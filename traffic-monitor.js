@@ -331,9 +331,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     if (!enabled || !firstParty(url) || !navigation(request) || !PUBLIC_FILES.has(file)) return null;
     const userAgent = clean(request.headers["user-agent"], 300);
     const referrer = request.headers.referer;
-    const paymentReturn = ["checkout", "support", "purchase", "cancelled"].some((name) => url.searchParams.has(name));
-    const paymentReferrer = paymentReturn && /^https:\/\/(checkout|billing)\.stripe\.com(?:[/:]|$)/i.test(referrer || "");
-    const acquisition = attribution(url, paymentReferrer ? "" : referrer, digest);
+    const acquisition = attribution(url, referrer, digest);
     const page = {
       id: crypto.randomUUID(), at: Date.now(), pathname: clean(url.pathname, 350), kind: file,
       artistId: catalog?.artistId || "", artist: catalog?.artistName || "",
@@ -416,34 +414,37 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
 
   function checkoutMetadata(request, internal = false) {
     const session = currentSession(request);
-    return session ? { mbaAnalyticsSession: session.id, ...((internal || session.internal) ? { mbaAnalyticsInternal: "1" } : {}) } : {};
+    return { ...(session && { mbaAnalyticsSession: session.id }),
+      ...((internal || session?.internal) ? { mbaAnalyticsInternal: "1" } : {}) };
   }
 
   async function transactionAttribution(checkout) {
     if (checkout.payment_status !== "paid" || !checkout.id) return {};
+    const internal = checkout.metadata?.mbaAnalyticsInternal === "1" || checkout.livemode === false;
+    const fallback = internal ? { analytics: { internal: true } } : {};
     const id = checkout.metadata?.mbaAnalyticsSession;
-    if (!/^[a-f0-9-]{36}$/.test(id || "")) return {};
+    if (!/^[a-f0-9-]{36}$/.test(id || "")) return fallback;
     try {
       const { sessions, activity } = await collections();
       const session = await sessions.findOne({ _id: id, expiresAt: { $gt: new Date() } });
-      if (!session) return {};
+      if (!session) return fallback;
       const at = new Date();
       const type = checkout.metadata.checkoutType === "support" ? "support_completed" : "purchase_completed";
       await activity.updateOne({ _id: digest(`paid:${checkout.id}`) }, { $setOnInsert: {
         type, at, visitorId: session.visitorId, sessionId: id, expiresAt: new Date(+at + retention * DAY),
         artistId: clean(checkout.metadata.artistId, 120), releaseId: clean(checkout.metadata.releaseId, 120),
         activity: type === "purchase_completed" ? "Completed purchase" : "Completed support payment",
-        internal: session.internal === true || checkout.metadata.mbaAnalyticsInternal === "1",
+        internal: session.internal === true || internal,
         classification: session.server?.automation ? "Likely Bot" : session.risk?.classification || classify(session, thresholds).classification,
       } }, { upsert: true }).catch(() => {});
       return { analytics: {
         source: session.source, campaign: session.campaign, trafficType: session.attribution?.trafficType,
         country: session.network?.country, region: session.network?.region, city: session.network?.city,
-        device: session.device?.device, internal: session.internal === true || checkout.metadata.mbaAnalyticsInternal === "1",
+        device: session.device?.device, internal: session.internal === true || internal,
         classification: session.server?.automation ? "Likely Bot" : session.risk?.classification || classify(session, thresholds).classification,
       } };
     } catch {
-      return {};
+      return fallback;
     }
   }
 

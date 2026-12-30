@@ -295,7 +295,7 @@ test("HTTP handler flow covers consent, Turnstile replay, redirect dedupe and is
   assert.equal(db.tables.get("trafficSessions").size, 1);
   assert.equal(db.tables.get("trafficSessions").get(sessionId).source, "Facebook Ads");
   assert.equal(db.tables.get("trafficSessions").get(sessionId).exitPage, "/crownbeats/beats");
-  await request("/marketplace/beats?purchase=fixture&session_id=hidden", undefined, { referer: "https://checkout.stripe.com/" });
+  await request("/marketplace/beats", undefined, { referer: "https://checkout.stripe.com/" });
   await eventually(() => assert.equal(db.tables.get("trafficVisits").size, 3));
   assert.equal(db.tables.get("trafficSessions").size, 1);
   assert.equal(db.tables.get("trafficSessions").get(sessionId).exitPage, "/marketplace/beats");
@@ -722,4 +722,44 @@ test("only authenticated owner evidence names a visit and keeps it out of custom
   assert.equal(rows.find((row) => row.visitorId === "owner").visitorEvidence, "Named owner (owner)");
   assert.equal(rows.find((row) => row.visitorId === "owner").deviceFamily, "iPhone");
   assert.equal(rows.find((row) => row.visitorId === "shared").visitorEvidence, "Store Manager");
+});
+
+test("Stripe returns are not acquisition and tagged sources still survive", () => {
+  const label = (query, ref) => attribution(new URL(query, "https://musicbusinessarena.com"), ref, () => "digest");
+  for (const ref of ["https://checkout.stripe.com/", "https://billing.stripe.com/p/session"]) {
+    assert.equal(label("/focuzman", ref).acquired, false);
+    assert.equal(label("/?utm_source=youtube&utm_medium=referral", ref).source, "YouTube");
+  }
+  assert.equal(label("/", "https://checkout.stripe.com.attacker.example/").acquired, true);
+  for (const [ref, source] of [["https://www.youtube.com/watch?v=example", "YouTube"],
+    ["https://www.google.com/search?q=music", "Google"], ["https://www.instagram.com/", "Instagram"]]) {
+    assert.equal(label("/", ref).source, source);
+  }
+});
+
+test("owner checkout and Stripe test payments stay internal without consent or an active analytics session", async () => {
+  const monitor = createTrafficMonitor({ env: {}, database: async () => null });
+  const request = { headers: {} };
+  assert.deepEqual(monitor.checkoutMetadata(request, true), { mbaAnalyticsInternal: "1" });
+  assert.deepEqual(monitor.checkoutMetadata(request, false), {});
+  for (const extra of [{ metadata: { mbaAnalyticsInternal: "1" } }, { livemode: false },
+    { metadata: { mbaAnalyticsInternal: "1", mbaAnalyticsSession: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" } }]) {
+    assert.deepEqual(await monitor.transactionAttribution({ id: "cs_test", payment_status: "paid", ...extra }),
+      { analytics: { internal: true } });
+  }
+  assert.deepEqual(await monitor.transactionAttribution({ id: "cs_live", payment_status: "paid", livemode: true }), {});
+});
+
+test("owner-confirmed historical Stripe visits are excluded without excluding customer purchases or future visits", () => {
+  const events = [
+    { createdAt: "2026-12-29", eventType: "page_view", source: "checkout.stripe.com", visitorId: "owner" },
+    { createdAt: "2026-12-29", eventType: "page_view", source: "YouTube", visitorId: "customer" },
+    { createdAt: "2027-01-01", eventType: "page_view", source: "checkout.stripe.com", visitorId: "future" },
+  ];
+  const rows = historicalRows(events);
+  assert.equal(rows[0].internal, true);
+  assert.equal(rows[1].internal, false);
+  assert.equal(rows[2].internal, false);
+  assert.equal(dashboard(rows, new URLSearchParams()).summary.visits, 2);
+  assert.equal(dashboard(rows, new URLSearchParams({ audience: "internal" })).summary.visits, 1);
 });

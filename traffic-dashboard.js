@@ -81,7 +81,10 @@ function historicalRows(events) {
       releaseId: event.releaseId, platform: platform || (STREAM_TYPES.includes(type) ? "Unknown platform" : null),
       pathname: String(event.pagePath || "").split("?")[0],
       listeningPage: type === "visit" && (event.pageType === "listen_page" || event.activity === "Viewed listening links"),
-      internal: event.internal === true || acquired.recordedSource === "Internal",
+      internal: event.internal === true || acquired.recordedSource === "Internal" ||
+        // Owner confirmed the pre-2026-12-31 Stripe referral visits were their testing.
+        type === "visit" && time < Date.parse("2026-12-31T00:00:00Z") &&
+        /^(?:https:\/\/)?(?:checkout|billing)\.stripe\.com\/?$/i.test(acquired.recordedSource),
       classification: "Unverified", visitorEvidence: "Not assessed", reasons: "Earlier tracking did not collect visitor verification evidence",
       listeningSeconds: event.playbackMeasurement === "supported" && /^platform_playback_/.test(event.eventType)
         ? event.listeningSeconds : null,
