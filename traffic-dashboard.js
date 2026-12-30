@@ -20,7 +20,7 @@ const FIELDS = ["at", "activity", "type", "visitorId", "sessionId", "maskedIp", 
   "asn", "network", "networkRef", "device", "browser", "source", "campaign", "artist", "song", "platform", "pathname", "sessionSeconds",
   "activeSeconds", "listeningSeconds", "verification", "verificationReason", "score", "classification", "reasons", "landing", "redirectIssued",
   "internal", "trafficType", "operatingSystem", "visitorType", "firstTouchSource", "firstTouchCampaign",
-  "landingPage", "exitPage", "referrer", ...UTM_KEYS.map((key) => `utm_${key}`), "clickSignals"];
+  "landingPage", "exitPage", "referrer", "recordedSource", "visitorEvidence", ...UTM_KEYS.map((key) => `utm_${key}`), "clickSignals"];
 const STREAM_TYPES = ["external", "embed", "play", "complete", "pause", "resume", "progress", "legacy-link"];
 
 function maskedIp(value) {
@@ -31,21 +31,29 @@ function maskedIp(value) {
   return null;
 }
 
-function historicalSource(event) {
-  const source = event.source;
-  const recoverable = !source || ["Unknown", "Direct", "Organic", "Other referral", "Referral", "Internal", "Unverified"].includes(source);
-  const site = "https://musicbusinessarena.com";
-  const path = typeof event.pagePath === "string" && event.pagePath.startsWith("/") && !event.pagePath.startsWith("//") ? event.pagePath : "/";
-  const visitUrl = new URL(site);
-  visitUrl.search = path.split("?")[1]?.split("#")[0] || "";
-  const recovered = attribution(visitUrl, event.referrer, () => "present").source;
-  if (isPaidTraffic(recovered)) return recovered;
-  return recoverable && recovered !== "Direct" ? recovered : source || "Direct";
+function historicalAttribution(event) {
+  const recordedSource = clean(event.source);
+  const generic = !recordedSource || /^(Unknown|Direct|Organic|Other referral|Referral|Internal|Unverified|Source unavailable)$/i.test(recordedSource);
+  const url = new URL("https://musicbusinessarena.com");
+  const pagePath = clean(event.pagePath, 4000);
+  if (pagePath.startsWith("/") && !pagePath.startsWith("//")) url.search = pagePath.split("?")[1]?.split("#")[0] || "";
+  const recovered = attribution(url, event.referrer, () => "present");
+  const source = isPaidTraffic(recovered.source) || (generic && recovered.source !== "Direct")
+    ? recovered.source : recordedSource || "Direct";
+  const trafficType = reportTrafficType(source, event.trafficType ||
+    (recovered.trafficType !== "Unknown" ? recovered.trafficType :
+      /^(Google|Google Search|Bing|DuckDuckGo|Organic)$/i.test(source) ? "Organic" : "Unknown"));
+  return {
+    source, trafficType, recordedSource, referrer: recovered.referrer, campaign: event.campaign || recovered.campaign,
+    ...Object.fromEntries(UTM_KEYS.map((key) => [`utm_${key}`, recovered.tags[key]])),
+    clickSignals: Object.keys(recovered.clickIds).join(", "),
+  };
 }
 
 function historicalRows(events) {
   const names = Object.fromEntries(Object.entries(PLATFORMS).map(([id, name]) => [name.toLowerCase(), id]));
   const durations = new Map();
+  const acquisition = new Map();
   const rows = [];
   for (const event of events) {
     const time = Date.parse(event.createdAt);
@@ -58,17 +66,23 @@ function historicalRows(events) {
     const type = Object.hasOwn(CLASSES, event.eventType) ? CLASSES[event.eventType] : event.eventType || "other";
     const platform = event.platformKey || (type === "legacy-link" ?
       names[String(event.platformName || event.activity || "").replace(/^Opened\s+/i, "").trim().toLowerCase()] : "") || null;
-    const source = historicalSource(event);
+    const acquired = historicalAttribution(event);
+    const sessionKey = sessionId && event.visitorId ? JSON.stringify([event.visitorId, sessionId]) : null;
+    const known = acquired.trafficType !== "Unknown" ||
+      !/^(Unknown|Direct|Other referral|Referral|Internal|Unverified|Source unavailable)$/i.test(acquired.source);
+    if (sessionKey && known && (!acquisition.has(sessionKey) || time < acquisition.get(sessionKey).time)) {
+      acquisition.set(sessionKey, { time, acquired });
+    }
     rows.push({
       at: new Date(time).toISOString(), type, activity: event.activity || event.eventType,
       visitorId: event.visitorId || null, sessionId, maskedIp: maskedIp(event.ipAddress),
       country: event.country || "Unknown", region: event.region, city: event.city, device: event.device, browser: event.browser,
-      operatingSystem: event.operatingSystem, trafficType: isPaidTraffic(source) ? "Paid" : "Unknown",
-      source, campaign: event.campaign, artist: event.artistName, artistId: event.artistId, song: event.releaseTitle,
+      operatingSystem: event.operatingSystem, ...acquired, artist: event.artistName, artistId: event.artistId, song: event.releaseTitle,
       releaseId: event.releaseId, platform: platform || (STREAM_TYPES.includes(type) ? "Unknown platform" : null),
       pathname: String(event.pagePath || "").split("?")[0],
       listeningPage: type === "visit" && (event.pageType === "listen_page" || event.activity === "Viewed listening links"),
-      classification: "Unverified", reasons: "Historical record has no verification evidence",
+      internal: event.internal === true || acquired.recordedSource === "Internal",
+      classification: "Unverified", visitorEvidence: "Not assessed", reasons: "Earlier tracking did not collect visitor verification evidence",
       listeningSeconds: event.playbackMeasurement === "supported" && /^platform_playback_/.test(event.eventType)
         ? event.listeningSeconds : null,
     });
@@ -76,6 +90,13 @@ function historicalRows(events) {
   for (const row of rows) {
     const span = durations.get(row.sessionId);
     if (span) row.sessionSeconds = Math.floor((span[1] - span[0]) / 1000);
+    const first = row.visitorId && row.sessionId && acquisition.get(JSON.stringify([row.visitorId, row.sessionId]));
+    if (first && row.trafficType === "Unknown" && /^(Unknown|Direct|Other referral|Referral|Unverified|Source unavailable)$/i.test(row.source)) {
+      row.source = first.acquired.source;
+      row.trafficType = first.acquired.trafficType;
+      row.referrer ||= first.acquired.referrer;
+      row.campaign ||= first.acquired.campaign;
+    }
   }
   return rows;
 }
@@ -88,7 +109,7 @@ function filterRows(rows, params) {
     (audience === "customers" ? !row.internal && row.classification !== "Likely Bot" :
       audience === "internal" ? row.internal : audience === "bots" ? !row.internal && row.classification === "Likely Bot" : true) &&
     filters.every(([key, value]) => key === "reason" ? String(row.reasons || "").split("; ").includes(value) : String(row[key] ?? "") === value) &&
-    (params.get("paid") !== "true" || isPaidTraffic(row.source)) &&
+    (params.get("paid") !== "true" || row.trafficType === "Paid") &&
     (params.get("landing") !== "true" || row.landing === true) &&
     (params.get("measured") !== "true" || (row.sessionId && Number.isFinite(row.activeSeconds))) &&
     (params.get("stream") !== "true" || STREAM_TYPES.includes(row.type)) &&
@@ -122,7 +143,7 @@ function groups(rows, key) {
 }
 
 function dashboard(rows, params, exportMode = false, historyRows = null, sales = []) {
-  const withReadableSource = (row) => !row.source || ["Direct", "Unknown", "Unverified", "Internal"].includes(row.source) && row.trafficType !== "Direct"
+  const withReadableSource = (row) => !row.source || /^(Direct|Unknown|Unverified|Internal|Other referral|Referral)$/i.test(row.source) && row.trafficType !== "Direct"
     ? { ...row, source: "Source unavailable" } : row;
   const readable = (row) => withReadableSource({ ...row, trafficType: reportTrafficType(row.source, row.trafficType) });
   rows = rows.map(readable);
@@ -227,7 +248,7 @@ function dashboard(rows, params, exportMode = false, historyRows = null, sales =
       newVisitors: people.filter((row) => newInPeriod.has(row.visitorId)).length,
       returningVisitors: people.filter((row) => !newInPeriod.has(row.visitorId) && row.visitorType === "Returning").length,
       unknownVisitorStatus: people.filter((row) => !row.visitorType).length },
-    paidSources: groups(visits.filter((row) => isPaidTraffic(row.source)), "source"),
+    paidSources: groups(visits.filter((row) => row.trafficType === "Paid"), "source"),
     visitQuality: Object.fromEntries(LEVELS.map((level) => [level, visits.filter((row) => row.classification === level).length])),
     months: groups(visits, "month").sort((a, b) => b.value.localeCompare(a.value)),
     sources: groups(visits, "source"), countries: groups(visits, "country"), trend: visitDates,

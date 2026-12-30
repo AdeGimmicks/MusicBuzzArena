@@ -226,6 +226,10 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     return lookup;
   }
 
+  function acquisitionSnapshot(value) {
+    return { source: value.source, campaign: value.campaign, trafficType: value.trafficType, referrer: value.referrer };
+  }
+
   function sessionFor(request, page, response) {
     const saved = cookies(request);
     const visitor = verify("visitor", saved[COOKIE.visitor])?.id || crypto.randomUUID();
@@ -238,9 +242,10 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     if (!session || session.visitor !== visitor || newCampaign || newSource || newAdClick || changedAudience) {
       session = {
         id: crypto.randomUUID(), visitor, start: page.at, landingId: page.id,
-        source: page.attribution.source, campaign: page.attribution.campaign, adClick, internal: page.internal,
+        ...acquisitionSnapshot(page.attribution), adClick, internal: page.internal,
       };
     }
+    if (page.id === session.landingId) Object.assign(session, acquisitionSnapshot(page.attribution));
     response.setHeader("Set-Cookie", [
       cookie(COOKIE.consent, "yes", retention * 86400),
       cookie(COOKIE.visitor, sign("visitor", { id: visitor }, retention * DAY), retention * 86400),
@@ -295,7 +300,9 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
       sessionId: session.id, visitorId: session.visitor, pathname: page.pathname, kind: page.kind,
       artistId: page.artistId, artist: page.artist, releaseId: page.releaseId, song: page.song, activity: page.activity,
       internal: page.internal, landing: session.landingId === page.id, at, expiresAt,
-      ...(ip && { maskedIp: maskedPublicIp(ip), networkRef: publicNetworkReference(ip, at, secret), network: geography }),
+      ...acquisitionSnapshot(session), automation: page.server.automation === true,
+      ...(ip && { maskedIp: maskedPublicIp(ip), networkRef: publicNetworkReference(ip, at, secret) }),
+      ...(Object.keys(geography).length && { network: geography }),
     } }, { upsert: true });
     await sessions.updateOne({ _id: session.id, $or: [{ lastPageAt: { $lte: at } }, { lastPageAt: { $exists: false } }] },
       { $set: { exitPage: page.pathname, lastPageAt: at } });
@@ -374,7 +381,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     background(collections().then(async ({ activity, sessions }) => {
       const { dedupeId, ...fields } = details;
       const event = {
-        ...fields, internal, at, sessionId: session.id, visitorId: session.visitor,
+        ...fields, ...acquisitionSnapshot(session), internal, at, sessionId: session.id, visitorId: session.visitor,
         expiresAt: new Date(+at + retention * DAY),
       };
       if (dedupeId) {
@@ -505,7 +512,9 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     const risk = classify({ ...current, server: { ...current.server, burst: current.server?.burst || burst } }, thresholds);
     const flags = issued ? { redirectIssued: true } : { browserClick: true };
     await clicks.updateOne({ _id: id }, { $max: flags, $setOnInsert: {
-      sessionId: session.id, visitorId: session.visitor, source: current.source, campaign: current.campaign,
+      sessionId: session.id, visitorId: session.visitor,
+      ...acquisitionSnapshot({ ...session, ...current.attribution, source: current.source, campaign: current.campaign }),
+      internal: current.internal, automation: current.server?.automation,
       artistId: link.artistId, artist: link.artist, releaseId: link.releaseId, song: link.song, platform: link.platform,
       at, secondsBeforeClick: Math.max(0, Math.floor((+at - session.start) / 1000)), verification: current.verification,
       network: current.network, ...risk, repeat: previous > 0, expiresAt: new Date(+at + retention * DAY),

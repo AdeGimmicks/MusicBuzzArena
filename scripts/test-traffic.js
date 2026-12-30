@@ -79,7 +79,8 @@ test("historical source reporting recovers saved signals and labels missing sour
   params.set("source", "Source unavailable");
   const matched = await report(null, params, thresholds, true, false, workspace);
   assert.match(matched, /"Source unavailable"/);
-  assert.doesNotMatch(matched, /"Direct"|"Spotify"|"TikTok Ads"/);
+  assert.match(matched, /"recordedSource"/);
+  assert.doesNotMatch(matched, /"Spotify"|"TikTok Ads"/);
 });
 
 test("destination validation and CSV formula protection", () => {
@@ -646,4 +647,44 @@ test("worldwide acquisition recognizes paid video tags and leaves untagged place
   assert.equal(source("epik=test").source, "Pinterest Ads");
   assert.equal(source("fbclid=test").trafficType, "Unknown");
   assert.equal(source("", "https://www.google.com.ng/").trafficType, "Organic");
+});
+
+test("legacy reporting retains original country and referral and recovers attribution by linked session", () => {
+  const base = { visitorId: "visitor", sessionId: "session", eventType: "page_view", country: "US", region: "Illinois", city: "Chicago" };
+  const rows = historicalRows([
+    { ...base, createdAt: "2026-10-03T12:01:00Z", source: "Direct", pagePath: "/marketplace" },
+    { ...base, createdAt: "2026-10-03T12:00:00Z", source: "Other referral", referrer: "https://www.google.com/search?q=private" },
+    { ...base, visitorId: "other", createdAt: "2026-10-03T12:02:00Z", source: "Direct" },
+  ]);
+  assert.equal(rows[0].recordedSource, "Direct");
+  assert.equal(rows[0].source, "Google");
+  assert.equal(rows[0].trafficType, "Organic");
+  assert.equal(rows[0].referrer, "https://www.google.com");
+  assert.equal(rows[0].country, "US");
+  assert.equal(rows[0].visitorEvidence, "Not assessed");
+  assert.equal(rows[2].source, "Direct");
+  assert.equal(rows[2].trafficType, "Unknown");
+});
+
+test("visits retain stored attribution and bot evidence without a joined session", async () => {
+  const day = "2026-12-04";
+  const event = {
+    at: new Date(day), eventKind: "Page visit", visitorId: "v", sessionId: "s",
+    source: "YouTube Ads", trafficType: "Paid", campaign: "launch", referrer: "https://www.youtube.com",
+    network: { country: "NG", region: "Lagos", city: "Lagos", provider: "Network operator" },
+    automation: true,
+  };
+  const db = { visits: { aggregate: () => ({
+    async *[Symbol.asyncIterator]() { yield event; }, close: async () => {},
+  }) } };
+  const params = new URLSearchParams({ start: day, end: day, records: "true", audience: "bots" });
+  const result = await report(db, params, thresholds, false, false, { enhanced: true });
+  assert.equal(result.total, 1);
+  const [row] = result.rows;
+  assert.equal(row.source, "YouTube Ads");
+  assert.equal(row.referrer, "https://www.youtube.com");
+  assert.equal(row.provider, "Network operator");
+  assert.equal(row.visitorEvidence, "Likely Bot");
+  params.set("audience", "customers");
+  assert.equal((await report(db, params, thresholds, false, false, { enhanced: true })).total, 0);
 });

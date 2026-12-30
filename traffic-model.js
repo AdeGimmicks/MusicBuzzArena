@@ -167,7 +167,7 @@ function attribution(url, referer, digest) {
   const platform = platforms.find(([, aliases]) => aliases.includes(sourceTag)) ||
     (!sourceTag && platforms.find(([, , domains]) => domains.some(own)));
   const instagram = ["ig", "instagram", "instagram_ads"].includes(sourceTag) || (!sourceTag && own("instagram.com"));
-  const facebook = ["fb", "facebook", "facebook_ads"].includes(sourceTag) || (!sourceTag && (own("facebook.com") || own("fb.com")));
+  const facebook = ["fb", "facebook", "facebook_ads"].includes(sourceTag) || (!sourceTag && (own("facebook.com") || own("fb.com") || own("fb.me")));
   const google = ["google", "google_ads", "adwords"].includes(sourceTag) || (!sourceTag && /^([\w-]+\.)*google\.(com|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(host));
   let source = "Direct";
   if (paid && platform && sourceTag && /^YouTube/.test(platform[0])) source = platform[0] + " Ads";
@@ -197,6 +197,7 @@ function attribution(url, referer, digest) {
     (sourceTag === "direct" || medium === "direct" || medium === "(none)" && sourceTag === "(direct)") && !referrer ? "Direct" :
     referrer || medium === "referral" ? "Referral" : "Unknown";
   const acquired = Boolean(referrer || Object.keys(clickIds).length || tags.source || tags.medium || tags.campaign || tags.id);
+  if (trafficType === "Direct") source = "Direct";
   return { source, referrer, tags, clickIds, trafficType, acquired, campaign: tags.id || tags.campaign || "" };
 }
 

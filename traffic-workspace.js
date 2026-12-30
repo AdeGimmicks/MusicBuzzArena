@@ -115,7 +115,7 @@
     ["ASN", "asn"], ["Network", "network"], ["Device", "device"], ["Browser", "browser"], ["Traffic source", "source"],
     ["Campaign", "campaign"], ["Artist", "artist"], ["Song", "song"], ["Platform", "platform"], ["Page", "pathname"],
     ["Operating system", "operatingSystem"], ["Visitor status", "visitorType"], ["Traffic type", "trafficType"],
-    ["Referrer domain", "referrer"], ["First-touch source", "firstTouchSource"], ["First-touch campaign", "firstTouchCampaign"],
+    ["Referrer domain", "referrer"], ["Originally recorded source", "recordedSource"], ["Visitor evidence", "visitorEvidence"], ["First-touch source", "firstTouchSource"], ["First-touch campaign", "firstTouchCampaign"],
     ["Landing page", "landingPage"], ["Last page seen", "exitPage"], ["Store Manager activity", "internal"],
     ...["source", "medium", "campaign", "id", "content", "term", "source_platform", "creative_format", "marketing_tactic"]
       .map((key) => [`UTM ${key.replaceAll("_", " ")}`, `utm_${key}`]),
@@ -124,12 +124,13 @@
     ["Visitor quality", "classification"], ["Reasons", "reasons"],
   ];
 
-  const summaryKeys = ["at", "activity", "artist", "country", "source", "classification", "pathname"];
+  const summaryKeys = ["at", "activity", "artist", "country", "source", "visitorEvidence", "pathname"];
   const summaryFields = summaryKeys.map((key) => visibleFields.find((field) => field[1] === key));
   const extraFields = visibleFields.filter(([, key]) => !summaryKeys.includes(key));
 
   const countryNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "code" });
-  const activityFields = [...summaryFields.filter(([, key]) => key !== "device"), ["Visitor ID", "visitorId"]];
+  const activityFields = [...summaryFields, ["Visitor ID", "visitorId"]];
+  const visitDetails = visibleFields.filter(([, key]) => ["region", "city", "provider", "trafficType", "campaign", "referrer", "recordedSource"].includes(key));
 
   function columns(fields, sortable = false) {
     return fields.map(([label, key]) => ({
@@ -368,8 +369,8 @@
       node("h2", title, box);
     }
     action("Browse all records", () => open("Visitor activity"), box, "analytics-button");
-    table(box, columns(activityFields.filter(([, key]) => scope.get("dataset") !== "historical" || key !== "classification")),
-      report.rows.slice(0, standalone ? 20 : 8));
+    table(box, columns(activityFields),
+      report.rows.slice(0, standalone ? 20 : 8), visitDetails);
   }
 
   function visitHistory(parent, report) {
@@ -377,7 +378,7 @@
     summaries.className = "analytics-layout lower";
     const verification = scope.get("dataset") === "verification";
     if (verification) {
-      const qualityPanel = panel(summaries, "Visitor quality", "These estimates describe visitor activity. The traffic source is shown separately.");
+      const qualityPanel = panel(summaries, "Visitor quality", "Unverified means there was insufficient evidence to assess the visit. Store Manager activity and automated visits can be viewed under the Audience filter.");
       table(qualityPanel, [
         { label: "Quality", key: "label", click: (row) => open(row.label + " visits", { type: "visit", classification: row.label }) },
         { label: "Visits", format: (row) => fmt(row.count) },
@@ -400,7 +401,7 @@
     ], sources);
     const list = panel(parent, "Page visits", "A visit is a recorded page view. Choose a visitor ID to see that browser’s recorded activity.");
     action(`Browse all ${fmt(report.summary.visits)} matching visits`, () => open("Page visits", { type: "visit" }), list, "analytics-button");
-    table(list, columns(activityFields.filter(([, key]) => scope.get("dataset") !== "historical" || key !== "classification")), report.rows.slice(0, 12));
+    table(list, columns(activityFields), report.rows.slice(0, 12), visitDetails);
 
     const months = panel(parent, "Visits by month", "Choose a month to browse or download its matching visits.");
     table(months, [
@@ -530,6 +531,18 @@
     void load();
   }
 
+  function datasetShortcut(parent) {
+    const historical = scope.get("dataset") === "historical";
+    const box = node("p", historical ? "Earlier tracking recorded location and referral data where available. Visitor verification was not collected. " :
+      "Looking for visits from before opt-in tracking? ", parent);
+    box.className = "analytics-muted";
+    action(historical ? "Open current website activity" : "Open earlier website activity", () => {
+      const select = get("traffic-dataset");
+      select.value = historical ? "verification" : "historical";
+      select.dispatchEvent(new Event("change"));
+    }, box);
+  }
+
   function geolocationCredit(parent) {
     const credit = node("p", "Approximate IP location and network data from ", parent);
     credit.className = "analytics-muted";
@@ -544,6 +557,7 @@
     fetchReport = api;
     const root = get("analytics-workspace");
     root.replaceChildren();
+    if (["overview", "recent", "visitors"].includes(view)) datasetShortcut(root);
     const s = report.summary;
     if (view === "overview" || view === "bots") {
       const kpis = node("div", null, root);

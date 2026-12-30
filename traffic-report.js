@@ -137,9 +137,9 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       const isActivity = event.eventKind === "Site activity";
       const isVisit = !isClick && !isActivity;
       const verification = isClick ? event.verification : session.verification;
-      const network = isClick ? event.network : event.network || session.network;
+      const network = event.network || session.network;
       const inferredRisk = isClick && event.classification ? event : classify(session, thresholds);
-      const risk = session.server?.automation === true ?
+      const risk = event.automation === true || session.server?.automation === true ?
         { ...inferredRisk, classification: "Likely Bot", reasons: [...new Set([...(inferredRisk.reasons || []), "Automation or crawler user agent"])] } :
         inferredRisk;
       const date = event.at.toISOString();
@@ -147,7 +147,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       const campaign = event.campaign || session.campaign || "";
       const country = network?.country || (isClick && session.network?.country) || "Unknown";
       const internal = event.internal === true || session.internal === true;
-      const trafficType = reportTrafficType(source, session.attribution?.trafficType);
+      const trafficType = reportTrafficType(source, event.trafficType || session.attribution?.trafficType);
       const row = {
         at: date, kind: event.eventKind, pathname: event.pathname, visitorId: event.visitorId, sessionId: event.sessionId,
         source, campaign, country, region: network?.region || (isClick ? session.network?.region : undefined),
@@ -165,11 +165,13 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
           isClick ? `Clicked ${event.platform || "external link"}` : event.activity || row.kind,
         artistId: event.artistId, releaseId: event.releaseId, internal, trafficType,
         firstTouchSource: session.firstTouch?.source === "Direct" ? null : session.firstTouch?.source,
-        firstTouchCampaign: session.firstTouch?.campaign, referrer: session.attribution?.referrer, visitorType: session.visitorType,
+        firstTouchCampaign: session.firstTouch?.campaign, referrer: event.referrer || session.attribution?.referrer, visitorType: session.visitorType,
         landingPage: session.landingPage, exitPage: session.exitPage,
         operatingSystem: session.device?.operatingSystem, maskedIp: event.maskedIp || session.maskedIp,
         ...Object.fromEntries(UTM_KEYS.map((key) => [`utm_${key}`, session.attribution?.tags?.[key]])),
         clickSignals: Object.keys(session.attribution?.clickIds || {}).join(", "), listeningSeconds: event.listeningSeconds,
+        visitorEvidence: internal ? "Store Manager" : risk.classification === "Likely Bot" ? "Likely Bot" :
+          !event.session && !event.classification ? "Evidence unavailable" : risk.classification,
         landing: event.landing === true, device: session.device?.device, browser: session.device?.browser,
         sessionSeconds: session.lastSeenAt && session.startedAt
           ? Math.max(0, Math.floor((Math.max(+session.lastSeenAt, +event.at) - +session.startedAt) / 1000)) : null,
