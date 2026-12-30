@@ -1,4 +1,4 @@
-const { clean, classify, csv, isPaidTraffic, reportTrafficType, UTM_KEYS } = require("./traffic-model");
+const { clean, classify, csv, isPaidTraffic, reportTrafficType, isAnalyticsTest, matchesAnalyticsAudience, UTM_KEYS } = require("./traffic-model");
 const { dashboard, historicalRows, CLASSES: ACTIVITY_TYPES } = require("./traffic-dashboard");
 const { salesRows } = require("./traffic-sales");
 const DAY = 86400000;
@@ -114,6 +114,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
     "artist", "song", "platform", "activeSeconds", "firstLinkSeconds", "secondsBeforeClick", "verification", "verificationReason", "score",
     "classification", "reasons", "repeat", "browserClick", "redirectIssued",
   ];
+  const campaignModeRequested = !workspace || params.get("campaignReport") === "true";
   const activityStages = workspace?.enhanced && db.activity && params.get("campaignReport") !== "true" ? [
     { $unionWith: { coll: "trafficActivity", pipeline: [{ $match: dateFilter }, { $set: { eventKind: "Site activity" } }] } },
   ] : [];
@@ -146,7 +147,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       const source = event.source || session.source || "Unknown";
       const campaign = event.campaign || session.campaign || "";
       const country = network?.country || (isClick && session.network?.country) || "Unknown";
-      const internal = event.internal === true || session.internal === true;
+      const internal = event.internal === true || session.internal === true || isAnalyticsTest(source, campaign);
       const trafficType = reportTrafficType(source, event.trafficType || session.attribution?.trafficType);
       const row = {
         at: date, kind: event.eventKind, pathname: event.pathname, visitorId: event.visitorId, sessionId: event.sessionId,
@@ -181,7 +182,11 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
         ["campaign", campaign], ["source", source], ["country", country],
       ]) if (value) options[key].set(value, label || value);
       const suspicious = ["Suspicious", "Likely Bot"].includes(risk.classification);
-      if (campaign && !internal && !isActivity && risk.classification !== "Likely Bot") {
+      const comparisonScope = matchesAnalyticsAudience(params.get("audience"), internal, risk.classification) &&
+        Object.entries({ country, region: row.region, city: row.city, device: session.device?.device, trafficType,
+          classification: risk.classification, artistId: event.artistId, releaseId: event.releaseId })
+          .every(([key, value]) => !params.get(key) || params.get(key) === value);
+      if (campaignModeRequested && campaign && !isActivity && comparisonScope) {
         const key = JSON.stringify([date.slice(0, 10), source, campaign]);
         if (!comparisons.has(key)) comparisons.set(key, { visitors: new Map(), verified: 0, visits: 0 });
         const stats = comparisons.get(key);

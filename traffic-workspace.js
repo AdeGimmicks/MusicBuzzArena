@@ -306,7 +306,7 @@
 
   function streaming(parent, report, compact = false) {
     const box = panel(parent, compact ? "Streaming Link Activity" : "Streaming Platform Activity",
-      compact ? undefined : "External links, embeds and on-site playback come from recorded events.");
+      compact ? undefined : "External clicks and on-site playback are counted from captured events. Third-party playback may be unmeasured.");
     const label = node("label", null, box);
     label.className = "analytics-toggle";
     const input = node("input", null, label);
@@ -326,13 +326,12 @@
         platformSort = { key, descending: key === platformSort.key ? !platformSort.descending : key !== "name" };
         draw();
       };
-      const historical = scope.get("dataset") === "historical";
       const definitions = [["external", "External"], ["unique", "Unique clickers"], ["embed", "Embed opens"], ["play", "Starts"],
         ["complete", "Completions"], ["pause", "Pauses"], ["resume", "Resumes"], ["progress", "Progress records"], ["legacy-link", "Earlier links"]];
       table(host, [
         { label: "Platform", key: "name", sort: sort("name"), click: (row) => open(row.name, { platform: row.platform, stream: "true" }) },
         ...definitions.filter(([key]) => !compact || ["external", "unique", "play"].includes(key)).map(([key, title]) => ({
-          label: title, sort: sort(key), format: (row) => historical || ["external", "unique"].includes(key) ? fmt(row[key]) : null,
+          label: title, sort: sort(key), format: (row) => fmt(row[key]),
           click: (row) => open(`${row.name} · ${title}`, { platform: row.platform,
             ...(key === "unique" ? { detail: "platformVisitors", type: "external" } : { type: key }) }),
         })),
@@ -349,7 +348,7 @@
       const count = data[key];
       const percentage = total > 0 ? Math.round(100 * count / total) : null;
       const item = node("div", null, box);
-      const measured = scope.get("dataset") === "historical" || key !== "play";
+      const measured = key !== "play" || count > 0;
       if (!measured) node("p", `${label} · N/A`, item);
       else action(`${label} · ${fmt(count)}${percentage == null ? "" : ` (${percentage}%)`}`, () => open(label, { funnel: key }), item);
       if (measured) {
@@ -431,7 +430,7 @@
 
   function requestTotals(parent, params, api) {
     const box = panel(parent, "Automatic Page Requests",
-      "Counts recorded requests to monitored public pages. These totals can overlap with recorded visits.");
+      "Request counts are diagnostic totals and may include automated requests. They can overlap with recorded visits.");
     const status = node("p", "Loading request totals…", box);
     const query = new URLSearchParams(params);
     for (const key of [...query.keys()]) {
@@ -616,7 +615,7 @@
     else if (view === "bots") {
       if (scope.get("dataset") === "historical") {
         const box = panel(root, "Visitor Verification", "Select Verification records to view classification and risk signals.");
-        action("Open verification records", () => {
+        action("Open current website activity", () => {
           const select = get("traffic-dataset");
           select.value = "verification";
           select.dispatchEvent(new Event("change"));
@@ -818,7 +817,7 @@
   function campaignTable(host, rows, sort) {
     const money = (key) => (row) => row[key] == null ? null : `${row.currency} ${row[key].toFixed(2)}`;
     const criteria = (row) => ({ dataset: "verification", source: row.source, campaign: row.campaign,
-      day: row.date, type: "visit", landing: "true", q: "", country: "", classification: "", artistId: "", releaseId: "", platform: "" });
+      day: row.date, type: "visit", landing: "true", q: "", platform: "" });
     const drill = (row) => open(`${row.campaign} · recorded landings`, criteria(row));
     table(host, [
       { label: "UTC date", key: "date" }, { label: "Campaign", key: "campaign", click: drill },

@@ -1,5 +1,5 @@
 const { isIP } = require("node:net");
-const { clean, csv, isPaidTraffic, reportTrafficType, attribution, UTM_KEYS } = require("./traffic-model");
+const { clean, csv, isPaidTraffic, reportTrafficType, isAnalyticsTest, matchesAnalyticsAudience, attribution, UTM_KEYS } = require("./traffic-model");
 
 const { performanceReport } = require("./traffic-performance");
 
@@ -106,8 +106,7 @@ function filterRows(rows, params) {
   const search = clean(params.get("q"), 120).toLowerCase();
   const audience = params.get("audience");
   return rows.filter((row) =>
-    (audience === "customers" ? !row.internal && row.classification !== "Likely Bot" :
-      audience === "internal" ? row.internal : audience === "bots" ? !row.internal && row.classification === "Likely Bot" : true) &&
+    matchesAnalyticsAudience(audience, row.internal, row.classification) &&
     filters.every(([key, value]) => key === "reason" ? String(row.reasons || "").split("; ").includes(value) : String(row[key] ?? "") === value) &&
     (params.get("paid") !== "true" || row.trafficType === "Paid") &&
     (params.get("landing") !== "true" || row.landing === true) &&
@@ -145,7 +144,10 @@ function groups(rows, key) {
 function dashboard(rows, params, exportMode = false, historyRows = null, sales = []) {
   const withReadableSource = (row) => !row.source || /^(Direct|Unknown|Unverified|Internal|Other referral|Referral)$/i.test(row.source) && row.trafficType !== "Direct"
     ? { ...row, source: "Source unavailable" } : row;
-  const readable = (row) => withReadableSource({ ...row, trafficType: reportTrafficType(row.source, row.trafficType) });
+  const readable = (row) => withReadableSource({
+    ...row, internal: row.internal || isAnalyticsTest(row.source, row.campaign),
+    trafficType: reportTrafficType(row.source, row.trafficType),
+  });
   rows = rows.map(readable);
   if (historyRows) historyRows = historyRows.map(readable);
   // Visitor history covers all retained records for the visitor in this dataset.
@@ -177,7 +179,7 @@ function dashboard(rows, params, exportMode = false, historyRows = null, sales =
       ...Object.fromEntries(types.map((type) => [type, events.filter((row) => row.type === type).length])) };
   });
   let detail = filtered;
-  if (history) detail = filterRows(historyRows || rows, new URLSearchParams({ visitorId: params.get("visitorId"), q: params.get("q") || "" }));
+  if (history) detail = filterRows(historyRows || rows, new URLSearchParams({ visitorId: params.get("visitorId"), q: params.get("q") || "", audience: params.get("audience") || "customers" }));
   if (!history && params.get("detail") === "people") detail = people;
   if (!history && params.get("detail") === "quality") detail = people.filter((row) => row.classification === params.get("quality"));
   if (!history && params.get("detail") === "qualityReason") detail = people.filter((row) => String(row.reasons || "").split("; ").includes(params.get("qualityReason")));

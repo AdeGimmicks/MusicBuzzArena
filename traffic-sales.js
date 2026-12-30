@@ -1,4 +1,4 @@
-const { clean, csv, boundedInt, reportTrafficType } = require("./traffic-model");
+const { clean, csv, boundedInt, reportTrafficType, isAnalyticsTest, matchesAnalyticsAudience } = require("./traffic-model");
 
 const FIELDS = ["at", "type", "artist", "song", "license", "source", "campaign", "trafficType",
   "country", "region", "city", "device", "currency", "amount"];
@@ -34,10 +34,9 @@ function salesRows(store, params) {
     const at = new Date(timestamp).toISOString();
     const day = at.slice(0, 10);
     const audience = params.get("audience");
+    const internal = analytics?.internal || isAnalyticsTest(analytics?.source, analytics?.campaign);
     if ((start && day < start) || (end && day > end) ||
-      (audience === "internal" ? !analytics?.internal :
-        audience === "bots" ? analytics?.internal || analytics?.classification !== "Likely Bot" :
-        audience !== "all" && (analytics?.internal || analytics?.classification === "Likely Bot"))) continue;
+      !matchesAnalyticsAudience(audience, internal, analytics?.classification)) continue;
     const row = {
       at, amount, artistId, releaseId, artist: artists.get(artistId), song: transaction.releaseTitle,
       type: transaction.type === "support" ? "Support" : "Purchase", license: transaction.license,

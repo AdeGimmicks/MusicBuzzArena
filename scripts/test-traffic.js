@@ -688,3 +688,17 @@ test("visits retain stored attribution and bot evidence without a joined session
   params.set("audience", "customers");
   assert.equal((await report(db, params, thresholds, false, false, { enhanced: true })).total, 0);
 });
+
+test("customer reports exclude marked tests by default while keeping them in internal reports", () => {
+  const at = "2026-12-30T00:00:00Z";
+  const rows = [
+    { at, type: "visit", visitorId: "test", source: "Instagram Ads", campaign: "mba-recovery-check", classification: "Unverified" },
+    { at, type: "visit", visitorId: "manager", source: "Direct", classification: "Unverified", internal: true },
+    { at, type: "visit", visitorId: "bot", source: "Google", classification: "Likely Bot" },
+    { at, type: "visit", visitorId: "customer", source: "Google", classification: "Unverified" },
+  ];
+  assert.equal(dashboard(rows, new URLSearchParams()).summary.visits, 1);
+  assert.equal(dashboard(rows, new URLSearchParams({ audience: "internal" })).summary.visits, 2);
+  assert.equal(dashboard(rows, new URLSearchParams({ audience: "bots" })).summary.visits, 1);
+  assert.equal(dashboard(rows, new URLSearchParams({ audience: "all" })).summary.visits, 4);
+});

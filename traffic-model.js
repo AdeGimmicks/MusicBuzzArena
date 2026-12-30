@@ -115,6 +115,18 @@ function createVisitorNetwork(env = process.env) {
   };
 }
 
+// Reserved analytics tags used by the production smoke tests.
+function isAnalyticsTest(source, campaign) {
+  return source === "mba-qa" || ["geo-live-verification", "mba-report-verification", "mba-recovery-check"].includes(campaign);
+}
+
+function matchesAnalyticsAudience(audience, internal, classification) {
+  if (audience === "all") return true;
+  if (audience === "internal") return Boolean(internal);
+  if (audience === "bots") return !internal && classification === "Likely Bot";
+  return !internal && classification !== "Likely Bot";
+}
+
 function reportTrafficType(source, recorded) {
   return isPaidTraffic(source) ? "Paid" : recorded || "Unknown";
 }
@@ -252,4 +264,4 @@ function csv(rows) {
   }).join(",")).join("\r\n");
 }
 
-module.exports = { destination, clean, proxyList, visitorIp, createVisitorNetwork, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, reportTrafficType, UTM_KEYS };
+module.exports = { destination, clean, proxyList, visitorIp, createVisitorNetwork, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, reportTrafficType, isAnalyticsTest, matchesAnalyticsAudience, UTM_KEYS };

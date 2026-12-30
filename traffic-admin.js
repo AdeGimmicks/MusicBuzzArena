@@ -88,10 +88,6 @@
     const dashboardParams = new URLSearchParams(params);
     if (currentView === "visitors") dashboardParams.set("type", "visit");
     const separateReport = ["security", "sales"].includes(currentView);
-    if (currentView === "bots") {
-      dashboardParams.set("audience", "all");
-      params.set("audience", "all");
-    }
     if (separateReport) {
       for (const key of [...dashboardParams.keys()]) {
         if (!["start", "end", "range"].includes(key)) dashboardParams.delete(key);

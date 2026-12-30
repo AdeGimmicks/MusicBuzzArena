@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { destination, clean, createVisitorNetwork, nonPublic, attribution, boundedInt, classify } = require("./traffic-model");
+const { destination, clean, createVisitorNetwork, nonPublic, attribution, boundedInt, classify, isAnalyticsTest } = require("./traffic-model");
 const { maskedPublicIp, publicNetworkReference } = require("./security-audit");
 const { report, campaignRows } = require("./traffic-report");
 const CLIENT_ACTIVITIES = new Set([
@@ -237,6 +237,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     const adClick = Object.values(page.attribution.clickIds)[0] || "";
     const newAdClick = adClick && session?.adClick !== adClick;
     const newCampaign = page.attribution.campaign && session?.campaign !== page.attribution.campaign;
+    if (session && !page.attribution.acquired && isAnalyticsTest(session.source, session.campaign)) page.internal = true;
     const changedAudience = session?.internal !== undefined && session.internal !== page.internal;
     const newSource = page.attribution.acquired && page.attribution.source !== "Direct" && session?.source !== page.attribution.source;
     if (!session || session.visitor !== visitor || newCampaign || newSource || newAdClick || changedAudience) {
@@ -332,17 +333,20 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     const referrer = request.headers.referer;
     const paymentReturn = ["checkout", "support", "purchase", "cancelled"].some((name) => url.searchParams.has(name));
     const paymentReferrer = paymentReturn && /^https:\/\/(checkout|billing)\.stripe\.com(?:[/:]|$)/i.test(referrer || "");
+    const acquisition = attribution(url, paymentReferrer ? "" : referrer, digest);
     const page = {
       id: crypto.randomUUID(), at: Date.now(), pathname: clean(url.pathname, 350), kind: file,
       artistId: catalog?.artistId || "", artist: catalog?.artistName || "",
       activity: documentActivity(url.pathname, file, catalog),
       releaseId: catalog?.releaseId || "", song: catalog?.releaseTitle || "",
-      attribution: attribution(url, paymentReferrer ? "" : referrer, digest),
-      userAgent, device: device(userAgent), internal,
+      attribution: acquisition,
+      userAgent, device: device(userAgent), internal: internal || isAnalyticsTest(acquisition.source, acquisition.campaign),
       server: { automation: /bot\b|crawler|spider|slurp|preview|facebookexternalhit|facebot|headless|curl\/|wget\/|python-requests/i.test(userAgent) },
     };
     const consent = request.headers["sec-gpc"] === "1" ? "no" : cookies(request)[COOKIE.consent];
-    if (aggregateEnabled && !internal) {
+    const savedSession = verify("session", cookies(request)[COOKIE.session]);
+    const testNavigation = !acquisition.acquired && isAnalyticsTest(savedSession?.source, savedSession?.campaign);
+    if (aggregateEnabled && !page.internal && !testNavigation) {
       const countryHeader = clean(request.headers["cf-ipcountry"], 8).toUpperCase();
       const edgeProof = clean(request.headers["x-mba-country-proof"], 256);
       const country = edgeSecret.length >= 32 && equal(edgeProof, edgeSecret) && /^[A-Z]{2}$/.test(countryHeader) && countryHeader !== "XX"
@@ -381,7 +385,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     background(collections().then(async ({ activity, sessions }) => {
       const { dedupeId, ...fields } = details;
       const event = {
-        ...fields, ...acquisitionSnapshot(session), internal, at, sessionId: session.id, visitorId: session.visitor,
+        ...fields, ...acquisitionSnapshot(session), internal: internal || session.internal === true, at, sessionId: session.id, visitorId: session.visitor,
         expiresAt: new Date(+at + retention * DAY),
       };
       if (dedupeId) {
@@ -412,7 +416,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
 
   function checkoutMetadata(request, internal = false) {
     const session = currentSession(request);
-    return session ? { mbaAnalyticsSession: session.id, ...(internal ? { mbaAnalyticsInternal: "1" } : {}) } : {};
+    return session ? { mbaAnalyticsSession: session.id, ...((internal || session.internal) ? { mbaAnalyticsInternal: "1" } : {}) } : {};
   }
 
   async function transactionAttribution(checkout) {
