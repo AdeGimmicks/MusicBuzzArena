@@ -4126,6 +4126,17 @@ async function handleRequest(request, response) {
     if (needsManagerSession) adminSession = await getAdminSession(request);
     else if (hasManagerCookie && isAnalyticsActivity) adminSession = await getAdminSession(request).catch(() => null);
     audit.identify(adminSession);
+    if (url.pathname === "/api/traffic/admin/ingress-check" && request.method === "GET") {
+      if (!adminSession) return sendAdminUnauthorized(response);
+      const hops = String(request.headers["x-forwarded-for"] || "").split(",").map((hop) => hop.trim());
+      const edge = request.headers["cf-connecting-ip"];
+      return sendJsonWithHeaders(response, 200, {
+        peer: request.socket.remoteAddress,
+        hops: hops.map((hop) => hop === edge ? "edge-client" : hop === "192.0.2.80" ? "test-marker" : "other-hop"),
+        edge: Boolean(edge),
+        ray: Boolean(request.headers["cf-ray"]),
+      }, { "Cache-Control": "private, no-store" });
+    }
     const extraReport = /^\/api\/traffic\/admin\/(security|sales)(-export)?$/.exec(url.pathname);
     if (extraReport && request.method === "GET") {
       if (!adminSession) return sendAdminUnauthorized(response);
