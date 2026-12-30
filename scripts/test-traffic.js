@@ -763,3 +763,15 @@ test("owner-confirmed historical Stripe visits are excluded without excluding cu
   assert.equal(dashboard(rows, new URLSearchParams()).summary.visits, 2);
   assert.equal(dashboard(rows, new URLSearchParams({ audience: "internal" })).summary.visits, 1);
 });
+
+
+test("historical visits inheriting Stripe from their linked session stay internal", () => {
+  const rows = historicalRows([
+    { createdAt: "2026-12-29T00:00:00Z", eventType: "page_view", source: "checkout.stripe.com", visitorId: "owner", sessionId: "session" },
+    { createdAt: "2026-12-29T00:01:00Z", eventType: "page_view", source: "Unknown", visitorId: "owner", sessionId: "session" },
+  ]);
+  assert.equal(rows[1].source, "checkout.stripe.com");
+  assert.equal(rows[1].internal, true);
+  assert.equal(dashboard(rows, new URLSearchParams()).summary.visits, 0);
+  assert.equal(dashboard(rows, new URLSearchParams({ audience: "internal" })).summary.visits, 2);
+});
