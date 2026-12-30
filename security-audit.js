@@ -1,11 +1,12 @@
 const { boundedInt, clean, csv, nonPublic, proxyList, visitorIp } = require("./traffic-model");
+const { createHmac } = require("node:crypto");
 const { isIP } = require("node:net");
 
 const DAY = 86400000;
 const AUTH = /^(?:\/api\/(admin|artist|traffic)\/(login|logout|forgot-password|reset-password|register|verify|resend-verification)|\/artist-login(?:\.html)?)$/;
 const DOWNLOAD = /^\/api\/(claim-download|beats\/(receipt|file|download))\b/;
 const ADMIN = /^\/api\/(?:admin\/|traffic\/admin\/|beats\/(?:manager\/|settings$|upload$|stem-part$|update-legacy-prices$|generate-mp3$))|^\/api\/store$/;
-const COLUMNS = ["at", "kind", "method", "route", "status", "ip", "actor", "action"];
+const COLUMNS = ["at", "kind", "method", "route", "status", "ip", "networkRef", "actor", "action"];
 
 function trustedProxies(env) {
   try {
@@ -28,6 +29,7 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
   const retention = boundedInt(env.SECURITY_RETENTION_DAYS, 90, 7, 365);
   const rateEnabled = env.SECURITY_RATE_LIMIT_ENABLED !== "false";
   const counters = new Map();
+  const referenceSecret = env.TRAFFIC_SIGNING_SECRET || "";
   let collectionPromise;
   let lastWarning = 0;
 
@@ -90,6 +92,7 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
     const limit = download ? 120 : 20;
     const window = download ? 60000 : 900000;
     const overLimit = Boolean(limited && count(`limit:${download ? "download" : route}:${ip}`, window) > limit);
+    let pageRoute = "";
     let actor = "";
     let actionLabel = "";
     response.once("finish", () => {
@@ -99,9 +102,11 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
         status === 302 && /^\/artist-login\?error=/i.test(String(response.getHeader("location") || "")));
       const redirectDenied = status === 302 && response.getHeader("location") === "/store-manager-login";
       const kind = status === 429 ? "Rate limit" : auth ? "Authentication" : denied || redirectDenied ? "Access denied" :
-        mutation ? "Account or admin action" : download ? "Download request" : "";
-      const record = { method, route: routeLabel, status, ip: maskedPublicIp(ip), actor };
-      if (kind && count(`audit:${kind}:${ip || "unknown"}`, 60000) <= 150) write({ ...record, kind, ...(actionLabel ? { action: actionLabel } : {}) });
+        mutation ? "Account or admin action" : download ? "Download request" : pageRoute ? "Page request" : "";
+      const networkRef = ip && referenceSecret.length >= 32 ?
+        createHmac("sha256", referenceSecret).update(`security-network:${new Date().toISOString().slice(0, 10)}:${ip}`).digest("hex").slice(0, 20) : "";
+      const record = { method, route: kind === "Page request" ? pageRoute : routeLabel, status, ip: maskedPublicIp(ip), networkRef, actor };
+      if (kind && (kind === "Page request" || count(`audit:${kind}:${ip || "unknown"}`, 60000) <= 150)) write({ ...record, kind, ...(actionLabel ? { action: actionLabel } : {}) });
       if (!ip) return;
       const signals = [
         [badSignIn, "Repeated authentication failures", 5, 900000],
@@ -119,6 +124,11 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
       retryAfter: Math.ceil(window / 1000),
       identify: (session) => { if (session) actor = "Store Manager"; },
       action: (label) => { actionLabel = label; },
+      page: (route) => {
+        if (method === "GET" && !/prefetch|prerender/i.test(`${request.headers["sec-purpose"] || ""} ${request.headers.purpose || ""}`)) {
+          pageRoute = route;
+        }
+      },
     };
   }
 
@@ -139,7 +149,7 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
     const search = clean(params.get("q"), 100);
     if (search) {
       const expression = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-      query.$or = ["kind", "route", "actor", "ip", "action"].map((key) => ({ [key]: expression }));
+      query.$or = ["kind", "route", "actor", "ip", "networkRef", "action"].map((key) => ({ [key]: expression }));
       if (/^\d{3}$/.test(search)) query.$or.push({ status: Number(search) });
     }
     const events = await collection();

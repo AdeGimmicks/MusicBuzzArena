@@ -3914,7 +3914,7 @@ function cacheControlFor(ext, pathname) {
   return "no-cache";
 }
 
-async function serveStatic(request, response, adminSession) {
+async function serveStatic(request, response, adminSession, audit) {
   const url = new URL(request.url, `http://${request.headers.host}`);
   const requestedPath = decodeURIComponent(url.pathname);
   if (path.posix.normalize(requestedPath).startsWith("/data/")) {
@@ -4054,6 +4054,10 @@ async function serveStatic(request, response, adminSession) {
       file = Buffer.from(isDownload ? renderDownloadContents(html, context) : html);
     }
     if (ext === ".html") {
+      if (!/^\/(?:store-manager|artist-dashboard|traffic-verification|.*-reset-password|artist-verify)/i.test(pathname)) {
+        // Use the resolved page type so arbitrary URL segments and query strings never enter the audit log.
+        audit.page(hubCategory ? requestedPath : pathname);
+      }
       if (PUBLIC_CATALOG_PAGES.has(pathname)) {
         try {
           const artistId = url.searchParams.has("release") && pathname === "/videos.html" ? null : context?.artistId;
@@ -4468,7 +4472,7 @@ async function handleRequest(request, response) {
       return;
     }
 
-    await serveStatic(request, response, adminSession);
+    await serveStatic(request, response, adminSession, audit);
   } catch (error) {
     sendJson(response, 500, { error: error.message || "Local server error" });
   }

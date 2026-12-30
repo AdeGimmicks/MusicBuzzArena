@@ -540,7 +540,7 @@
     box.className = "analytics-panel";
     const security = name === "security";
     node("h2", security ? "Security & audit logs" : "Conversions & revenue", box);
-    node("p", security ? `Server-observed events. IP addresses are masked. Logs expire after ${initial.retention} days.` :
+    node("p", security ? `Public page requests and security events. IP addresses are masked. A network reference groups requests from the same IP on the same UTC day. Logs expire after ${initial.retention} days.` :
       "Confirmed Stripe payments. Purchases and voluntary support are totaled separately by currency. Gross amounts precede refunds and payouts.", box)
       .className = "analytics-muted";
     const form = node("form", null, box);
@@ -548,7 +548,7 @@
     select.name = security ? "kind" : "type";
     select.append(new Option("All", ""));
     for (const value of security ?
-      ["Alert", "Authentication", "Access denied", "Rate limit", "Download request", "Account or admin action"] : ["Purchase", "Support"]) {
+      ["Page request", "Alert", "Authentication", "Access denied", "Rate limit", "Download request", "Account or admin action"] : ["Purchase", "Support"]) {
       select.append(new Option(value, value));
     }
     const search = node("input", null, node("label", "Search records ", form));
@@ -588,7 +588,7 @@
       download.href = `/api/traffic/admin/${name}-export?${active}`;
       status.textContent = `${fmt(data.total)} matching records`;
       const fields = security ? [["Time (UTC)", "at"], ["Event", "kind"], ["Method", "method"],
-        ["Route", "route"], ["Status", "status"], ["IP (masked)", "ip"], ["Actor", "actor"], ["Alert", "action"]] :
+        ["Route", "route"], ["Status", "status"], ["IP (masked)", "ip"], ["Network reference", "networkRef"], ["Actor", "actor"], ["Alert", "action"]] :
         [["Time (UTC)", "at"], ["Payment", "type"], ["Artist", "artist"], ["Release", "song"],
           ["License", "license"], ["Source", "source"], ["Campaign", "campaign"], ["Amount", "amount"]];
       if (!security && data.totals.length) {

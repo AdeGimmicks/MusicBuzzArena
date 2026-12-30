@@ -499,3 +499,30 @@ test("revenue reports use confirmed transactions and keep currencies and support
   ]);
   assert.doesNotMatch(salesReport(store, new URLSearchParams(), true), /secret|private/);
 });
+
+
+test("public page security entries work with opt-out and group by trusted network", async () => {
+  const db = fakeDatabase();
+  const audit = createSecurityAudit({
+    env: { TRAFFIC_TRUSTED_PROXY_CIDRS: "10.1.0.0/16", TRAFFIC_SIGNING_SECRET: "a".repeat(48) },
+    database: async () => db,
+  });
+  const request = {
+    method: "GET", socket: { remoteAddress: "10.1.0.2" },
+    headers: { "x-forwarded-for": "8.8.8.8", "sec-gpc": "1", cookie: "mba_traffic_consent=no" },
+    url: "/download/example/sample?session_id=sensitive",
+  };
+  for (const headers of [request.headers, request.headers, { ...request.headers, "sec-purpose": "prefetch" }]) {
+    const response = Object.assign(new EventEmitter(), { statusCode: 200, getHeader: () => null });
+    audit.observe({ ...request, headers }, response, "/download/example/sample").page("/download.html");
+    response.emit("finish");
+  }
+  await eventually(() => assert.equal(db.tables.get("securityAuditEvents").size, 2));
+  const result = await audit.report(new URLSearchParams({ kind: "Page request" }), false);
+  assert.equal(result.total, 2);
+  assert.equal(result.rows[0].route, "/download.html");
+  assert.equal(result.rows[0].ip, "8.8.×.×");
+  assert.match(result.rows[0].networkRef, /^[0-9a-f]{20}$/);
+  assert.equal(result.rows[0].networkRef, result.rows[1].networkRef);
+  assert.doesNotMatch(JSON.stringify(result), /sensitive|consent|8\.8\.8\.8/);
+});
