@@ -29,7 +29,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
 const { createSecurityAudit } = require("./security-audit");
-const { createVisitorNetwork, cloudflare, normalizeIp } = require("./traffic-model");
+const { createVisitorNetwork } = require("./traffic-model");
 const { salesReport } = require("./traffic-sales");
 let MongoClient;
 let Stripe;
@@ -4129,19 +4129,6 @@ async function handleRequest(request, response) {
     if (needsManagerSession) adminSession = await getAdminSession(request);
     else if (hasManagerCookie && isAnalyticsActivity) adminSession = await getAdminSession(request).catch(() => null);
     audit.identify(adminSession);
-    if (url.searchParams.get("mba-ingress-check") === "c914cdf3-4f1b-446e-925e-fd6e324be0ca") {
-      const hops = String(request.headers["x-forwarded-for"] || "").split(",").map((hop) => hop.trim());
-      const edge = request.headers["cf-connecting-ip"];
-      const diagnostic = {
-        peer: request.socket.remoteAddress,
-        detected: Boolean(visitorNetwork(request).ip),
-        country: visitorNetwork(request).country || null,
-        hops: hops.map((hop) => hop === edge ? "edge-client" : hop === "192.0.2.80" ? "test-marker" :
-          cloudflare(normalizeIp(hop)) ? "cloudflare" : "other-hop"),
-        edge: Boolean(edge),
-      };
-      console.info("MBA ingress validation", JSON.stringify(diagnostic));
-    }
     const extraReport = /^\/api\/traffic\/admin\/(security|sales)(-export)?$/.exec(url.pathname);
     if (extraReport && request.method === "GET") {
       if (!adminSession) return sendAdminUnauthorized(response);

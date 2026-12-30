@@ -11,7 +11,7 @@ Traffic Verification counts public page requests automatically and offers option
 | `TRAFFIC_SIGNING_SECRET` | Stable secret of at least 32 characters. Generate a strong random value such as with `openssl rand -hex 32`. Rotation invalidates cookies and signed links and changes the keyed IP and click identifiers. |
 | Store Manager credentials | The existing Store Manager session authorizes both the main console and analytics. The legacy standalone traffic password does not grant access to the integrated reports. |
 | `MONGODB_URI`, `MONGODB_DB_NAME` | Existing MongoDB settings. Test with a separate database and permissions that allow index creation. |
-| `TRAFFIC_TRUSTED_PROXY_CIDRS` | Comma-separated addresses or CIDRs of **verified** proxy hops. Defaults to empty and ignores forwarded headers. See proxy setup below. |
+| `TRAFFIC_TRUSTED_PROXY_CIDRS` | Comma-separated addresses or CIDRs of **verified** proxy hops. Overrides the verified Render configuration below. Other deployments default to direct connections. |
 | `TRAFFIC_RETENTION_DAYS` | Default 90. Accepts 1 to 365. Expiration applies to new or updated records. |
 | `SECURITY_RETENTION_DAYS` | Security log retention. Defaults to 90 days and accepts 7 to 365. |
 | `SECURITY_RATE_LIMIT_ENABLED` | Defaults to true. Set to `false` to observe without blocking if validating proxy configuration. |
@@ -25,7 +25,11 @@ Traffic Verification counts public page requests automatically and offers option
 
 ### Trusted proxies
 
-Start with an empty proxy list. On staging, verify which address connects to Node and the exact chain appended by Render and any upstream proxy. Enter only the documented or independently verified proxy CIDRs in that path. The server walks the chain from the trusted socket toward the visitor and uses the first untrusted hop. It ignores raw `CF-Connecting-IP` and similar headers. If you cannot verify the topology, keep forwarded IP collection off. A recognized private or reserved IP is never sent to IPinfo. An empty list behind a reverse proxy can cause shared rate limits or unavailable visitor geolocation.
+On the `musicbusinessarena` Render service, the default ingress allowlist covers the observed rotating private peers in the 10.24–10.31 address block (`10.24.0.0/13`). This is an application-specific range inferred from live observations. Render does not publish it as a fixed ingress allocation. Use `TRAFFIC_TRUSTED_PROXY_CIDRS` to replace it if the service topology changes.
+
+The TCP peer must match the allowlist. The rightmost forwarding hop must be in the published Cloudflare proxy ranges, and the address immediately before it must match `CF-Connecting-IP`. A Cloudflare request ID is also required as a consistency check. The app ignores earlier forwarding entries and `True-Client-IP`. With no validated chain, public IP and location are left blank. These checks protect against public callers supplying client-IP headers. Keep private workspace services trusted because private traffic can bypass Cloudflare. [Render ingress](https://render.com/articles/host-pocketbase-on-render) · [Render private network](https://render.com/docs/private-network) · [Cloudflare IP ranges](https://www.cloudflare.com/ips/)
+
+Verified Cloudflare country codes feed security logs, aggregate coverage and opted-in analytics without an added service. City, region and network provider still use the existing optional geolocation configuration. Public IP is used in memory and masked for reports. The security network reference rotates daily.
 
 ### Cloudflare Turnstile
 

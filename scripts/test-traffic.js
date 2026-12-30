@@ -33,6 +33,11 @@ test("Render ingress requires a trusted connection and matching Cloudflare forwa
     "cf-connecting-ip": "8.8.8.8", "cf-ray": "a71f4d54ce5ae655-DEN", "true-client-ip": "192.0.2.80", "cf-ipcountry": "US",
   } };
   assert.deepEqual(network(request), { ip: "8.8.8.8", country: "US" });
+  const production = createVisitorNetwork({ RENDER: "true", RENDER_SERVICE_NAME: "musicbusinessarena" });
+  for (const remoteAddress of ["10.24.190.24", "10.25.88.24", "10.29.10.142", "10.31.182.144"]) {
+    assert.equal(production({ ...request, socket: { remoteAddress } }).ip, "8.8.8.8");
+  }
+  assert.equal(production({ ...request, socket: { remoteAddress: "10.32.0.1" } }).ip, "");
   assert.equal(network({ ...request, socket: { remoteAddress: "10.29.10.143" } }).ip, "");
   assert.equal(network({ ...request, headers: { ...request.headers, "cf-connecting-ip": "9.9.9.9" } }).ip, "");
   assert.equal(network({ ...request, headers: { ...request.headers, "cf-ray": "" } }).ip, "");

@@ -93,7 +93,7 @@ function createVisitorNetwork(env = process.env) {
   const renderMode = env.RENDER === "true" && env.RENDER_SERVICE_NAME === "musicbusinessarena";
   let trusted = () => false;
   try {
-    trusted = proxyList(env.TRAFFIC_TRUSTED_PROXY_CIDRS ?? (renderMode ? "10.28.0.0/14" : ""));
+    trusted = proxyList(env.TRAFFIC_TRUSTED_PROXY_CIDRS ?? (renderMode ? "10.24.0.0/13" : ""));
   } catch {
     console.warn("Invalid TRAFFIC_TRUSTED_PROXY_CIDRS. Forwarded addresses will be ignored.");
   }
@@ -246,4 +246,4 @@ function csv(rows) {
   }).join(",")).join("\r\n");
 }
 
-module.exports = { destination, clean, proxyList, visitorIp, createVisitorNetwork, cloudflare, normalizeIp, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, UTM_KEYS };
+module.exports = { destination, clean, proxyList, visitorIp, createVisitorNetwork, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, UTM_KEYS };
