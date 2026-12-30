@@ -52,3 +52,20 @@ MONGODB_COLLECTION=siteStore
 UPLOAD_DIR=/var/data/uploads
 PUBLIC_SITE_URL=https://musicbusinessarena.com
 ```
+
+### Visitor network geolocation
+
+On Render the server automatically loads the free DB-IP City Lite and ASN Lite
+monthly MMDB files into `/var/data/geoip` on the existing persistent disk.
+Set `MBA_GEOIP_DIR` to an absolute private directory to enable the same loader
+on another host. Allow HTTPS egress to `download.db-ip.com` for monthly updates.
+The server checks daily and keeps the last loaded edition if an update fails.
+Reserve about 300 MB of writable disk for downloads and monthly rotation with
+the current editions. No account, API key, or per-lookup quota applies.
+
+The lookup runs locally using the existing trusted public IP. Country, region,
+and city describe the network's estimated location. The provider is the ASN
+operator, which can be a carrier, VPN, or infrastructure company. Missing data
+stays empty. Location enrichment applies to new records. Analytics visit
+details and masked Security & Audit Logs share the same daily network
+reference. IP masking, owner verification, audit, and retention stay in effect.

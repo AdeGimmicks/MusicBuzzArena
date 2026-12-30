@@ -103,7 +103,10 @@
         The monitoring system does not collect typed text or pointer coordinates.
     </p>
     <p>
-        With permission, Cloudflare Turnstile may verify the browser, and IPinfo may
+        We use locally stored IP databases to estimate country, region, city and network
+        operator. These estimates describe the connection and may reflect a carrier
+        gateway or a VPN. The local lookup does not send visitor IP addresses to the
+        database provider. With permission, Cloudflare Turnstile may verify the browser, and IPinfo may
         receive the request IP to estimate location and network type. The monitoring
         database uses a keyed IP identifier and configured retention limits. Visitors
         can decline monitoring and continue using the site.
@@ -120,7 +123,7 @@
     <p>
         We keep separate records of public page requests, sign-in attempts, access denials, download requests,
         rate limits and account or administrative changes. Records can include a time,
-        request type, response status, masked public IP address and a daily pseudonymous network reference. These security records operate independently of optional analytics. They are available
+        request type, response status, masked public IP address, approximate IP location and network operator, and a daily pseudonymous network reference. These security records operate independently of optional analytics. They are available
         to authorized administrators for protecting and operating the service and are
         typically retained for 90 days. Where security evidence retention is enabled for
         a documented investigation need, complete verified public IP addresses for public page requests and

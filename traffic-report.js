@@ -101,7 +101,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
   const historyVisitor = workspace && params.get("history") === "true" ? clean(params.get("visitorId"), 240) : "";
   const dateFilter = historyVisitor ? { visitorId: historyVisitor } : { at: { $gte: start, $lt: endExclusive } };
   const fields = [
-    "at", "kind", "pathname", "visitorId", "sessionId", "source", "campaign", "country", "region", "city", "network", "provider", "asn",
+    "at", "kind", "pathname", "visitorId", "sessionId", "source", "campaign", "country", "region", "city", "network", "provider", "asn", "networkRef",
     "artist", "song", "platform", "activeSeconds", "firstLinkSeconds", "secondsBeforeClick", "verification", "verificationReason", "score",
     "classification", "reasons", "repeat", "browserClick", "redirectIssued",
   ];
@@ -128,7 +128,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       const isActivity = event.eventKind === "Site activity";
       const isVisit = !isClick && !isActivity;
       const verification = isClick ? event.verification : session.verification;
-      const network = isClick ? event.network : session.network;
+      const network = isClick ? event.network : event.network || session.network;
       const inferredRisk = isClick && event.classification ? event : classify(session, thresholds);
       const risk = session.server?.automation === true ?
         { ...inferredRisk, classification: "Likely Bot", reasons: [...new Set([...(inferredRisk.reasons || []), "Automation or crawler user agent"])] } :
@@ -136,14 +136,14 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       const date = event.at.toISOString();
       const source = event.source || session.source || "Unknown";
       const campaign = event.campaign || session.campaign || "";
-      const country = network?.country || session.network?.country || "Unknown";
+      const country = network?.country || (isClick && session.network?.country) || "Unknown";
       const internal = event.internal === true || session.internal === true;
       const trafficType = session.attribution?.trafficType || (isPaidTraffic(source) ? "Paid" : "Unknown");
       const row = {
         at: date, kind: event.eventKind, pathname: event.pathname, visitorId: event.visitorId, sessionId: event.sessionId,
-        source, campaign, country, region: network?.region || session.network?.region,
-        city: network?.city || session.network?.city, network: network?.type || "Unknown",
-        provider: network?.provider, asn: network?.asn, artist: event.artist, song: event.song, platform: event.platform,
+        source, campaign, country, region: network?.region || (isClick ? session.network?.region : undefined),
+        city: network?.city || (isClick ? session.network?.city : undefined), network: network?.type || (!isClick && session.network?.type) || "Unknown",
+        provider: network?.provider, asn: network?.asn, networkRef: event.networkRef, artist: event.artist, song: event.song, platform: event.platform,
         activeSeconds: event.behavior?.activeSeconds, firstLinkSeconds: event.behavior?.firstLinkSeconds,
         secondsBeforeClick: event.secondsBeforeClick,
         verification: verification?.status || "unavailable", verificationReason: verification?.reason,
@@ -158,7 +158,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
         firstTouchSource: session.firstTouch?.source === "Direct" ? null : session.firstTouch?.source,
         firstTouchCampaign: session.firstTouch?.campaign, referrer: session.attribution?.referrer, visitorType: session.visitorType,
         landingPage: session.landingPage, exitPage: session.exitPage,
-        operatingSystem: session.device?.operatingSystem, maskedIp: session.maskedIp,
+        operatingSystem: session.device?.operatingSystem, maskedIp: event.maskedIp || session.maskedIp,
         ...Object.fromEntries(UTM_KEYS.map((key) => [`utm_${key}`, session.attribution?.tags?.[key]])),
         clickSignals: Object.keys(session.attribution?.clickIds || {}).join(", "), listeningSeconds: event.listeningSeconds,
         landing: event.landing === true, device: session.device?.device, browser: session.device?.browser,

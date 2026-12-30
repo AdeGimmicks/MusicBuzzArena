@@ -6,7 +6,7 @@ const DAY = 86400000;
 const AUTH = /^(?:\/api\/(admin|artist|traffic)\/(login|logout|forgot-password|reset-password|register|verify|resend-verification)|\/artist-login(?:\.html)?)$/;
 const DOWNLOAD = /^\/api\/(claim-download|beats\/(receipt|file|download))\b/;
 const ADMIN = /^\/api\/(?:admin\/|traffic\/admin\/|beats\/(?:manager\/|settings$|upload$|stem-part$|update-legacy-prices$|generate-mp3$))|^\/api\/store$/;
-const COLUMNS = ["at", "kind", "method", "route", "status", "ip", "country", "networkRef", "actor", "action"];
+const COLUMNS = ["at", "kind", "method", "route", "status", "ip", "country", "region", "city", "provider", "asn", "networkRef", "actor", "action"];
 
 function maskedPublicIp(ip) {
   if (!isIP(ip) || nonPublic(ip)) return "";
@@ -16,7 +16,12 @@ function maskedPublicIp(ip) {
   return [parts[0] || "0", parts[1] || "0"].join(":") + "::×";
 }
 
-function createSecurityAudit({ database, env = process.env, network = createVisitorNetwork(env), evidence }) {
+function publicNetworkReference(ip, at, secret) {
+  if (secret.length < 32 || !isIP(ip) || nonPublic(ip)) return "";
+  return createHmac("sha256", secret).update(`security-network:${at.toISOString().slice(0, 10)}:${ip}`).digest("hex").slice(0, 20);
+}
+
+function createSecurityAudit({ database, env = process.env, network = createVisitorNetwork(env), evidence, locate = () => ({}) }) {
   const retention = boundedInt(env.SECURITY_RETENTION_DAYS, 90, 7, 365);
   const rateEnabled = env.SECURITY_RATE_LIMIT_ENABLED !== "false";
   const counters = new Map();
@@ -58,7 +63,10 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
 
   function write(record, ip) {
     const at = new Date();
-    const event = { ...record, _id: randomUUID(), at, expiresAt: new Date(+at + retention * DAY) };
+    const event = {
+      ...record, ...locate(ip, record.country), _id: randomUUID(), at,
+      networkRef: publicNetworkReference(ip, at, referenceSecret), expiresAt: new Date(+at + retention * DAY),
+    };
     void collection().then(async (events) => {
       await events.insertOne(event);
       await evidence?.retain(event, ip);
@@ -96,9 +104,7 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
       const redirectDenied = status === 302 && response.getHeader("location") === "/store-manager-login";
       const kind = status === 429 ? "Rate limit" : auth ? "Authentication" : denied || redirectDenied ? "Access denied" :
         mutation ? "Account or admin action" : download ? "Download request" : pageRoute ? "Page request" : "";
-      const networkRef = ip && referenceSecret.length >= 32 ?
-        createHmac("sha256", referenceSecret).update(`security-network:${new Date().toISOString().slice(0, 10)}:${ip}`).digest("hex").slice(0, 20) : "";
-      const record = { method, route: kind === "Page request" ? pageRoute : routeLabel, status, ip: maskedPublicIp(ip), country, networkRef, actor };
+      const record = { method, route: kind === "Page request" ? pageRoute : routeLabel, status, ip: maskedPublicIp(ip), country, actor };
       if (kind && (kind === "Page request" || count(`audit:${kind}:${ip || "unknown"}`, 60000) <= 150)) write({ ...record, kind, ...(actionLabel ? { action: actionLabel } : {}) }, ip);
       if (!ip) return;
       const signals = [
@@ -142,7 +148,7 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
     const search = clean(params.get("q"), 100);
     if (search) {
       const expression = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-      query.$or = ["kind", "route", "actor", "ip", "country", "networkRef", "action"].map((key) => ({ [key]: expression }));
+      query.$or = ["kind", "route", "actor", "ip", "country", "region", "city", "provider", "asn", "networkRef", "action"].map((key) => ({ [key]: expression }));
       if (/^\d{3}$/.test(search)) query.$or.push({ status: Number(search) });
     }
     const events = await collection();
@@ -163,4 +169,4 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
   return { observe, report };
 }
 
-module.exports = { createSecurityAudit, maskedPublicIp };
+module.exports = { createSecurityAudit, maskedPublicIp, publicNetworkReference };

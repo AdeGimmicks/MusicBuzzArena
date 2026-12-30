@@ -111,7 +111,7 @@
 
   const visibleFields = [
     ["Time (UTC)", "at"], ["Activity", "activity"], ["Visitor ID", "visitorId"], ["Session ID", "sessionId"],
-    ["IP (masked)", "maskedIp"], ["Country", "country"], ["Region", "region"], ["City", "city"], ["ISP", "provider"],
+    ["IP (masked)", "maskedIp"], ["Country", "country"], ["Region", "region"], ["City", "city"], ["ISP / network operator", "provider"], ["Network reference", "networkRef"],
     ["ASN", "asn"], ["Network", "network"], ["Device", "device"], ["Browser", "browser"], ["Traffic source", "source"],
     ["Campaign", "campaign"], ["Artist", "artist"], ["Song", "song"], ["Platform", "platform"], ["Page", "pathname"],
     ["Operating system", "operatingSystem"], ["Visitor status", "visitorType"], ["Traffic type", "trafficType"],
@@ -450,6 +450,15 @@
     download.href = `/api/traffic/admin/dashboard-export?${exportParams}`;
   }
 
+  function geolocationCredit(parent) {
+    const credit = node("p", "Approximate IP location and network data from ", parent);
+    credit.className = "analytics-muted";
+    const link = node("a", "DB-IP", credit);
+    link.href = "https://db-ip.com/";
+    link.className = "analytics-link";
+    credit.append(".");
+  }
+
   function render(report, view, params, api) {
     scope = params;
     fetchReport = api;
@@ -474,6 +483,7 @@
       else charts.classList.add("single-chart");
       trend(charts, report.trend);
     }
+    if (["overview", "recent", "visitors", "reports"].includes(view) && scope.get("dataset") !== "historical") geolocationCredit(root);
     if (view === "overview") {
       const row = node("div", null, root);
       row.className = "analytics-layout lower";
@@ -615,6 +625,7 @@
     node("p", security ? `Public page requests and security events. IP addresses are masked. A network reference groups requests from the same IP on the same UTC day. Logs expire after ${initial.retention} days.` :
       "Confirmed Stripe payments. Purchases and voluntary support are totaled separately by currency. Gross amounts precede refunds and payouts.", box)
       .className = "analytics-muted";
+    if (security) geolocationCredit(box);
     const form = node("form", null, box);
     const select = node("select", null, node("label", security ? "Event type " : "Payment type ", form));
     select.name = security ? "kind" : "type";
@@ -678,7 +689,8 @@
         ], data.paidCampaigns);
       }
       table(result, columns(fields).map((column) => column.key === "amount" ?
-        { ...column, format: (row) => `${row.currency} ${row.amount.toFixed(2)}` } : column), data.rows);
+        { ...column, format: (row) => `${row.currency} ${row.amount.toFixed(2)}` } : column), data.rows,
+        security ? [["Region", "region"], ["City", "city"], ["ISP / network operator", "provider"], ["ASN", "asn"]] : []);
       previous.disabled = data.page <= 1;
       next.disabled = data.page >= data.pages;
       pageLabel.textContent = `Page ${data.page} of ${data.pages}`;

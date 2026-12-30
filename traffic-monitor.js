@@ -2,7 +2,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { destination, clean, createVisitorNetwork, nonPublic, attribution, boundedInt, classify } = require("./traffic-model");
-const { maskedPublicIp } = require("./security-audit");
+const { maskedPublicIp, publicNetworkReference } = require("./security-audit");
 const { report, campaignRows } = require("./traffic-report");
 const CLIENT_ACTIVITIES = new Set([
   "listen_click", "download_click", "video_click", "streaming_click", "platform_external_click",
@@ -73,7 +73,7 @@ async function body(request, max = 48000) {
 
 class InputError extends Error {}
 
-function createTrafficMonitor({ env = process.env, database, readStore, device, fetcher = fetch, visitorNetwork = createVisitorNetwork(env) }) {
+function createTrafficMonitor({ env = process.env, database, readStore, device, fetcher = fetch, visitorNetwork = createVisitorNetwork(env), locate = () => ({}) }) {
   const secret = env.TRAFFIC_SIGNING_SECRET || "";
   const adminPassword = env.TRAFFIC_ADMIN_PASSWORD || "";
   let origin;
@@ -259,6 +259,8 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     const edge = verifiedEdge && /^[A-Z]{2}$/.test(headerCountry) && headerCountry !== "XX"
       ? { country: headerCountry, region: clean(request.headers["x-mba-geo-region"]), city: clean(request.headers["x-mba-geo-city"]) }
       : { country };
+    const geography = locate(ip, edge.country);
+    for (const [key, value] of Object.entries(edge)) if (value) geography[key] = value;
     const expiresAt = new Date(page.at + retention * DAY);
     const { sessions, visits, network, visitors } = await collections();
     const visitor = await visitors.findOneAndUpdate({ _id: session.visitor }, {
@@ -275,7 +277,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         firstTouch: visitor?.firstTouch, visitorType: visitor?.firstSessionId === session.id ? "New" : "Returning",
         landingPage: session.landingId === page.id ? page.pathname : "", startedAt: new Date(session.start),
         maskedIp: maskedPublicIp(ip), internal: page.internal,
-        device: page.device, userAgent: page.userAgent, ipId, network: { type: "Unknown", ...edge },
+        device: page.device, userAgent: page.userAgent, ipId, network: { type: "Unknown", ...geography },
         verification: { status: "unavailable" },
       },
       $max: { "server.automation": page.server.automation, lastSeenAt: at, expiresAt },
@@ -293,14 +295,14 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
       sessionId: session.id, visitorId: session.visitor, pathname: page.pathname, kind: page.kind,
       artistId: page.artistId, artist: page.artist, releaseId: page.releaseId, song: page.song, activity: page.activity,
       internal: page.internal, landing: session.landingId === page.id, at, expiresAt,
+      ...(ip && { maskedIp: maskedPublicIp(ip), networkRef: publicNetworkReference(ip, at, secret), network: geography }),
     } }, { upsert: true });
     await sessions.updateOne({ _id: session.id, $or: [{ lastPageAt: { $lte: at } }, { lastPageAt: { $exists: false } }] },
       { $set: { exitPage: page.pathname, lastPageAt: at } });
     if (page.server.automation) background(saveRisk(sessions, session.id));
-    if (inserted.upsertedCount) {
+    if (inserted.upsertedCount && env.IPINFO_TOKEN) {
       background(lookupNetwork(ip, ipId, network).then(async (result) => {
-        const fromEdge = Object.entries(edge).filter(([key, value]) => value && !result[key]);
-        await sessions.updateOne({ _id: session.id }, { $set: { network: { ...result, ...Object.fromEntries(fromEdge) } } });
+        await sessions.updateOne({ _id: session.id }, { $set: { network: { ...result, ...geography } } });
         await saveRisk(sessions, session.id);
       }));
     }

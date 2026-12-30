@@ -15,7 +15,7 @@ const CLASSES = {
 const FILTERS = ["source", "country", "region", "city", "device", "trafficType", "campaign", "artistId", "releaseId", "platform",
   "classification", "type", "visitorId", "sessionId", "reason"];
 const FIELDS = ["at", "activity", "type", "visitorId", "sessionId", "maskedIp", "country", "region", "city", "provider",
-  "asn", "network", "device", "browser", "source", "campaign", "artist", "song", "platform", "pathname", "sessionSeconds",
+  "asn", "network", "networkRef", "device", "browser", "source", "campaign", "artist", "song", "platform", "pathname", "sessionSeconds",
   "activeSeconds", "listeningSeconds", "verification", "verificationReason", "score", "classification", "reasons", "landing", "redirectIssued",
   "internal", "trafficType", "operatingSystem", "visitorType", "firstTouchSource", "firstTouchCampaign",
   "landingPage", "exitPage", "referrer", ...UTM_KEYS.map((key) => `utm_${key}`), "clickSignals"];

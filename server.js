@@ -29,6 +29,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
 const { createSecurityEvidence, investigationAccount } = require("./security-evidence");
+const { createNetworkGeolocation } = require("./network-geolocation");
 const { createSecurityAudit } = require("./security-audit");
 const { createVisitorNetwork } = require("./traffic-model");
 const { salesReport } = require("./traffic-sales");
@@ -59,6 +60,8 @@ const MONGODB_COLLECTION = process.env.MONGODB_COLLECTION || "siteStore";
 const STORE_DOCUMENT_ID = "musicbusiness-arena";
 const analyticsDatabase = async () => await connectMongo() ? mongoClient.db(MONGODB_DB_NAME) : null;
 const visitorNetwork = createVisitorNetwork();
+const geoDirectory = process.env.MBA_GEOIP_DIR || (process.env.RENDER === "true" ? "/var/data/geoip" : "");
+const geolocation = createNetworkGeolocation({ directory: geoDirectory });
 const evidenceUri = process.env.SECURITY_EVIDENCE_MONGODB_URI || "";
 const evidenceDbName = process.env.SECURITY_EVIDENCE_MONGODB_DB || "mbaSecurityEvidence";
 let evidenceClient;
@@ -74,10 +77,13 @@ const securityEvidence = createSecurityEvidence({
 if (securityEvidence.enabled) securityEvidence.initialize()
   .then(() => console.info("Restricted IP evidence storage ready"))
   .catch(() => console.warn("Restricted IP evidence storage initialization failed"));
-const securityAudit = createSecurityAudit({ database: analyticsDatabase, network: visitorNetwork, evidence: securityEvidence });
+const securityAudit = createSecurityAudit({
+  database: analyticsDatabase, network: visitorNetwork, evidence: securityEvidence, locate: geolocation.lookup,
+});
 const trafficMonitor = createTrafficMonitor({
   database: analyticsDatabase,
   visitorNetwork,
+  locate: geolocation.lookup,
   readStore,
   device: visitorDevice,
 });
@@ -3936,7 +3942,7 @@ function cacheControlFor(ext, pathname) {
 async function serveStatic(request, response, adminSession, audit) {
   const url = new URL(request.url, `http://${request.headers.host}`);
   const requestedPath = decodeURIComponent(url.pathname);
-  if (path.posix.normalize(requestedPath).startsWith("/data/")) {
+  if (/\.mmdb(?:\.|$)/i.test(requestedPath) || path.posix.normalize(requestedPath).startsWith("/data/")) {
     response.writeHead(404);
     response.end("Not found");
     return;
@@ -4544,6 +4550,7 @@ async function handleRequest(request, response) {
 ensureStorage().then(() => {
   http.createServer(handleRequest).listen(PORT, HOST, () => {
     console.log(`MusicBusiness Arena running at http://${HOST}:${PORT}`);
+    geolocation.start();
     if (MONGODB_URI && hasValidStripeSecretKey) {
       const reconcile = async () => {
         try {
