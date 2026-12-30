@@ -12,6 +12,15 @@ function evidenceError(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
+function investigationAccount(sessionAccountId, accounts, canInvestigate) {
+  if (!sessionAccountId) return null;
+  const sharedSession = sessionAccountId === "legacy-admin";
+  const account = accounts.find((item) => item.role === "store-manager" && (
+    sharedSession ? item.ownerAccount === true && item.id === "store-manager-owner" : item.id === sessionAccountId
+  ));
+  return account && canInvestigate(account.id) ? account : null;
+}
+
 function createSecurityEvidence({ database, env = process.env }) {
   const keyId = env.SECURITY_EVIDENCE_KEY_ID || "v1";
   const keys = new Map();
@@ -120,4 +129,4 @@ function createSecurityEvidence({ database, env = process.env }) {
   return { enabled, canInvestigate, retain, investigate, initialize, verifiedStorage };
 }
 
-module.exports = { createSecurityEvidence };
+module.exports = { createSecurityEvidence, investigationAccount };

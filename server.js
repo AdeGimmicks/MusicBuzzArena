@@ -28,7 +28,7 @@ const fsSync = require("fs");
 const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
-const { createSecurityEvidence } = require("./security-evidence");
+const { createSecurityEvidence, investigationAccount } = require("./security-evidence");
 const { createSecurityAudit } = require("./security-audit");
 const { createVisitorNetwork } = require("./traffic-model");
 const { salesReport } = require("./traffic-sales");
@@ -4148,10 +4148,6 @@ async function handleRequest(request, response) {
     if (url.pathname === "/api/traffic/admin/security-evidence" && request.method === "POST") {
       const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
       if (!adminSession) return sendAdminUnauthorized(response);
-      const accountId = adminSession.session.accountId;
-      if (!securityEvidence.canInvestigate(accountId)) {
-        return sendJsonWithHeaders(response, 403, { error: "Investigator access is required." }, headers);
-      }
       if (request.headers.origin !== requestOrigin(request)) {
         return sendJsonWithHeaders(response, 403, { error: "Same-origin request required." }, headers);
       }
@@ -4167,13 +4163,19 @@ async function handleRequest(request, response) {
         try { body = JSON.parse(Buffer.concat(chunks)); } catch {
           return sendJsonWithHeaders(response, 400, { error: "Invalid investigation request." }, headers);
         }
-        const account = (await readStore()).storeManagerAccounts.find((item) => item.id === accountId);
-        if (!account || typeof body?.password !== "string" || body.password.length > 512 ||
+        const sessionAccountId = adminSession.session.accountId;
+        const sharedSession = sessionAccountId === "legacy-admin";
+        const account = investigationAccount(sessionAccountId, (await readStore()).storeManagerAccounts, securityEvidence.canInvestigate);
+        if (!account) return sendJsonWithHeaders(response, 403, { error: "Investigator access is required." }, headers);
+        if (typeof body?.password !== "string" || !body.password || body.password.length > 512 ||
+            (sharedSession && (body.password === RETIRED_MANAGER_DEFAULT_PASSWORD || verifyAdminPassword(body.password))) ||
             !(await verifyPassword(body.password, account.passwordHash))) {
-          return sendJsonWithHeaders(response, 403, { error: "Confirm your Store Manager password." }, headers);
+          audit.action("Restricted IP verification failed");
+          const error = sharedSession ? "Enter the password for the named Store Manager owner account." : "Confirm your Store Manager password.";
+          return sendJsonWithHeaders(response, 403, { error }, headers);
         }
         audit.action(body.mode === "export" ? "Exported restricted IP evidence" : "Viewed restricted IP evidence");
-        return sendJsonWithHeaders(response, 200, await securityEvidence.investigate(accountId, body), headers);
+        return sendJsonWithHeaders(response, 200, await securityEvidence.investigate(account.id, body), headers);
       } catch (error) {
         return sendJsonWithHeaders(response, error.status || 503,
           { error: error.status ? error.message : "Security evidence is temporarily unavailable." }, headers);
@@ -4192,7 +4194,14 @@ async function handleRequest(request, response) {
             "Content-Disposition": `attachment; filename="mba-${name}.csv"` });
           return response.end(result);
         }
-        if (name === "security") result.canInvestigate = securityEvidence.canInvestigate(adminSession.session.accountId);
+        if (name === "security") {
+          const sessionAccountId = adminSession.session.accountId;
+          const account = securityEvidence.enabled
+            ? investigationAccount(sessionAccountId, (await readStore()).storeManagerAccounts, securityEvidence.canInvestigate)
+            : null;
+          result.canInvestigate = Boolean(account);
+          result.requiresOwnerVerification = Boolean(account && sessionAccountId === "legacy-admin");
+        }
         return sendJsonWithHeaders(response, 200, result, headers);
       } catch (error) {
         return sendJsonWithHeaders(response, error.status || 503,

@@ -533,16 +533,19 @@
     }
   }
 
-  function investigation(parent, api) {
+  function investigation(parent, api, requiresOwnerVerification) {
     const panel = node("details", null, parent);
     node("summary", "Restricted IP investigation", panel);
     node("p", "Use an approved security case reference and a network reference from the log. Each disclosure is audited.", panel);
+    if (requiresOwnerVerification) {
+      node("p", "Confirm the named owner’s password for each view or export. Your Store Manager session stays signed in.", panel);
+    }
     const form = node("form", null, panel);
     const inputs = [
       ["caseId", "Case reference", "text", "[A-Za-z0-9][A-Za-z0-9._-]{2,63}"],
       ["day", "Date (UTC)", "date"],
       ["networkRef", "Network reference", "text", "[a-f0-9]{20}"],
-      ["password", "Confirm Store Manager password", "password"],
+      ["password", requiresOwnerVerification ? "Confirm owner account password" : "Confirm Store Manager password", "password"],
     ];
     for (const [name, label, type, pattern] of inputs) {
       const input = node("input", null, node("label", label, form));
@@ -699,7 +702,7 @@
       for (const [key, value] of new FormData(form)) if (value.trim()) active.set(key, value.trim());
       void load(1);
     });
-    if (security && initial.canInvestigate) investigation(box, api);
+    if (security && initial.canInvestigate) investigation(box, api, initial.requiresOwnerVerification);
     show(initial);
   }
 

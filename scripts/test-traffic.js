@@ -4,7 +4,7 @@ const { finished } = require("node:stream/promises");
 const { test } = require("node:test");
 const { EventEmitter } = require("node:events");
 const { salesReport } = require("../traffic-sales");
-const { createSecurityEvidence } = require("../security-evidence");
+const { createSecurityEvidence, investigationAccount } = require("../security-evidence");
 const { createSecurityAudit } = require("../security-audit");
 const { createVisitorNetwork, attribution, destination, classify, proxyList, visitorIp, csv } = require("../traffic-model");
 const { createTrafficMonitor } = require("../traffic-monitor");
@@ -583,4 +583,17 @@ test("restricted evidence encrypts complete IPs, audits disclosures first, and r
   stored.expiresAt = new Date(Date.now() - 1000);
   assert.deepEqual((await evidence.investigate("investigator", request)).rows, []);
   assert.doesNotMatch(JSON.stringify([...db.tables.get("securityIpAccessAudit").values()]), /8\.8\.8\.8/);
+});
+
+test("shared sessions can challenge only the existing allowlisted owner for restricted evidence", () => {
+  const owner = { id: "store-manager-owner", role: "store-manager", ownerAccount: true };
+  const investigator = { id: "investigator", role: "store-manager", ownerAccount: false };
+  const accounts = [investigator, owner];
+  const allowed = (id) => ["store-manager-owner", "investigator"].includes(id);
+  assert.equal(investigationAccount("legacy-admin", accounts, allowed), owner);
+  assert.equal(investigationAccount("investigator", accounts, allowed), investigator);
+  assert.equal(investigationAccount(null, accounts, allowed), null);
+  assert.equal(investigationAccount("other", accounts, allowed), null);
+  assert.equal(investigationAccount("legacy-admin", [investigator], allowed), null);
+  assert.equal(investigationAccount("legacy-admin", accounts, (id) => id === investigator.id), null);
 });
