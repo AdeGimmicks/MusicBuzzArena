@@ -1,5 +1,6 @@
-const { clean, classify, csv, isPaidTraffic, UTM_KEYS } = require("./traffic-model");
+const { clean, classify, csv, isPaidTraffic, reportTrafficType, UTM_KEYS } = require("./traffic-model");
 const { dashboard, historicalRows, CLASSES: ACTIVITY_TYPES } = require("./traffic-dashboard");
+const { salesRows } = require("./traffic-sales");
 const DAY = 86400000;
 const CLASSES = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
 const MAX_EVENTS = 100000;
@@ -61,6 +62,14 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
   const endExclusive = new Date(+end + DAY);
   if (+end < +start) invalid("The end date must be on or after the start date.");
   if (!workspace && +endExclusive - +start > 93 * DAY) invalid("Choose a range of up to 93 UTC days");
+  let sales = [];
+  if (workspace?.store && !workspace.historical && params.get("performance") === "true") {
+    const saleParams = new URLSearchParams(params);
+    saleParams.set("start", start.toISOString().slice(0, 10));
+    saleParams.set("end", end.toISOString().slice(0, 10));
+    saleParams.delete("type");
+    sales = salesRows(workspace.store, saleParams);
+  }
   if (workspace?.historical) {
     const rows = historicalRows(workspace.events);
     return dashboard(rows.filter((row) => Date.parse(row.at) >= +start && Date.parse(row.at) < +endExclusive), params, exportMode, rows);
@@ -138,7 +147,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       const campaign = event.campaign || session.campaign || "";
       const country = network?.country || (isClick && session.network?.country) || "Unknown";
       const internal = event.internal === true || session.internal === true;
-      const trafficType = session.attribution?.trafficType || (isPaidTraffic(source) ? "Paid" : "Unknown");
+      const trafficType = reportTrafficType(source, session.attribution?.trafficType);
       const row = {
         at: date, kind: event.eventKind, pathname: event.pathname, visitorId: event.visitorId, sessionId: event.sessionId,
         source, campaign, country, region: network?.region || (isClick ? session.network?.region : undefined),
@@ -209,7 +218,7 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
     await combined.close();
   }
   const campaignMode = Boolean(workspace && params.get("campaignReport") === "true");
-  const view = workspace && !campaignMode ? dashboard(rows, params, exportMode) : null;
+  const view = workspace && !campaignMode ? dashboard(rows, params, exportMode, null, sales) : null;
   const campaignExport = campaignMode && exportMode;
   if (workspace && !campaignMode) return view;
   if (exportMode && !campaignExport) return csv([fields, ...rows]);

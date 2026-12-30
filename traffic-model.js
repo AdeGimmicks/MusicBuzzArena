@@ -115,6 +115,10 @@ function createVisitorNetwork(env = process.env) {
   };
 }
 
+function reportTrafficType(source, recorded) {
+  return isPaidTraffic(source) ? "Paid" : recorded || "Unknown";
+}
+
 function isPaidTraffic(source) {
   return / Ads(?: \(placement unknown\))?$/.test(source || "") || source === "Other paid traffic";
 }
@@ -141,12 +145,12 @@ function attribution(url, referer, digest) {
   const host = referrer ? new URL(referrer).hostname : "";
   const own = (domain) => host === domain || host.endsWith(`.${domain}`);
   const sourceTag = (tags.source || "").toLowerCase();
-  const paid = /^(cpc|ppc|paid(?:[-_ ]?social|[-_ ]?search)?|ads|display|cpm|cpa|cpv|retargeting)$/i.test(tags.medium || "");
-  const tiktok = ["tiktok", "tik_tok"].includes(sourceTag) || (!sourceTag && own("tiktok.com"));
+  const paid = /^(cpc|ppc|paid(?:[-_ ]?(?:social|search|video))?|social[-_ ]?paid|ads|display|cpm|cpa|cpv|retargeting)$/i.test(tags.medium || "");
+  const tiktok = ["tiktok", "tik_tok", "tiktok_ads"].includes(sourceTag) || (!sourceTag && own("tiktok.com"));
   const microsoft = ["bing", "microsoft", "microsoft_ads"].includes(sourceTag) || (!sourceTag && own("bing.com"));
   const platforms = [
     ["YouTube Music", ["youtube_music", "youtubemusic"], ["music.youtube.com"]],
-    ["YouTube", ["youtube", "youtu.be"], ["youtube.com", "youtu.be"]],
+    ["YouTube", ["youtube", "youtu.be", "youtube_ads"], ["youtube.com", "youtu.be"]],
     ["Spotify", ["spotify"], ["spotify.com", "spotify.link"]],
     ["Apple Music", ["apple_music", "applemusic", "apple"], ["music.apple.com"]],
     ["Audiomack", ["audiomack"], ["audiomack.com"]],
@@ -157,22 +161,23 @@ function attribution(url, referer, digest) {
     ["Pandora", ["pandora"], ["pandora.com"]], ["iHeartRadio", ["iheartradio"], ["iheart.com"]],
     ["LinkedIn", ["linkedin"], ["linkedin.com"]], ["Snapchat", ["snapchat", "snap"], ["snapchat.com"]],
     ["Pinterest", ["pinterest"], ["pinterest.com"]], ["Reddit", ["reddit"], ["reddit.com"]],
-    ["X", ["x", "twitter"], ["x.com", "twitter.com", "t.co"]],
+    ["X", ["x", "twitter", "x_ads", "twitter_ads"], ["x.com", "twitter.com", "t.co"]],
     ["WhatsApp", ["whatsapp"], ["whatsapp.com", "wa.me"]],
   ];
   const platform = platforms.find(([, aliases]) => aliases.includes(sourceTag)) ||
     (!sourceTag && platforms.find(([, , domains]) => domains.some(own)));
-  const instagram = ["ig", "instagram"].includes(sourceTag) || (!sourceTag && own("instagram.com"));
-  const facebook = ["fb", "facebook"].includes(sourceTag) || (!sourceTag && (own("facebook.com") || own("fb.com")));
-  const google = sourceTag === "google" || (!sourceTag && /^([\w-]+\.)*google\.(com|[a-z]{2}|co\.[a-z]{2})$/.test(host));
+  const instagram = ["ig", "instagram", "instagram_ads"].includes(sourceTag) || (!sourceTag && own("instagram.com"));
+  const facebook = ["fb", "facebook", "facebook_ads"].includes(sourceTag) || (!sourceTag && (own("facebook.com") || own("fb.com")));
+  const google = ["google", "google_ads", "adwords"].includes(sourceTag) || (!sourceTag && /^([\w-]+\.)*google\.(com|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(host));
   let source = "Direct";
-  if (paid && platform && sourceTag) source = platform[0] + " Ads";
+  if (paid && platform && sourceTag && /^YouTube/.test(platform[0])) source = platform[0] + " Ads";
   else if (clickIds.gclid || clickIds.gbraid || clickIds.wbraid || clickIds.dclid || (google && paid)) source = "Google Ads";
   else if (clickIds.ttclid || (tiktok && paid)) source = "TikTok Ads";
   else if (clickIds.msclkid || (microsoft && paid)) source = "Microsoft Ads";
   else if (clickIds.twclid) source = "X Ads";
   else if (clickIds.li_fat_id) source = "LinkedIn Ads";
   else if (clickIds.sccid) source = "Snapchat Ads";
+  else if (clickIds.epik) source = "Pinterest Ads";
   else if (clickIds.rdt_cid) source = "Reddit Ads";
   else if (tiktok) source = "TikTok";
   else if (instagram) source = paid ? "Instagram Ads" : "Instagram";
@@ -188,7 +193,7 @@ function attribution(url, referer, digest) {
   else if (tags.medium === "organic") source = "Organic";
   const medium = (tags.medium || "").toLowerCase();
   const trafficType = isPaidTraffic(source) ? "Paid" :
-    (medium === "organic" || (!medium && ["Google", "Bing", "DuckDuckGo"].includes(source))) ? "Organic" :
+    (/^organic(?:[-_ ]?(?:search|social|video))?$/.test(medium) || (!medium && ["Google", "Bing", "DuckDuckGo"].includes(source))) ? "Organic" :
     (sourceTag === "direct" || medium === "direct" || medium === "(none)" && sourceTag === "(direct)") && !referrer ? "Direct" :
     referrer || medium === "referral" ? "Referral" : "Unknown";
   const acquired = Boolean(referrer || Object.keys(clickIds).length || tags.source || tags.medium || tags.campaign || tags.id);
@@ -246,4 +251,4 @@ function csv(rows) {
   }).join(",")).join("\r\n");
 }
 
-module.exports = { destination, clean, proxyList, visitorIp, createVisitorNetwork, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, UTM_KEYS };
+module.exports = { destination, clean, proxyList, visitorIp, createVisitorNetwork, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, reportTrafficType, UTM_KEYS };

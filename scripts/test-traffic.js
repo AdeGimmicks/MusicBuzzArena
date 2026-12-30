@@ -597,3 +597,53 @@ test("shared sessions can challenge only the existing allowlisted owner for rest
   assert.equal(investigationAccount("legacy-admin", [investigator], allowed), null);
   assert.equal(investigationAccount("legacy-admin", accounts, (id) => id === investigator.id), null);
 });
+
+test("performance groups consented traffic and delivered files with deduplicated paid sales", async () => {
+  const day = "2026-12-04";
+  const tracked = { source: "Instagram Ads", campaign: "launch", network: { country: "NG" },
+    attribution: { trafficType: "Paid" } };
+  const organic = { source: "Google", network: { country: "NG" }, attribution: { trafficType: "Organic" } };
+  const event = { visitorId: "v1", sessionId: "s1", at: new Date(day), session: tracked };
+  const db = { visits: { aggregate: () => ({
+    async *[Symbol.asyncIterator]() {
+      yield { ...event, eventKind: "Page visit" };
+      yield { ...event, eventKind: "Page visit" };
+      yield { ...event, eventKind: "Page visit", session: organic };
+      yield { ...event, eventKind: "Site activity", type: "download_click" };
+      yield { ...event, eventKind: "Site activity", type: "download_delivered" };
+      yield { ...event, eventKind: "Site activity", type: "purchase_completed" };
+    },
+    close: async () => {},
+  }) } };
+  const sale = { checkoutSessionId: "checkout1", paymentStatus: "paid", amount: 5, currency: "usd", createdAt: day,
+    analytics: { source: "Instagram Ads", campaign: "launch", country: "ng" } };
+  const workspace = { enhanced: true, store: { transactions: [
+    sale, sale, { ...sale, checkoutSessionId: "checkout2", type: "support" },
+    { ...sale, checkoutSessionId: "checkout3", paymentStatus: "open" },
+    { ...sale, checkoutSessionId: "checkout4", currency: "eur", amount: 4 },
+    { ...sale, checkoutSessionId: "checkout5", analytics: { ...sale.analytics, internal: true } },
+  ] } };
+  const params = new URLSearchParams({ start: day, end: day, group: "campaign", performance: "true", audience: "customers" });
+  const run = (exportMode = false) => report(db, params, thresholds, exportMode, false, workspace);
+  const result = await run();
+  assert.equal(result.rows.length, 2);
+  assert.deepEqual(result.rows[0], {
+    trafficType: "Paid", source: "Instagram Ads", campaign: "launch", country: "NG",
+    visits: 2, visitors: 1, downloads: 1, purchases: 2,
+    revenue: [{ currency: "EUR", amount: 4 }, { currency: "USD", amount: 5 }],
+  });
+  assert.equal(result.rows[1].trafficType, "Organic");
+  params.set("paid", "true");
+  params.set("country", "NG");
+  assert.equal((await run()).rows.length, 1);
+  assert.match(await run(true), /"EUR 4.00 \| USD 5.00"/);
+});
+
+test("worldwide acquisition recognizes paid video tags and leaves untagged placement uncertain", () => {
+  const source = (query, referrer) => attribution(new URL("https://musicbusinessarena.com/?" + query), referrer, () => "present");
+  assert.equal(source("utm_source=youtube_ads&utm_medium=paid_video&gclid=test").source, "YouTube Ads");
+  assert.equal(source("utm_source=instagram_ads&utm_medium=social_paid&fbclid=test").source, "Instagram Ads");
+  assert.equal(source("epik=test").source, "Pinterest Ads");
+  assert.equal(source("fbclid=test").trafficType, "Unknown");
+  assert.equal(source("", "https://www.google.com.ng/").trafficType, "Organic");
+});

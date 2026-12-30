@@ -1,10 +1,10 @@
-const { clean, csv, boundedInt } = require("./traffic-model");
+const { clean, csv, boundedInt, reportTrafficType } = require("./traffic-model");
 
 const FIELDS = ["at", "type", "artist", "song", "license", "source", "campaign", "trafficType",
   "country", "region", "city", "device", "currency", "amount"];
-const FILTERS = ["type", "artist", "artistId", "releaseId", "source", "campaign", "trafficType", "country", "region", "city", "device"];
+const FILTERS = ["type", "artist", "artistId", "releaseId", "source", "campaign", "trafficType", "country", "region", "city", "device", "classification"];
 
-function salesReport(store, params, exportMode = false) {
+function salesRows(store, params) {
   const start = params.get("start");
   const end = params.get("end");
   for (const value of [start, end].filter(Boolean)) {
@@ -34,21 +34,30 @@ function salesReport(store, params, exportMode = false) {
     const at = new Date(timestamp).toISOString();
     const day = at.slice(0, 10);
     const audience = params.get("audience");
-    if ((start && day < start) || (end && day > end) || (audience !== "all" &&
-      (analytics?.internal || analytics?.classification === "Likely Bot"))) continue;
+    if ((start && day < start) || (end && day > end) ||
+      (audience === "internal" ? !analytics?.internal :
+        audience === "bots" ? analytics?.internal || analytics?.classification !== "Likely Bot" :
+        audience !== "all" && (analytics?.internal || analytics?.classification === "Likely Bot"))) continue;
     const row = {
       at, amount, artistId, releaseId, artist: artists.get(artistId), song: transaction.releaseTitle,
       type: transaction.type === "support" ? "Support" : "Purchase", license: transaction.license,
       currency: clean(transaction.currency, 3).toUpperCase() || "Unknown",
       source: analytics?.source && (!["Direct", "Unknown"].includes(analytics.source) || analytics.trafficType === "Direct")
         ? analytics.source : "Source unavailable",
-      campaign: analytics?.campaign, trafficType: analytics?.trafficType || "Unknown",
-      country: analytics?.country || transaction.buyerCountry, region: analytics?.region, city: analytics?.city, device: analytics?.device,
+      campaign: analytics?.campaign, trafficType: reportTrafficType(analytics?.source, analytics?.trafficType),
+      classification: analytics?.classification || "Unverified",
+      country: clean(analytics?.country || transaction.buyerCountry, 160) || "Unknown", region: analytics?.region, city: analytics?.city, device: analytics?.device,
     };
-    if (filters.some(([key, value]) => row[key] !== value) ||
+    if (/^[a-z]{2}$/i.test(row.country)) row.country = row.country.toUpperCase();
+    if ((params.get("paid") === "true" && row.trafficType !== "Paid") || filters.some(([key, value]) => (key === "country" ? String(row[key]).toUpperCase() !== value.toUpperCase() : key === "trafficType" ? row[key].toLowerCase() !== value.toLowerCase() : row[key] !== value)) ||
       (search && !FIELDS.some((key) => String(row[key] ?? "").toLowerCase().includes(search)))) continue;
     rows.push(row);
   }
+  return rows;
+}
+
+function salesReport(store, params, exportMode = false) {
+  const rows = salesRows(store, params);
   rows.sort((left, right) => right.at.localeCompare(left.at));
   if (exportMode) return csv([FIELDS, ...rows.map((row) => FIELDS.map((key) => row[key]))]);
   const totals = new Map();
@@ -77,4 +86,4 @@ function salesReport(store, params, exportMode = false) {
     total: rows.length, page, pages };
 }
 
-module.exports = { salesReport };
+module.exports = { salesReport, salesRows };

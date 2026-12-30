@@ -3627,7 +3627,7 @@ function downloadFilename(release, filePath) {
   return `${slugify(release.title || "song")}${extension}`;
 }
 
-async function claimPaidDownload(request, response, url) {
+async function claimPaidDownload(request, response, url, internal) {
   const result = await paidDownloadPurchase(url.searchParams.get("session_id"), url.searchParams.get("release"));
   if (result.status !== 200) {
     sendJson(response, result.status, { error: result.error });
@@ -3644,6 +3644,13 @@ async function claimPaidDownload(request, response, url) {
     return;
   }
 
+  response.once("finish", () => {
+    if ([200, 303].includes(response.statusCode)) trafficMonitor.recordActivity(request, {
+      type: "download_delivered", activity: "Delivered music download", pathname: url.pathname,
+      artistId: release.artistId, artist: store.artists.find((artist) => artist.id === release.artistId)?.name,
+      releaseId: release.id, song: release.title, dedupeId: transaction.checkoutSessionId,
+    }, internal);
+  });
   if (/^https?:\/\//i.test(release.audioUrl || "")) {
     transaction.downloaded = true;
     transaction.downloadedAt = new Date().toISOString();
@@ -4214,14 +4221,6 @@ async function handleRequest(request, response) {
           { error: error.status ? error.message : "The report is temporarily unavailable." }, { "Cache-Control": "no-store" });
       }
     }
-    if (url.pathname === "/api/claim-download" && request.method === "GET") {
-      response.once("finish", () => {
-        if ([200, 206, 303].includes(response.statusCode)) trafficMonitor.recordActivity(request, {
-          type: "download_delivered", activity: "Delivered music download", pathname: url.pathname,
-          releaseId: (url.searchParams.get("release") || "").slice(0, 120),
-        }, Boolean(adminSession));
-      });
-    }
     if (analyticsAdminApi && url.pathname.endsWith("/logout") && request.method === "POST") {
       redirect(response, "/api/admin/logout", 307);
       return;
@@ -4339,7 +4338,7 @@ async function handleRequest(request, response) {
     }
 
     if (url.pathname === "/api/claim-download" && request.method === "GET") {
-      await claimPaidDownload(request, response, url);
+      await claimPaidDownload(request, response, url, Boolean(adminSession));
       return;
     }
 

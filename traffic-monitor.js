@@ -607,11 +607,12 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         if (workspace) {
           const historical = url.searchParams.get("dataset") === "historical";
           const exportMode = route.endsWith("-export");
+          const store = !historical && url.searchParams.get("performance") === "true" ? await readStore() : null;
           const result = await report(historical ? null : await collections(), url.searchParams, thresholds, exportMode, aggregateEnabled,
-            historical ? { historical, events: (await readStore()).visitorEvents || [] } : { enhanced: true });
+            historical ? { historical, events: (await readStore()).visitorEvents || [] } : { enhanced: true, store });
           const visitMonth = url.searchParams.get("month");
           const monthSuffix = /^\d{4}-(0[1-9]|1[0-2])$/.test(visitMonth || "") ? `-${visitMonth}` : "";
-          const filename = url.searchParams.get("type") === "visit" ? `website-visits${monthSuffix}.csv` : "analytics-records.csv";
+          const filename = url.searchParams.get("performance") === "true" ? "traffic-performance.csv" : url.searchParams.get("type") === "visit" ? `website-visits${monthSuffix}.csv` : "analytics-records.csv";
           reply(response, 200, result, exportMode ? {
             "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${filename}"`,
           } : {});

@@ -1,5 +1,7 @@
 const { isIP } = require("node:net");
-const { clean, csv, isPaidTraffic, attribution, UTM_KEYS } = require("./traffic-model");
+const { clean, csv, isPaidTraffic, reportTrafficType, attribution, UTM_KEYS } = require("./traffic-model");
+
+const { performanceReport } = require("./traffic-performance");
 
 const LEVELS = ["Likely Human", "Suspicious", "Likely Bot", "Unverified"];
 const PLATFORMS = {
@@ -109,21 +111,27 @@ function groups(rows, key) {
   for (const row of rows) {
     const value = key === "day" ? row.at.slice(0, 10) : key === "month" ? row.at.slice(0, 7) : row[key];
     if (!value) continue;
-    if (!counts.has(value)) counts.set(value, { value, count: 0, humans: 0 });
+    if (!counts.has(value)) counts.set(value, { value, count: 0, humans: 0, ...(key === "day" ? { paid: 0, organic: 0 } : {}) });
     const group = counts.get(value);
     group.count++;
     if (row.classification === "Likely Human") group.humans++;
+    if (key === "day" && row.trafficType === "Paid") group.paid++;
+    if (key === "day" && row.trafficType === "Organic") group.organic++;
   }
   return [...counts.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
 
-function dashboard(rows, params, exportMode = false, historyRows = null) {
+function dashboard(rows, params, exportMode = false, historyRows = null, sales = []) {
   const withReadableSource = (row) => !row.source || ["Direct", "Unknown", "Unverified", "Internal"].includes(row.source) && row.trafficType !== "Direct"
     ? { ...row, source: "Source unavailable" } : row;
-  rows = rows.map(withReadableSource);
-  if (historyRows) historyRows = historyRows.map(withReadableSource);
+  const readable = (row) => withReadableSource({ ...row, trafficType: reportTrafficType(row.source, row.trafficType) });
+  rows = rows.map(readable);
+  if (historyRows) historyRows = historyRows.map(readable);
   // Visitor history covers all retained records for the visitor in this dataset.
   const history = params.get("history") === "true" && Boolean(clean(params.get("visitorId"), 240));
+  if (params.get("performance") === "true") {
+    return performanceReport(filterRows(rows, params), sales, params, exportMode);
+  }
   const filtered = filterRows(rows, params);
   const visits = filtered.filter((row) => row.type === "visit");
   const classification = clean(params.get("classification"), 240);

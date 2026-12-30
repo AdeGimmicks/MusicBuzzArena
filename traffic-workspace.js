@@ -28,9 +28,9 @@
     return button;
   }
 
-  function table(parent, columns, records, detailFields = []) {
+  function table(parent, columns, records, detailFields = [], mobileCards = false) {
     const frame = node("div", null, parent);
-    const recordTable = columns.some(({ key }) => key === "at");
+    const recordTable = mobileCards || columns.some(({ key }) => key === "at");
     frame.className = recordTable ? "traffic-table traffic-record-table" : "traffic-table";
     if (!records.length) {
       node("p", "No matching records.", frame).className = "analytics-muted";
@@ -251,37 +251,46 @@
     });
   }
 
-  function trend(parent, data) {
+  function trend(parent, data, acquisition = false) {
     const box = panel(parent, "Visits Over Time");
     if (!data.length) { node("p", "No matching page visits.", box); return; }
     const days = [...data].sort((a, b) => a.value.localeCompare(b.value));
     const art = svg("svg", { viewBox: "0 0 640 196", class: "trend-svg", role: "group", "aria-label": "Daily page visits" }, box);
     const max = Math.max(...days.map((day) => day.count), 1);
-    const x = (i) => 45 + i * 565 / Math.max(days.length - 1, 1);
+    const firstDay = Date.parse(days[0].value);
+    const span = Math.max(Date.parse(days.at(-1).value) - firstDay, 1);
+    const x = (i) => 45 + (Date.parse(days[i].value) - firstDay) * 565 / span;
     const y = (n) => 165 - n * 142 / max;
     for (const f of [0, .25, .5, .75, 1]) {
       svg("line", { x1: 45, x2: 610, y1: y(max * f), y2: y(max * f), stroke: "#e4ddd0" }, art);
       svg("text", { x: 39, y: y(max * f) + 3, "text-anchor": "end", fill: "#59554d", "font-size": 10 }, art).textContent = Math.round(max * f);
     }
     const series = [["count", "#8a5b00"]];
-    if (scope.get("dataset") !== "historical") series.push(["humans", "#238150"]);
+    if (acquisition) series.push(["paid", "#7245ba"], ["organic", "#238150"]);
+    else if (scope.get("dataset") !== "historical") series.push(["humans", "#238150"]);
+    const seriesLabels = { count: "All visits", paid: "Paid visits", organic: "Organic visits", humans: "Likely human visits" };
     for (const [key, color] of series) {
       const points = days.map((day, index) => `${x(index)},${y(day[key])}`);
       if (key === "count" && days.length > 1) svg("polygon", { points: `45,165 ${points.join(" ")} 610,165`, fill: "#e8b315", opacity: ".26" }, art);
       svg("polyline", { points: points.join(" "), fill: "none", stroke: color, "stroke-width": 2.5 }, art);
       days.forEach((day, index) => {
-        const description = key === "humans" ? "likely human visits" : "visits";
+        const description = seriesLabels[key];
         const dot = svg("circle", { cx: x(index), cy: y(day[key]), r: 4, fill: color }, art);
         svg("title", {}, dot).textContent = `${day.value} · ${fmt(day[key])} ${description}`;
         svgAction(dot, `${day.value}, ${day[key]} ${description}`, () => open(`${day.value} · ${description}`, {
           type: "visit", day: day.value, ...(key === "humans" ? { classification: "Likely Human" } : {}),
+          ...(key === "paid" || key === "organic" ? { trafficType: key === "paid" ? "Paid" : "Organic" } : {}),
         }));
       });
     }
     const notes = node("div", null, box);
     notes.className = "chart-notes";
     node("span", `${days[0].value} – ${days.at(-1).value} UTC`, notes);
-    node("span", series.length === 1 ? "● Visits" : "● Visits   ● Likely human visits", notes);
+    for (const [key, color] of series) {
+      const label = node("span", null, notes);
+      node("span", "● ", label).style.color = color;
+      label.append(seriesLabels[key]);
+    }
   }
 
   function breakdown(parent, label, key, records) {
@@ -405,6 +414,7 @@
     const box = panel(parent, "Recorded Activity", "Choose an activity to see the matching records.");
     const actions = [
       ["visit", "Page visits"], ["external", "External link clicks"], ["embed", "Embedded player opens"],
+      ["download_delivered", "Download deliveries"], ["download_click", "Download button clicks"],
       ["play", "Playback starts"], ["pause", "Playback pauses"], ["resume", "Playback resumes"],
       ["progress", "Playback progress records"], ["complete", "Playback completions"], ["legacy-link", "Earlier link records"],
     ];
@@ -450,6 +460,76 @@
     download.href = `/api/traffic/admin/dashboard-export?${exportParams}`;
   }
 
+  function performance(parent, params, api, initialGroup) {
+    const historical = params.get("dataset") === "historical";
+    const box = panel(parent, "Traffic and conversion performance", historical
+      ? "Earlier records show recorded visits and unique browsers. Purchase and delivery attribution is unavailable for this dataset."
+      : "Visits count page views. Unique visitors count browsers within each row. Download deliveries are server-recorded files or download handoffs. Purchases are confirmed payments. Gross revenue is shown before refunds and payouts, by currency.");
+    if (!historical) node("p", "Traffic requires analytics consent. Purchases without attribution can appear under Source unavailable. This summary covers all outcome types.", box).className = "analytics-muted";
+    const controls = node("div", null, box);
+    controls.className = "chart-notes";
+    const select = node("select", null, node("label", "Group by ", controls));
+    select.append(new Option("Channel", "channel"), new Option("Source", "source"),
+      new Option("Country", "country"), new Option("Campaign and country", "campaign"));
+    select.value = initialGroup;
+    const exportLink = node("a", "Download performance CSV", controls);
+    exportLink.className = "analytics-link";
+    const output = node("div", null, box);
+    const count = node("p", null, box);
+    count.className = "analytics-muted";
+    count.setAttribute("role", "status");
+    const pager = node("div", null, box);
+    pager.className = "detail-pages";
+    const labels = { trafficType: "Channel", source: "Source / platform", country: "Country", campaign: "Campaign" };
+    let sequence = 0;
+
+    async function load() {
+      const id = ++sequence;
+      const query = new URLSearchParams(params);
+      query.delete("type");
+      query.delete("platform");
+      query.set("performance", "true");
+      query.set("group", select.value);
+      exportLink.href = `/api/traffic/admin/dashboard-export?${query}`;
+      count.textContent = "Loading performance…";
+      output.replaceChildren();
+      pager.replaceChildren();
+      try {
+        const { keys, rows } = await api(`admin/dashboard?${query}`);
+        if (id !== sequence || !output.isConnected) return;
+        const pageSize = 20;
+        function show(page) {
+          output.replaceChildren();
+          pager.replaceChildren();
+          const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+          table(output, [
+            ...columns(keys.map((key) => [labels[key], key])),
+            { label: "Visits", format: (row) => fmt(row.visits) },
+            { label: "Unique visitors", format: (row) => fmt(row.visitors) },
+            ...(!historical ? [
+              { label: "Download deliveries", format: (row) => fmt(row.downloads) },
+              { label: "Purchases", format: (row) => fmt(row.purchases) },
+              { label: "Gross revenue", format: (row) => row.revenue.map(({ currency, amount }) =>
+                new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount) + " " + currency
+              ).join(" · ") },
+            ] : []),
+          ], rows.slice((page - 1) * pageSize, page * pageSize), [], true);
+          count.textContent = `${fmt(rows.length)} groups`;
+          if (pages < 2) return;
+          action("Previous", () => show(page - 1), pager, "analytics-button").disabled = page === 1;
+          node("span", `Page ${page} of ${pages}`, pager);
+          action("Next", () => show(page + 1), pager, "analytics-button").disabled = page === pages;
+        }
+        show(1);
+      } catch (error) {
+        if (id === sequence) count.textContent = error.message;
+      }
+    }
+
+    select.addEventListener("change", load);
+    void load();
+  }
+
   function geolocationCredit(parent) {
     const credit = node("p", "Approximate IP location and network data from ", parent);
     credit.className = "analytics-muted";
@@ -481,10 +561,11 @@
       charts.className = "analytics-layout charts";
       if (scope.get("dataset") === "verification") donut(charts, s);
       else charts.classList.add("single-chart");
-      trend(charts, report.trend);
+      trend(charts, report.trend, view === "overview");
     }
     if (["overview", "recent", "visitors", "reports"].includes(view) && scope.get("dataset") !== "historical") geolocationCredit(root);
     if (view === "overview") {
+      performance(root, params, api, "source");
       const row = node("div", null, root);
       row.className = "analytics-layout lower";
       breakdown(row, "Traffic sources", "source", report.sources);
@@ -533,6 +614,8 @@
         { label: "Reason", key: "value", click: (row) => open(row.value, { detail: "qualityReason", qualityReason: row.value }) },
         { label: "Visitors", key: "count", click: (row) => open(row.value, { detail: "qualityReason", qualityReason: row.value }) },
       ], report.reasons);
+    } else if (view === "campaigns") {
+      performance(root, params, api, "campaign");
     } else if (view === "reports") {
       activitySummary(root, s.typeCounts);
       requestTotals(root, params, api);
@@ -639,7 +722,7 @@
     search.type = "search";
     search.maxLength = 100;
     if (!security) {
-      for (const [key, label] of [["source", "Traffic source"], ["campaign", "Campaign"], ["country", "Country code"], ["region", "Region"], ["city", "City"], ["device", "Device"], ["artist", "Artist name"]]) {
+      for (const [key, label] of [["source", "Traffic source"], ["campaign", "Campaign"], ["trafficType", "Channel"], ["country", "Country code"], ["region", "Region"], ["city", "City"], ["device", "Device"], ["artist", "Artist name"]]) {
         const input = node("input", null, node("label", label + " ", form));
         input.name = key;
         input.maxLength = 120;
@@ -673,7 +756,7 @@
       const fields = security ? [["Time (UTC)", "at"], ["Event", "kind"], ["Method", "method"],
         ["Route", "route"], ["Status", "status"], ["IP (masked)", "ip"], ["Country", "country"], ["Network reference", "networkRef"], ["Actor", "actor"], ["Alert", "action"]] :
         [["Time (UTC)", "at"], ["Payment", "type"], ["Artist", "artist"], ["Release", "song"],
-          ["License", "license"], ["Source", "source"], ["Campaign", "campaign"], ["Amount", "amount"]];
+          ["License", "license"], ["Source", "source"], ["Channel", "trafficType"], ["Campaign", "campaign"], ["Country", "country"], ["Amount", "amount"]];
       if (!security && data.totals.length) {
         const totalList = node("ul", null, result);
         for (const total of data.totals) node("li",
