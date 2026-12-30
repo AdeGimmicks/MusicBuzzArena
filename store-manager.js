@@ -1538,7 +1538,7 @@ function filteredVisitorEvents(events, options = {}) {
     if (exactDate) {
       if (visitorActivityDateKey(event.createdAt) !== exactDate) return false;
     } else if (cutoff && new Date(event.createdAt || 0).getTime() < cutoff) return false;
-    if (!options.ignoreSource && source && event.source !== source) return false;
+    if (!options.ignoreSource && source && (event.source || "Direct") !== source) return false;
     if (!query) return true;
     return [event.ipAddress, event.visitorId, event.sessionId, event.source, event.country, event.region, event.city, event.artistName, event.releaseTitle, event.platformName, event.activity, event.pagePath]
       .some((value) => String(value || "").toLowerCase().includes(query));
@@ -1703,7 +1703,7 @@ function renderVisitorSourceCards(items, totalEvents) {
   ];
   container.innerHTML = cards.length
     ? cards.map((item) => `
-        <button class="visitor-source-card${selected === item.value ? " is-active" : ""}" type="button" data-visitor-source="${escapeAttr(item.value)}">
+        <button class="visitor-source-card${selected === item.value ? " is-active" : ""}" type="button" data-visitor-source="${escapeAttr(item.value)}" aria-controls="analyticsVisitorActivity" aria-pressed="${selected === item.value}">
           <strong>${escapeText(item.title)} Visitors</strong>
           <span>${item.visits} visit${item.visits === 1 ? "" : "s"}</span>
           <small>${item.uniqueVisitors} unique visitor${item.uniqueVisitors === 1 ? "" : "s"}</small>
@@ -2711,6 +2711,12 @@ document.querySelector("#analyticsTrafficSourceBreakdown")?.addEventListener("cl
   if (!sourceButton || !visitorSourceSelect) return;
   visitorSourceSelect.value = sourceButton.dataset.visitorSource || "";
   renderAnalytics();
+  const activity = document.querySelector("#analyticsVisitorActivity");
+  if (activity) {
+    activity.open = true;
+    activity.querySelector("summary")?.focus({ preventScroll: true });
+    activity.scrollIntoView({ block: "start" });
+  }
 });
 
 function showManagerSectionFromHash() {
