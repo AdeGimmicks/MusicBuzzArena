@@ -2719,12 +2719,25 @@ document.querySelector("#analyticsTrafficSourceBreakdown")?.addEventListener("cl
   }
 });
 
+const trafficSourcesLink = document.querySelector("#managerTrafficSourcesLink");
+
 function showManagerSectionFromHash() {
   const requested = window.location.hash.slice(1);
+  const breakdown = requested === "trafficSourceBreakdown" && document.getElementById(requested);
+  trafficSourcesLink?.classList.toggle("is-active", Boolean(breakdown));
+  if (breakdown) {
+    showManagerSection("managerAnalytics");
+    breakdown.open = true;
+    breakdown.scrollIntoView({ block: "start" });
+    return;
+  }
   showManagerSection(managerSections.some((section) => section.id === requested) ? requested : "managerDashboard");
 }
 
 window.addEventListener("hashchange", showManagerSectionFromHash);
+trafficSourcesLink?.addEventListener("click", () => {
+  if (window.location.hash === trafficSourcesLink.hash) showManagerSectionFromHash();
+});
 managerNavLinks.forEach((link) => {
   link.addEventListener("click", () => showManagerSection(link.dataset.managerSection));
 });
