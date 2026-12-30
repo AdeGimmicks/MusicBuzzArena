@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { destination, clean, proxyList, visitorIp, nonPublic, attribution, boundedInt, classify } = require("./traffic-model");
+const { destination, clean, createVisitorNetwork, nonPublic, attribution, boundedInt, classify } = require("./traffic-model");
 const { maskedPublicIp } = require("./security-audit");
 const { report, campaignRows } = require("./traffic-report");
 const CLIENT_ACTIVITIES = new Set([
@@ -73,15 +73,13 @@ async function body(request, max = 48000) {
 
 class InputError extends Error {}
 
-function createTrafficMonitor({ env = process.env, database, readStore, device, fetcher = fetch }) {
+function createTrafficMonitor({ env = process.env, database, readStore, device, fetcher = fetch, visitorNetwork = createVisitorNetwork(env) }) {
   const secret = env.TRAFFIC_SIGNING_SECRET || "";
   const adminPassword = env.TRAFFIC_ADMIN_PASSWORD || "";
   let origin;
-  let trusted = () => false;
   try {
     origin = new URL(env.TRAFFIC_ORIGIN);
     if (!["https:", "http:"].includes(origin.protocol) || origin.username || origin.password) throw new Error();
-    trusted = proxyList(env.TRAFFIC_TRUSTED_PROXY_CIDRS || "");
   } catch {
     origin = null;
   }
@@ -188,9 +186,8 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
   }
 
   function networkDetails(request) {
-    const candidate = visitorIp(request, trusted);
-    const ip = candidate && !nonPublic(candidate) ? candidate : "";
-    return { ip, ipId: ip ? digest(`address:${ip}`) : "" };
+    const { ip, country } = visitorNetwork(request);
+    return { ip, country, ipId: ip ? digest(`address:${ip}`) : "" };
   }
 
   async function lookupNetwork(ip, ipId, cache) {
@@ -254,14 +251,14 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
 
   async function savePage(session, page, request) {
     if (!rate(`session-pages:${session.id}`, 120, 60000)) return;
-    const { ip, ipId } = networkDetails(request);
+    const { ip, ipId, country } = networkDetails(request);
     const at = new Date(page.at);
     const headerCountry = clean(request.headers["cf-ipcountry"], 2).toUpperCase();
     const proof = clean(request.headers["x-mba-country-proof"], 256);
     const verifiedEdge = edgeSecret.length >= 32 && equal(proof, edgeSecret);
     const edge = verifiedEdge && /^[A-Z]{2}$/.test(headerCountry) && headerCountry !== "XX"
       ? { country: headerCountry, region: clean(request.headers["x-mba-geo-region"]), city: clean(request.headers["x-mba-geo-city"]) }
-      : {};
+      : { country };
     const expiresAt = new Date(page.at + retention * DAY);
     const { sessions, visits, network, visitors } = await collections();
     const visitor = await visitors.findOneAndUpdate({ _id: session.visitor }, {
@@ -340,7 +337,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
       const countryHeader = clean(request.headers["cf-ipcountry"], 8).toUpperCase();
       const edgeProof = clean(request.headers["x-mba-country-proof"], 256);
       const country = edgeSecret.length >= 32 && equal(edgeProof, edgeSecret) && /^[A-Z]{2}$/.test(countryHeader) && countryHeader !== "XX"
-        ? countryHeader : "Unknown";
+        ? countryHeader : visitorNetwork(request).country || "Unknown";
       response.once("finish", () => {
         if (response.statusCode === 200) background(saveCoverage(page, consent === "yes", country));
       });

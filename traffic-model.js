@@ -33,7 +33,14 @@ function clean(value, max = 120) {
 
 function normalizeIp(value) {
   const ip = clean(value, 100).replace(/^::ffff:(?=\d)/i, "");
-  return net.isIP(ip) ? ip : "";
+  if (net.isIP(ip) === 4) return ip;
+  if (net.isIP(ip) !== 6 || ip.includes("%")) return "";
+  const canonical = new URL(`http://[${ip}]`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([a-f0-9]+):([a-f0-9]+)$/.exec(canonical);
+  if (!mapped) return canonical;
+  const high = Number.parseInt(mapped[1], 16);
+  const low = Number.parseInt(mapped[2], 16);
+  return [high >> 8, high & 255, low >> 8, low & 255].join(".");
 }
 
 function proxyList(entries) {
@@ -55,15 +62,57 @@ function proxyList(entries) {
 const nonPublic = proxyList("0.0.0.0/8,10.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,192.0.0.0/24,192.0.2.0/24,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24,224.0.0.0/3,::,::1,fc00::/7,fe80::/10,ff00::/8,2001:db8::/32");
 
 function visitorIp(request, trusted) {
-  let address = normalizeIp(request.socket.remoteAddress);
+  const address = normalizeIp(request.socket.remoteAddress);
   if (!trusted(address)) return address;
-  const forwarded = clean(request.headers["x-forwarded-for"], 2048).split(",");
+  const forwarded = forwardingChain(request);
   for (let index = forwarded.length - 1; index >= 0; index--) {
     const hop = normalizeIp(forwarded[index]);
     if (!hop) return "";
     if (!trusted(hop)) return hop;
   }
   return "";
+}
+
+function forwardingChain(request) {
+  const value = request.headers["x-forwarded-for"];
+  return typeof value === "string" && value.length <= 2048 ? value.split(",") : [];
+}
+
+// Cloudflare's published proxy ranges. These are checked only for the
+// rightmost forwarded hop, after the TCP peer has matched Render's allowlist.
+const cloudflare = proxyList([
+  "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+  "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+  "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+  "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+  "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
+  "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+].join(","));
+
+function createVisitorNetwork(env = process.env) {
+  const renderMode = env.RENDER === "true" && env.RENDER_SERVICE_NAME === "musicbusinessarena";
+  let trusted = () => false;
+  try {
+    // The production peer was measured on the live service. Do not infer
+    // trust for the rest of the Render private network from this address.
+    trusted = proxyList(env.TRAFFIC_TRUSTED_PROXY_CIDRS ?? (renderMode ? "10.29.10.142/32" : ""));
+  } catch {
+    console.warn("Invalid TRAFFIC_TRUSTED_PROXY_CIDRS. Forwarded addresses will be ignored.");
+  }
+  return (request) => {
+    const peer = normalizeIp(request.socket.remoteAddress);
+    if (!renderMode) {
+      const ip = visitorIp(request, trusted);
+      return { ip: ip && !nonPublic(ip) ? ip : "", country: "" };
+    }
+    if (!trusted(peer)) return { ip: "", country: "" };
+    const chain = forwardingChain(request);
+    const edge = normalizeIp(request.headers["cf-connecting-ip"]);
+    if (!edge || nonPublic(edge) || !cloudflare(normalizeIp(chain.at(-1))) ||
+        normalizeIp(chain.at(-2)) !== edge) return { ip: "", country: "" };
+    const country = request.headers["cf-ipcountry"];
+    return { ip: edge, country: typeof country === "string" && /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : "" };
+  };
 }
 
 function isPaidTraffic(source) {
@@ -197,4 +246,4 @@ function csv(rows) {
   }).join(",")).join("\r\n");
 }
 
-module.exports = { destination, clean, proxyList, visitorIp, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, UTM_KEYS };
+module.exports = { destination, clean, proxyList, visitorIp, createVisitorNetwork, cloudflare, normalizeIp, nonPublic, attribution, boundedInt, classify, csv, isPaidTraffic, UTM_KEYS };

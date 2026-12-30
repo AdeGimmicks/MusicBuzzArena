@@ -29,6 +29,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
 const { createSecurityAudit } = require("./security-audit");
+const { createVisitorNetwork, cloudflare, normalizeIp } = require("./traffic-model");
 const { salesReport } = require("./traffic-sales");
 let MongoClient;
 let Stripe;
@@ -56,9 +57,11 @@ const MONGODB_DB_NAME = process.env.MONGODB_DB_NAME || "musicbusinessarena";
 const MONGODB_COLLECTION = process.env.MONGODB_COLLECTION || "siteStore";
 const STORE_DOCUMENT_ID = "musicbusiness-arena";
 const analyticsDatabase = async () => await connectMongo() ? mongoClient.db(MONGODB_DB_NAME) : null;
-const securityAudit = createSecurityAudit({ database: analyticsDatabase });
+const visitorNetwork = createVisitorNetwork();
+const securityAudit = createSecurityAudit({ database: analyticsDatabase, network: visitorNetwork });
 const trafficMonitor = createTrafficMonitor({
   database: analyticsDatabase,
+  visitorNetwork,
   readStore,
   device: visitorDevice,
 });
@@ -4132,7 +4135,9 @@ async function handleRequest(request, response) {
       const edge = request.headers["cf-connecting-ip"];
       return sendJsonWithHeaders(response, 200, {
         peer: request.socket.remoteAddress,
-        hops: hops.map((hop) => hop === edge ? "edge-client" : hop === "192.0.2.80" ? "test-marker" : "other-hop"),
+        detected: Boolean(visitorNetwork(request).ip),
+        country: visitorNetwork(request).country || null,
+        hops: hops.map((hop) => hop === edge ? "edge-client" : hop === "192.0.2.80" ? "test-marker" : cloudflare(normalizeIp(hop)) ? "cloudflare" : "other-hop"),
         edge: Boolean(edge),
         ray: Boolean(request.headers["cf-ray"]),
       }, { "Cache-Control": "private, no-store" });

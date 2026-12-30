@@ -1,4 +1,4 @@
-const { boundedInt, clean, csv, nonPublic, proxyList, visitorIp } = require("./traffic-model");
+const { boundedInt, clean, csv, nonPublic, createVisitorNetwork } = require("./traffic-model");
 const { createHmac } = require("node:crypto");
 const { isIP } = require("node:net");
 
@@ -6,16 +6,7 @@ const DAY = 86400000;
 const AUTH = /^(?:\/api\/(admin|artist|traffic)\/(login|logout|forgot-password|reset-password|register|verify|resend-verification)|\/artist-login(?:\.html)?)$/;
 const DOWNLOAD = /^\/api\/(claim-download|beats\/(receipt|file|download))\b/;
 const ADMIN = /^\/api\/(?:admin\/|traffic\/admin\/|beats\/(?:manager\/|settings$|upload$|stem-part$|update-legacy-prices$|generate-mp3$))|^\/api\/store$/;
-const COLUMNS = ["at", "kind", "method", "route", "status", "ip", "networkRef", "actor", "action"];
-
-function trustedProxies(env) {
-  try {
-    return proxyList(env.TRAFFIC_TRUSTED_PROXY_CIDRS || "");
-  } catch {
-    console.warn("Invalid TRAFFIC_TRUSTED_PROXY_CIDRS. Forwarded addresses will be ignored.");
-    return () => false;
-  }
-}
+const COLUMNS = ["at", "kind", "method", "route", "status", "ip", "country", "networkRef", "actor", "action"];
 
 function maskedPublicIp(ip) {
   if (!isIP(ip) || nonPublic(ip)) return "";
@@ -25,7 +16,7 @@ function maskedPublicIp(ip) {
   return [parts[0] || "0", parts[1] || "0"].join(":") + "::×";
 }
 
-function createSecurityAudit({ database, env = process.env, trusted = trustedProxies(env) }) {
+function createSecurityAudit({ database, env = process.env, network = createVisitorNetwork(env) }) {
   const retention = boundedInt(env.SECURITY_RETENTION_DAYS, 90, 7, 365);
   const rateEnabled = env.SECURITY_RATE_LIMIT_ENABLED !== "false";
   const counters = new Map();
@@ -83,8 +74,7 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
     const download = DOWNLOAD.test(pathname);
     const mutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
       (ADMIN.test(pathname) || pathname.startsWith("/api/artist/"));
-    const requestIp = visitorIp(request, trusted);
-    const ip = requestIp && !nonPublic(requestIp) ? requestIp : "";
+    const { ip, country } = network(request);
     const route = auth || download ? pathname.split("/").slice(0, 4).join("/") :
       /^\/api\/(admin|artist|traffic|beats)(\/|$)/.exec(pathname)?.[0] || (pathname === "/api/store" ? pathname : "Other request");
     const routeLabel = /^\/api\/(admin|artist|traffic\/admin|beats)\/[a-z-]{1,40}$/.test(pathname) && mutation ? pathname : route;
@@ -105,7 +95,7 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
         mutation ? "Account or admin action" : download ? "Download request" : pageRoute ? "Page request" : "";
       const networkRef = ip && referenceSecret.length >= 32 ?
         createHmac("sha256", referenceSecret).update(`security-network:${new Date().toISOString().slice(0, 10)}:${ip}`).digest("hex").slice(0, 20) : "";
-      const record = { method, route: kind === "Page request" ? pageRoute : routeLabel, status, ip: maskedPublicIp(ip), networkRef, actor };
+      const record = { method, route: kind === "Page request" ? pageRoute : routeLabel, status, ip: maskedPublicIp(ip), country, networkRef, actor };
       if (kind && (kind === "Page request" || count(`audit:${kind}:${ip || "unknown"}`, 60000) <= 150)) write({ ...record, kind, ...(actionLabel ? { action: actionLabel } : {}) });
       if (!ip) return;
       const signals = [
@@ -149,7 +139,7 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
     const search = clean(params.get("q"), 100);
     if (search) {
       const expression = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-      query.$or = ["kind", "route", "actor", "ip", "networkRef", "action"].map((key) => ({ [key]: expression }));
+      query.$or = ["kind", "route", "actor", "ip", "country", "networkRef", "action"].map((key) => ({ [key]: expression }));
       if (/^\d{3}$/.test(search)) query.$or.push({ status: Number(search) });
     }
     const events = await collection();
@@ -170,4 +160,4 @@ function createSecurityAudit({ database, env = process.env, trusted = trustedPro
   return { observe, report };
 }
 
-module.exports = { createSecurityAudit, trustedProxies, maskedPublicIp };
+module.exports = { createSecurityAudit, maskedPublicIp };
