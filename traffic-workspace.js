@@ -115,7 +115,7 @@
     ["ASN", "asn"], ["Network", "network"], ["Device", "device"], ["Browser", "browser"], ["Traffic source", "source"],
     ["Campaign", "campaign"], ["Artist", "artist"], ["Song", "song"], ["Platform", "platform"], ["Page", "pathname"],
     ["Operating system", "operatingSystem"], ["Visitor status", "visitorType"], ["Traffic type", "trafficType"],
-    ["Referrer domain", "referrer"], ["Originally recorded source", "recordedSource"], ["Visitor evidence", "visitorEvidence"], ["First-touch source", "firstTouchSource"], ["First-touch campaign", "firstTouchCampaign"],
+    ["Referrer domain", "referrer"], ["Originally recorded source", "recordedSource"], ["Visitor evidence", "visitorEvidence"], ["Visitor name", "visitorName"], ["Device family", "deviceFamily"], ["First-touch source", "firstTouchSource"], ["First-touch campaign", "firstTouchCampaign"],
     ["Landing page", "landingPage"], ["Last page seen", "exitPage"], ["Store Manager activity", "internal"],
     ...["source", "medium", "campaign", "id", "content", "term", "source_platform", "creative_format", "marketing_tactic"]
       .map((key) => [`UTM ${key.replaceAll("_", " ")}`, `utm_${key}`]),
@@ -130,7 +130,7 @@
 
   const countryNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "code" });
   const activityFields = [...summaryFields, ["Visitor ID", "visitorId"]];
-  const visitDetails = visibleFields.filter(([, key]) => ["region", "city", "provider", "trafficType", "campaign", "referrer", "recordedSource"].includes(key));
+  const visitDetails = visibleFields.filter(([, key]) => ["region", "city", "provider", "deviceFamily", "trafficType", "campaign", "referrer", "recordedSource"].includes(key));
 
   function columns(fields, sortable = false) {
     return fields.map(([label, key]) => ({

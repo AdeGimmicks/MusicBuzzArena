@@ -20,7 +20,7 @@ const FIELDS = ["at", "activity", "type", "visitorId", "sessionId", "maskedIp", 
   "asn", "network", "networkRef", "device", "browser", "source", "campaign", "artist", "song", "platform", "pathname", "sessionSeconds",
   "activeSeconds", "listeningSeconds", "verification", "verificationReason", "score", "classification", "reasons", "landing", "redirectIssued",
   "internal", "trafficType", "operatingSystem", "visitorType", "firstTouchSource", "firstTouchCampaign",
-  "landingPage", "exitPage", "referrer", "recordedSource", "visitorEvidence", ...UTM_KEYS.map((key) => `utm_${key}`), "clickSignals"];
+  "landingPage", "exitPage", "referrer", "recordedSource", "visitorEvidence", "visitorName", "deviceFamily", ...UTM_KEYS.map((key) => `utm_${key}`), "clickSignals"];
 const STREAM_TYPES = ["external", "embed", "play", "complete", "pause", "resume", "progress", "legacy-link"];
 
 function maskedIp(value) {

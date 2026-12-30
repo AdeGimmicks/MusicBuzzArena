@@ -86,6 +86,7 @@ const trafficMonitor = createTrafficMonitor({
   locate: geolocation.lookup,
   readStore,
   device: visitorDevice,
+  ownerName: ownerAnalyticsName,
 });
 function envValue(...keys) {
   for (const key of keys) {
@@ -1037,12 +1038,16 @@ async function incrementAnalytics(request, response) {
   sendJson(response, 200, { ok: true, entityType, entityId, field, value: result.value });
 }
 
+function ownerAnalyticsName() {
+  return envValue("OWNER_MANAGER_DISPLAY_NAME") || OWNER_ARTIST_NAME;
+}
+
 function visitorDevice(userAgent) {
   const ua = String(userAgent || "");
   const device = /ipad|tablet/i.test(ua) ? "Tablet" : /mobile|iphone|android/i.test(ua) ? "Mobile" : "Desktop";
   const browser = /edg\//i.test(ua) ? "Edge" : /opr\//i.test(ua) ? "Opera" : /chrome|crios/i.test(ua) ? "Chrome" : /firefox|fxios/i.test(ua) ? "Firefox" : /safari/i.test(ua) ? "Safari" : "Other";
   const operatingSystem = /iphone|ipad|ios/i.test(ua) ? "iOS" : /android/i.test(ua) ? "Android" : /windows/i.test(ua) ? "Windows" : /macintosh|mac os/i.test(ua) ? "macOS" : /linux/i.test(ua) ? "Linux" : "Other";
-  return { device, browser, operatingSystem };
+  return { device, browser, operatingSystem, deviceFamily: /\biphone\b/i.test(ua) ? "iPhone" : "" };
 }
 
 async function recordVisitorEvent(request, response, internal) {
@@ -2085,7 +2090,7 @@ async function getAdminSession(request) {
     (await readStore()).storeManagerAccounts.find((item) => item.id === session.accountId);
   if (session.accountId !== "legacy-admin" && !account) return null;
   if (session.credentialVersion !== managerCredentialVersion(match[1], account)) return null;
-  return { tokenHash, session: account ? { ...session, email: account.email } : session };
+  return { tokenHash, session: account ? { ...session, email: account.email } : session, owner: account?.ownerAccount === true };
 }
 
 async function revokeAdminSession(adminSession) {
@@ -4100,7 +4105,7 @@ async function serveStatic(request, response, adminSession, audit) {
       }
       let client;
       try {
-        client = trafficMonitor.document(request, response, url, pathname, context, Boolean(adminSession));
+        client = trafficMonitor.document(request, response, url, pathname, context, Boolean(adminSession), adminSession?.owner === true);
       } catch {
         // Traffic monitoring is optional and must never stop the public page.
       }
@@ -4152,12 +4157,12 @@ async function handleRequest(request, response) {
     const hasManagerCookie = /(?:^|;\s*)mba_store_manager=/.test(request.headers.cookie || "");
     const isDocument = request.headers["sec-fetch-dest"] === "document" ||
       (!request.headers["sec-fetch-dest"] && (!path.extname(url.pathname) || url.pathname.endsWith(".html")));
-    const isAnalyticsActivity = ["/api/visitor-event", "/api/create-checkout-session", "/api/claim-download"].includes(url.pathname) ||
+    const isAnalyticsActivity = ["/api/traffic/start", "/api/visitor-event", "/api/create-checkout-session", "/api/claim-download"].includes(url.pathname) ||
       ["/api/beats/file", "/api/beats/checkout"].includes(url.pathname) || !url.pathname.startsWith("/api/") && isDocument;
     let adminSession = null;
     if (needsManagerSession) adminSession = await getAdminSession(request);
     else if (hasManagerCookie && isAnalyticsActivity) adminSession = await getAdminSession(request).catch(() => null);
-    audit.identify(adminSession);
+    audit.identify(adminSession, adminSession?.owner ? ownerAnalyticsName() : "");
     if (url.pathname === "/api/traffic/admin/security-evidence" && request.method === "POST") {
       const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
       if (!adminSession) return sendAdminUnauthorized(response);

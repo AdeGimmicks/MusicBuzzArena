@@ -702,3 +702,24 @@ test("customer reports exclude marked tests by default while keeping them in int
   assert.equal(dashboard(rows, new URLSearchParams({ audience: "bots" })).summary.visits, 1);
   assert.equal(dashboard(rows, new URLSearchParams({ audience: "all" })).summary.visits, 4);
 });
+
+test("only authenticated owner evidence names a visit and keeps it out of customer totals", async () => {
+  const day = "2026-12-30";
+  const event = { at: new Date(day), eventKind: "Page visit", network: { country: "US" } };
+  const db = { visits: { aggregate: () => ({
+    async *[Symbol.asyncIterator]() {
+      yield { ...event, visitorId: "owner", owner: true, session: { device: { deviceFamily: "iPhone" } } };
+      yield { ...event, visitorId: "shared", session: { internal: true } };
+      yield { ...event, visitorId: "public", session: { device: { deviceFamily: "iPhone" } } };
+    },
+    close: async () => {},
+  }) } };
+  const params = new URLSearchParams({ start: day, end: day, records: "true" });
+  const run = () => report(db, params, thresholds, false, false, { enhanced: true, ownerName: "Named owner" });
+  assert.deepEqual((await run()).rows.map((row) => row.visitorId), ["public"]);
+  params.set("audience", "internal");
+  const rows = (await run()).rows;
+  assert.equal(rows.find((row) => row.visitorId === "owner").visitorEvidence, "Named owner (owner)");
+  assert.equal(rows.find((row) => row.visitorId === "owner").deviceFamily, "iPhone");
+  assert.equal(rows.find((row) => row.visitorId === "shared").visitorEvidence, "Store Manager");
+});

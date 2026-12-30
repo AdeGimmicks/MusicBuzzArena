@@ -121,7 +121,7 @@ function createSecurityAudit({ database, env = process.env, network = createVisi
     return {
       blocked: rateEnabled && overLimit,
       retryAfter: Math.ceil(window / 1000),
-      identify: (session) => { if (session) actor = "Store Manager"; },
+      identify: (session, name) => { if (session) actor = name ? clean(name, 80) + " (owner)" : "Store Manager"; },
       action: (label) => { actionLabel = label; },
       page: (route) => {
         if (method === "GET" && !/prefetch|prerender/i.test(`${request.headers["sec-purpose"] || ""} ${request.headers.purpose || ""}`)) {

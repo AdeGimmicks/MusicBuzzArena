@@ -73,7 +73,7 @@ async function body(request, max = 48000) {
 
 class InputError extends Error {}
 
-function createTrafficMonitor({ env = process.env, database, readStore, device, fetcher = fetch, visitorNetwork = createVisitorNetwork(env), locate = () => ({}) }) {
+function createTrafficMonitor({ env = process.env, database, readStore, device, ownerName = () => "Owner", fetcher = fetch, visitorNetwork = createVisitorNetwork(env), locate = () => ({}) }) {
   const secret = env.TRAFFIC_SIGNING_SECRET || "";
   const adminPassword = env.TRAFFIC_ADMIN_PASSWORD || "";
   let origin;
@@ -238,12 +238,12 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     const newAdClick = adClick && session?.adClick !== adClick;
     const newCampaign = page.attribution.campaign && session?.campaign !== page.attribution.campaign;
     if (session && !page.attribution.acquired && isAnalyticsTest(session.source, session.campaign)) page.internal = true;
-    const changedAudience = session?.internal !== undefined && session.internal !== page.internal;
+    const changedAudience = session && (Boolean(session.internal) !== page.internal || Boolean(session.owner) !== Boolean(page.owner));
     const newSource = page.attribution.acquired && page.attribution.source !== "Direct" && session?.source !== page.attribution.source;
     if (!session || session.visitor !== visitor || newCampaign || newSource || newAdClick || changedAudience) {
       session = {
         id: crypto.randomUUID(), visitor, start: page.at, landingId: page.id,
-        ...acquisitionSnapshot(page.attribution), adClick, internal: page.internal,
+        ...acquisitionSnapshot(page.attribution), adClick, internal: page.internal, owner: page.owner === true,
       };
     }
     if (page.id === session.landingId) Object.assign(session, acquisitionSnapshot(page.attribution));
@@ -282,7 +282,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         attribution: session.landingId === page.id ? page.attribution : null,
         firstTouch: visitor?.firstTouch, visitorType: visitor?.firstSessionId === session.id ? "New" : "Returning",
         landingPage: session.landingId === page.id ? page.pathname : "", startedAt: new Date(session.start),
-        maskedIp: maskedPublicIp(ip), internal: page.internal,
+        maskedIp: maskedPublicIp(ip), internal: page.internal, ...(page.owner && { owner: true }),
         device: page.device, userAgent: page.userAgent, ipId, network: { type: "Unknown", ...geography },
         verification: { status: "unavailable" },
       },
@@ -300,7 +300,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     await visits.updateOne({ _id: page.id }, { $setOnInsert: {
       sessionId: session.id, visitorId: session.visitor, pathname: page.pathname, kind: page.kind,
       artistId: page.artistId, artist: page.artist, releaseId: page.releaseId, song: page.song, activity: page.activity,
-      internal: page.internal, landing: session.landingId === page.id, at, expiresAt,
+      internal: page.internal, ...(page.owner && { owner: true }), landing: session.landingId === page.id, at, expiresAt,
       ...acquisitionSnapshot(session), automation: page.server.automation === true,
       ...(ip && { maskedIp: maskedPublicIp(ip), networkRef: publicNetworkReference(ip, at, secret) }),
       ...(Object.keys(geography).length && { network: geography }),
@@ -327,7 +327,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     });
   }
 
-  function document(request, response, url, file, catalog, internal = false) {
+  function document(request, response, url, file, catalog, internal = false, owner = false) {
     if (!enabled || !firstParty(url) || !navigation(request) || !PUBLIC_FILES.has(file)) return null;
     const userAgent = clean(request.headers["user-agent"], 300);
     const referrer = request.headers.referer;
@@ -340,7 +340,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
       activity: documentActivity(url.pathname, file, catalog),
       releaseId: catalog?.releaseId || "", song: catalog?.releaseTitle || "",
       attribution: acquisition,
-      userAgent, device: device(userAgent), internal: internal || isAnalyticsTest(acquisition.source, acquisition.campaign),
+      userAgent, device: device(userAgent), owner, internal: owner || internal || isAnalyticsTest(acquisition.source, acquisition.campaign),
       server: { automation: /bot\b|crawler|spider|slurp|preview|facebookexternalhit|facebot|headless|curl\/|wget\/|python-requests/i.test(userAgent) },
     };
     const consent = request.headers["sec-gpc"] === "1" ? "no" : cookies(request)[COOKIE.consent];
@@ -385,7 +385,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     background(collections().then(async ({ activity, sessions }) => {
       const { dedupeId, ...fields } = details;
       const event = {
-        ...fields, ...acquisitionSnapshot(session), internal: internal || session.internal === true, at, sessionId: session.id, visitorId: session.visitor,
+        ...fields, ...acquisitionSnapshot(session), ...(session.owner && { owner: true }), internal: internal || session.internal === true, at, sessionId: session.id, visitorId: session.visitor,
         expiresAt: new Date(+at + retention * DAY),
       };
       if (dedupeId) {
@@ -518,7 +518,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
     await clicks.updateOne({ _id: id }, { $max: flags, $setOnInsert: {
       sessionId: session.id, visitorId: session.visitor,
       ...acquisitionSnapshot({ ...session, ...current.attribution, source: current.source, campaign: current.campaign }),
-      internal: current.internal, automation: current.server?.automation,
+      internal: current.internal, ...(current.owner && { owner: true }), automation: current.server?.automation,
       artistId: link.artistId, artist: link.artist, releaseId: link.releaseId, song: link.song, platform: link.platform,
       at, secondsBeforeClick: Math.max(0, Math.floor((+at - session.start) / 1000)), verification: current.verification,
       network: current.network, ...risk, repeat: previous > 0, expiresAt: new Date(+at + retention * DAY),
@@ -622,7 +622,7 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
           const exportMode = route.endsWith("-export");
           const store = !historical && url.searchParams.get("performance") === "true" ? await readStore() : null;
           const result = await report(historical ? null : await collections(), url.searchParams, thresholds, exportMode, aggregateEnabled,
-            historical ? { historical, events: (await readStore()).visitorEvents || [] } : { enhanced: true, store });
+            historical ? { historical, events: (await readStore()).visitorEvents || [] } : { enhanced: true, store, ownerName: clean(ownerName(), 80) || "Owner" });
           const visitMonth = url.searchParams.get("month");
           const monthSuffix = /^\d{4}-(0[1-9]|1[0-2])$/.test(visitMonth || "") ? `-${visitMonth}` : "";
           const filename = url.searchParams.get("performance") === "true" ? "traffic-performance.csv" : url.searchParams.get("type") === "visit" ? `website-visits${monthSuffix}.csv` : "analytics-records.csv";
@@ -668,6 +668,10 @@ function createTrafficMonitor({ env = process.env, database, readStore, device, 
         if (!rate(`starts:${ipRateKey}`, 60, 60000)) {
           reply(response, 429, { error: "Too many sessions" });
           return true;
+        }
+        if (context) {
+          page.owner = context.sharedAdminSession?.owner === true;
+          page.internal = Boolean(context.sharedAdminSession) || isAnalyticsTest(page.attribution.source, page.attribution.campaign);
         }
         session = sessionFor(request, page, response);
         // An existing opt-in is recorded on the HTML response. Only the first, opted-in page needs a write here.

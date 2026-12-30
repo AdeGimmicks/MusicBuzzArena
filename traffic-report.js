@@ -147,7 +147,9 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
       const source = event.source || session.source || "Unknown";
       const campaign = event.campaign || session.campaign || "";
       const country = network?.country || (isClick && session.network?.country) || "Unknown";
-      const internal = event.internal === true || session.internal === true || isAnalyticsTest(source, campaign);
+      const owner = event.owner === true || session.owner === true;
+      const internal = owner || event.internal === true || session.internal === true || isAnalyticsTest(source, campaign);
+      const visitorName = owner ? workspace?.ownerName || "Owner" : undefined;
       const trafficType = reportTrafficType(source, event.trafficType || session.attribution?.trafficType);
       const row = {
         at: date, kind: event.eventKind, pathname: event.pathname, visitorId: event.visitorId, sessionId: event.sessionId,
@@ -171,7 +173,8 @@ async function report(db, params, thresholds, exportMode, aggregateEnabled = fal
         operatingSystem: session.device?.operatingSystem, maskedIp: event.maskedIp || session.maskedIp,
         ...Object.fromEntries(UTM_KEYS.map((key) => [`utm_${key}`, session.attribution?.tags?.[key]])),
         clickSignals: Object.keys(session.attribution?.clickIds || {}).join(", "), listeningSeconds: event.listeningSeconds,
-        visitorEvidence: internal ? "Store Manager" : risk.classification === "Likely Bot" ? "Likely Bot" :
+        visitorName, deviceFamily: session.device?.deviceFamily,
+        visitorEvidence: owner ? visitorName + " (owner)" : internal ? "Store Manager" : risk.classification === "Likely Bot" ? "Likely Bot" :
           !event.session && !event.classification ? "Evidence unavailable" : risk.classification,
         landing: event.landing === true, device: session.device?.device, browser: session.device?.browser,
         sessionSeconds: session.lastSeenAt && session.startedAt
