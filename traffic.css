@@ -52,7 +52,8 @@
 .analytics-sidebar nav { display: grid; gap: .22rem; margin-top: 1.65rem; }
 .analytics-sidebar nav button { text-align: left; background: transparent; color: inherit; border: 1px solid transparent; }
 .analytics-sidebar nav button:hover { background: #2b2925; }
-.analytics-sidebar nav button[aria-current] { background: #352d18; border-color: #625021; color: #ffda61; }
+.analytics-sidebar nav button[aria-current],
+.analytics-sidebar nav button[aria-pressed="true"] { background: #352d18; border-color: #625021; color: #ffda61; }
 .analytics-sidebar-links { display: flex; flex-wrap: wrap; gap: .55rem 1rem; margin: 1.4rem .45rem 0; font-size: .87rem; }
 .traffic-admin .analytics-sidebar-links a { color: #f6d879; }
 .traffic-admin :focus-visible { outline: 2px solid #9c6500; outline-offset: 3px; }

@@ -100,6 +100,9 @@
       content.hidden = false;
       get("analytics-nav").hidden = false;
       currentParams = params;
+      document.querySelectorAll("[data-dataset]").forEach((button) => {
+        button.setAttribute("aria-pressed", String(!separateReport && button.dataset.dataset === params.get("dataset")));
+      });
       const exportParams = new URLSearchParams(params);
       if (currentView === "streaming") exportParams.set("stream", "true");
       if (currentView === "campaigns") exportParams.set("campaignReport", "true");
@@ -170,11 +173,30 @@
     get("traffic-period").value = "custom";
     monthForm.hidden = true;
   });
+  function selectView(view) {
+    currentView = view;
+    document.querySelectorAll("[data-view]").forEach((item) => {
+      if (item.dataset.view === view) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
+  }
+
+  document.querySelectorAll("[data-dataset]").forEach((button) => {
+    button.addEventListener("click", () => {
+      selectView("overview");
+      const dataset = get("traffic-dataset");
+      if (dataset.value === button.dataset.dataset) void load();
+      else {
+        dataset.value = button.dataset.dataset;
+        dataset.dispatchEvent(new Event("change"));
+      }
+      document.querySelector(".analytics-header").scrollIntoView({ block: "start" });
+    });
+  });
+
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
-      currentView = button.dataset.view;
-      document.querySelectorAll("[data-view]").forEach((item) => item.removeAttribute("aria-current"));
-      button.setAttribute("aria-current", "page");
+      selectView(button.dataset.view);
       if (!content.hidden) {
         if (currentView === "recent") document.querySelector(".analytics-header").scrollIntoView({ block: "start" });
         void load();

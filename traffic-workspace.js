@@ -298,7 +298,8 @@
     const box = panel(parent, label);
     const drill = (row) => open(`${row.value} visits`, { [key]: row.value, type: "visit" });
     table(box, [
-      { label: { source: "Source", country: "Country", region: "Region", city: "City", trafficType: "Traffic type" }[key], key: "value", click: drill },
+      { label: { source: "Source", country: "Country", region: "Region", city: "City", trafficType: "Traffic type" }[key], key: "value",
+        format: key === "country" ? (row) => /^[A-Z]{2}$/.test(row.value) ? countryNames.of(row.value) : row.value : undefined, click: drill },
       { label: "Visits", format: (row) => fmt(row.count), click: drill },
       { label: "Likely human", format: (row) => scope.get("dataset") === "historical" ? null : fmt(row.humans), click: (row) => open(`${row.value} likely human visits`, { [key]: row.value, type: "visit", classification: "Likely Human" }) },
     ], records);
@@ -533,7 +534,7 @@
   function datasetShortcut(parent) {
     const historical = scope.get("dataset") === "historical";
     const box = node("p", historical ? "Earlier tracking recorded location and referral data where available. Visitor verification was not collected. " :
-      "Looking for visits from before opt-in tracking? ", parent);
+      "Current visits show country when recorded. Open Details in Visit history or Recent visitor activity for region, city, and network operator. ", parent);
     box.className = "analytics-muted";
     action(historical ? "Open current website activity" : "Open earlier website activity", () => {
       const select = get("traffic-dataset");
