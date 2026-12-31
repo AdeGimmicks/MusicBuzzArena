@@ -4,6 +4,8 @@ const path = require("path");
 const root = path.resolve(__dirname, "..");
 const requiredFiles = [
   "server.js",
+  "profile-banner-crop.js",
+  "profile-banner-validation.js",
   "purchase-pricing.js",
   "purchase-pricing.css",
   "index.html",

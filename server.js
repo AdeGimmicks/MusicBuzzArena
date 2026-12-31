@@ -29,6 +29,7 @@ const fsSync = require("fs");
 const fs = require("fs/promises");
 const path = require("path");
 const { createTrafficMonitor } = require("./traffic-monitor");
+const { saveProfileBanner } = require("./profile-banner-validation");
 const { createSecurityEvidence, investigationAccount } = require("./security-evidence");
 const { createNetworkGeolocation } = require("./network-geolocation");
 const { createSecurityAudit } = require("./security-audit");
@@ -907,9 +908,23 @@ async function normalizeUploads(store) {
   if (normalized.site.logo !== undefined) normalized.site.logo = await saveDataUrl(normalized.site.logo, "images", "musicbusiness-logo.png");
   if (normalized.site.favicon !== undefined) normalized.site.favicon = await saveDataUrl(normalized.site.favicon, "images", "mba-favicon.png");
 
+  const previousArtists = normalized.artists.length
+    ? new Map(((await readStore()).artists || []).map((artist) => [artist.id, artist])) : new Map();
   for (const artist of normalized.artists) {
     if (artist.photo !== undefined) artist.photo = await saveDataUrl(artist.photo, "images", `${artist.name || "artist"}-photo.jpg`);
-    if (artist.banner !== undefined) artist.banner = await saveDataUrl(artist.banner, "images", `${artist.name || "artist"}-banner.jpg`);
+    if (artist.banner !== undefined) artist.banner = await saveProfileBanner(artist.banner, previousArtists.get(artist.id)?.banner, {
+      loadLocal: async (value) => {
+        const relative = value.replace(/^\//, "");
+        const base = relative.startsWith("uploads/images/") ? UPLOAD_DIR : ROOT;
+        const file = path.resolve(base, base === UPLOAD_DIR ? relative.slice("uploads/".length) : relative);
+        const permitted = base === UPLOAD_DIR ? path.join(UPLOAD_DIR, "images") : path.join(ROOT, "assets");
+        if (!file.startsWith(permitted + path.sep)) throw new Error("Upload the banner image first.");
+        const stat = await fs.stat(file);
+        if (stat.size > 20 * 1024 * 1024) throw new Error("Banner too large.");
+        return fs.readFile(file);
+      },
+      save: (data) => saveDataUrl(data, "images", `${artist.name || "artist"}-banner.jpg`),
+    });
   }
 
   for (const release of normalized.releases) {
@@ -4556,7 +4571,7 @@ async function handleRequest(request, response) {
 
     await serveStatic(request, response, adminSession, audit);
   } catch (error) {
-    sendJson(response, 500, { error: error.message || "Local server error" });
+    sendJson(response, error.name === "BannerValidationError" ? 400 : 500, { error: error.message || "Local server error" });
   }
 }
 

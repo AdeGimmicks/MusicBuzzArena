@@ -15,7 +15,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="Mba Logos/MBA Favicon.png" type="image/png" />
     <title>Artist Dashboard | MusicBusiness Arena</title>
-    <link rel="stylesheet" href="styles.css?v=profile-banner-fit" />
+    <link rel="stylesheet" href="styles.css?v=profile-banner-1920x640" />
   </head>
   <body class="dashboard-body artist-console-body">
     <!-- ==================================================
@@ -722,9 +722,10 @@
                 </label>
                 <label>
                   Banner Image
-                  <input name="banner" type="file" accept="image/*" aria-describedby="artistBannerSize" />
-                  <span id="artistBannerSize" class="field-note">Recommended: 2048 × 1152 pixels (16:9). Your banner keeps its original proportions on phones and desktops.</span>
+                  <input name="banner" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="artistBannerSize" />
+                  <span id="artistBannerSize" class="field-note">Required: 1920 × 640 pixels (3:1). Design your banner at this size and keep important text inside the edges. JPG, PNG, or WebP, up to 20 MB. Other sizes must be cropped and adjusted before saving.</span>
                   <span id="artistBannerStatus" class="field-note" role="status"></span>
+                  <button id="adjustArtistBanner" class="secondary-button" type="button" hidden>Adjust existing banner</button>
                 </label>
               </div>
               <div class="form-row">
@@ -1035,6 +1036,23 @@
       </section>
     </main>
 
+    <dialog id="profileBannerCrop" class="profile-banner-crop" aria-labelledby="profileBannerCropTitle" aria-describedby="profileBannerCropHelp">
+      <h2 id="profileBannerCropTitle">Fit your banner — 1920 × 640 pixels</h2>
+      <p id="profileBannerCropHelp">Every artist and producer banner uses a 3:1 frame. Position your design below. The preview shows exactly what will be saved.</p>
+      <p data-banner-note role="status"></p>
+      <canvas width="1920" height="640" role="img" aria-label="Preview of the 1920 by 640 banner crop"></canvas>
+      <div class="profile-banner-crop-controls">
+        <label>Zoom <input name="zoom" type="range" min="1" max="3" step="0.01" value="1" /></label>
+        <label>Horizontal position <input name="horizontal" type="range" min="0" max="100" step="1" value="50" /></label>
+        <label>Vertical position <input name="vertical" type="range" min="0" max="100" step="1" value="50" /></label>
+      </div>
+      <div class="profile-banner-crop-actions">
+        <button type="button" class="primary-button" data-banner-apply>Use this 1920 × 640 crop</button>
+        <button type="button" class="secondary-button" data-banner-reset>Reset position</button>
+        <button type="button" class="secondary-button" data-banner-cancel>Cancel</button>
+      </div>
+    </dialog>
+
     <footer class="site-footer">
       <div class="footer-inner">
         <img data-logo class="footer-logo" src="Mba Logos/MusicBusiness Logo.png" alt="MusicBusiness Arena logo" />
@@ -1052,6 +1070,7 @@
     <script src="platform-config.js"></script>
     <script src="/producer-licenses.js?v=saved-support-mp3"></script>
     <script src="/bulk-beat-upload.js?v=full-listen-default"></script>
-    <script src="artist-dashboard.js?v=full-listen-default"></script>
+    <script src="profile-banner-crop.js?v=1920x640"></script>
+    <script src="artist-dashboard.js?v=profile-banner-1920x640"></script>
   </body>
 </html>

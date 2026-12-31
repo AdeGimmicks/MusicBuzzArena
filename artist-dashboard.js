@@ -46,6 +46,11 @@ const artistPreviewPhoto = document.querySelector("#artistPreviewPhoto");
 const artistPreviewBanner = document.querySelector("#artistPreviewBanner");
 const artistBannerStatus = document.querySelector("#artistBannerStatus");
 let selectedBannerUrl = "";
+const bannerCropper = window.MBAProfileBannerCrop.create({
+  input: artistForm.banner, dialog: document.getElementById("profileBannerCrop"),
+  onReady: (dataUrl) => { selectedBannerUrl = dataUrl; updateArtistPreview(); },
+  onCancel: () => { selectedBannerUrl = ""; updateArtistPreview(); },
+});
 const artistPreviewTitle = document.querySelector("#artistPreviewTitle");
 const artistPreviewBio = document.querySelector("#artistPreviewBio");
 const artistPreviewSocials = document.querySelector("#artistPreviewSocials");
@@ -864,7 +869,7 @@ async function saveReleaseDraft() {
 async function autoSaveArtistProfile() {
   const artist = primaryArtist();
   const photo = await fileToDataUrl(artistForm.photo.files[0]);
-  const banner = await fileToDataUrl(artistForm.banner.files[0]);
+  const banner = bannerCropper.data();
   const fields = {
     name: artistForm.name.value.trim(),
     handle: artistForm.handle.value.trim(),
@@ -1234,8 +1239,9 @@ function updateArtistPreview(photoSrc = "") {
   if (banner) artistPreviewBanner.src = banner;
   else artistPreviewBanner.removeAttribute("src");
   artistPreviewBanner.hidden = !banner;
-  artistBannerStatus.textContent = selectedBannerUrl ? "New banner selected. Save Profile to publish it."
-    : artist.banner ? "Banner attached. Choose an image to replace it." : "";
+  artistBannerStatus.textContent = bannerCropper.status() || (artist.banner
+    ? "Banner attached. Displayed in a 3:1 frame. Adjust it or upload a replacement designed at 1920 × 640 pixels." : "");
+  document.getElementById("adjustArtistBanner").hidden = !artist.banner;
   renderSocialPreview(artistPreviewSocials, formLinks(artistForm, SOCIAL_LINKS));
 }
 
@@ -2126,10 +2132,11 @@ artistForm.photo.addEventListener("change", async () => {
 });
 
 artistForm.banner.addEventListener("change", () => {
-  if (selectedBannerUrl) URL.revokeObjectURL(selectedBannerUrl);
   const file = artistForm.banner.files[0];
-  selectedBannerUrl = file ? URL.createObjectURL(file) : "";
-  updateArtistPreview();
+  void bannerCropper.open(file);
+});
+document.getElementById("adjustArtistBanner").addEventListener("click", () => {
+  void bannerCropper.open(selectedBannerUrl || primaryArtist().banner);
 });
 
 artistForm.addEventListener("submit", async (event) => {
@@ -2139,7 +2146,7 @@ artistForm.addEventListener("submit", async (event) => {
   try {
     const artist = primaryArtist();
     const photo = await fileToDataUrl(artistForm.photo.files[0]);
-    const banner = await fileToDataUrl(artistForm.banner.files[0]);
+    const banner = bannerCropper.data();
     artist.name = artistForm.name.value.trim();
     artist.handle = artistForm.handle.value.trim();
     artist.bio = artistForm.bio.value.trim();
@@ -2160,8 +2167,7 @@ artistForm.addEventListener("submit", async (event) => {
     });
     if (photo) artistForm.photo.value = "";
     if (banner) {
-      artistForm.banner.value = "";
-      URL.revokeObjectURL(selectedBannerUrl);
+      bannerCropper.reset();
       selectedBannerUrl = "";
     }
     renderArtistAccountPicker();

@@ -116,8 +116,6 @@ function renderHomeArtist(artist) {
   const photo = artist?.photo || "Mba Logos/MusicBusiness Logo.png";
   const bio = String(artist?.bio || "").trim();
   const bannerNode = document.querySelector("#homeArtistBanner");
-  const bannerFrame = document.querySelector("#homeArtistBannerFrame");
-  const bannerBackdrop = document.querySelector("#homeArtistBannerBackdrop");
   const photoNode = document.querySelector("#homeArtistPhoto");
   const nameNode = document.querySelector("#homeArtistName");
   const bioNode = document.querySelector("#homeArtistBio");
@@ -126,25 +124,13 @@ function renderHomeArtist(artist) {
   const socialsNode = document.querySelector("#homeSocialLinks");
   const videoLink = document.querySelector("#homeVideoLink");
 
-  const originalBanner = artist?.banner;
-  const wideBanner = String(originalBanner || "").split("?")[0].endsWith("/1798219519874-crownbeats-banner.png")
-    ? "/assets/banners/crownbeats-wide-v2.png" : "";
-  const banner = wideBanner || originalBanner;
-  bannerFrame?.classList.toggle("is-wide-banner", Boolean(wideBanner));
+  const banner = artist?.banner;
   if (bannerNode && bannerNode.getAttribute("src") !== (banner || null)) {
     bannerNode.hidden = !banner;
-    if (bannerFrame) bannerFrame.hidden = !banner;
     if (banner) {
-      bannerNode.onerror = () => {
-        bannerNode.hidden = true;
-        if (bannerFrame) bannerFrame.hidden = true;
-      };
+      bannerNode.onerror = () => { bannerNode.hidden = true; };
       bannerNode.src = banner;
-      if (bannerBackdrop) bannerBackdrop.src = banner;
-    } else {
-      bannerNode.removeAttribute("src");
-      bannerBackdrop?.removeAttribute("src");
-    }
+    } else bannerNode.removeAttribute("src");
   }
   if (photoNode) {
     photoNode.src = photo;
