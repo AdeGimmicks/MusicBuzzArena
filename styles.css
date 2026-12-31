@@ -460,7 +460,10 @@ h3 {
 }
 
 .artist-home-profile .artist-profile-banner {
+  background: #050507;
   border-bottom: 1px solid rgba(244, 196, 48, 0.45);
+  height: clamp(120px, 20vw, 240px);
+  object-fit: contain;
 }
 
 .artist-home-profile .feature-visual {
