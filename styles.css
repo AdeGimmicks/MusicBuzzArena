@@ -489,6 +489,15 @@ h3 {
   position: relative;
 }
 
+.artist-home-banner-frame.is-wide-banner .artist-home-banner-backdrop {
+  display: none;
+}
+
+.artist-home-profile .is-wide-banner .artist-profile-banner {
+  object-fit: cover;
+  object-position: center;
+}
+
 .artist-home-profile .feature-visual {
   padding: 8px;
 }

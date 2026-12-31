@@ -126,7 +126,11 @@ function renderHomeArtist(artist) {
   const socialsNode = document.querySelector("#homeSocialLinks");
   const videoLink = document.querySelector("#homeVideoLink");
 
-  const banner = artist?.banner;
+  const originalBanner = artist?.banner;
+  const wideBanner = String(originalBanner || "").split("?")[0].endsWith("/1798219519874-crownbeats-banner.png")
+    ? "/assets/banners/crownbeats-wide-v2.png" : "";
+  const banner = wideBanner || originalBanner;
+  bannerFrame?.classList.toggle("is-wide-banner", Boolean(wideBanner));
   if (bannerNode && bannerNode.getAttribute("src") !== (banner || null)) {
     bannerNode.hidden = !banner;
     if (bannerFrame) bannerFrame.hidden = !banner;
