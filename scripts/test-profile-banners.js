@@ -5,11 +5,11 @@ const { cropRect, WIDTH, HEIGHT } = require("../profile-banner-crop");
 const { validateBanner, saveProfileBanner } = require("../profile-banner-validation");
 const fixture = (width, height) => sharp({ create: { width, height, channels: 3, background: "#514629" } });
 
-test("crop positions stay inside portrait, square and landscape originals and always preserve 3:1", () => {
+test("crop positions stay inside portrait, square and landscape originals and always preserve 5:1", () => {
   for (const [width, height] of [[1920, 640], [640, 1920], [2000, 2000], [4000, 600], [600, 200]]) {
     for (const zoom of [1, 1.5, 3]) for (const x of [0, 50, 100]) for (const y of [0, 50, 100]) {
       const crop = cropRect(width, height, zoom, x, y);
-      assert.ok(Math.abs(crop.width / crop.height - 3) < 1e-9);
+      assert.ok(Math.abs(crop.width / crop.height - 5) < 1e-9);
       assert.ok(crop.x >= 0 && crop.y >= 0);
       assert.ok(crop.x + crop.width <= width + 1e-8);
       assert.ok(crop.y + crop.height <= height + 1e-8);
@@ -21,13 +21,13 @@ test("crop positions stay inside portrait, square and landscape originals and al
 });
 
 test("new banners must have the exact pixel dimensions, not merely the same ratio", async () => {
-  for (const [width, height] of [[2048, 1152], [1920, 1080], [960, 320], [2172, 724], [640, 1920]]) {
+  for (const [width, height] of [[1920, 640], [2048, 1152], [1920, 1080], [960, 192], [2172, 724], [384, 1920]]) {
     await assert.rejects(validateBanner(await fixture(width, height).png().toBuffer()),
-      error => error.name === "BannerValidationError" && error.status === 400 && /1920 × 640/.test(error.message));
+      error => error.name === "BannerValidationError" && error.status === 400 && /1920 × 384/.test(error.message));
   }
 });
 
-test("PNG, JPG and WebP banners decode to canonical 1920 by 640 without resizing or distortion", async () => {
+test("PNG, JPG and WebP banners decode to canonical 1920 by 384 without resizing or distortion", async () => {
   for (const format of ["png", "jpeg", "webp"]) {
     const output = await validateBanner(await fixture(WIDTH, HEIGHT).toFormat(format).toBuffer());
     const image = await sharp(output).metadata();
@@ -46,7 +46,7 @@ test("EXIF rotation is respected before checking dimensions", async () => {
 
 test("malformed, empty and unsupported banner files are rejected with an upload message", async () => {
   for (const input of [Buffer.alloc(0), Buffer.from("not an image"),
-    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="640"></svg>')]) {
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="384"></svg>')]) {
     await assert.rejects(validateBanner(input), { name: "BannerValidationError" });
   }
   const truncated = (await fixture(WIDTH, HEIGHT).png().toBuffer()).subarray(0, 50);
@@ -123,7 +123,7 @@ test("crop confirmation, cancel and a late-loading image cannot bypass the requi
     const [, x, y, width, height, dx, dy, dw, dh] = drawing.at(-1);
     assert.equal(x, 0);
     assert.ok(Math.abs(y + height - 1000) < 1e-8);
-    assert.equal(width / height, 3);
+    assert.equal(width / height, 5);
     assert.deepEqual([dx, dy, dw, dh], [0, 0, WIDTH, HEIGHT]);
     apply.dispatchEvent(new Event("click"));
     assert.equal(dialog.open, false);

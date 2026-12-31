@@ -223,11 +223,11 @@ consent. When apps omit referrers, add UTM tags to shared campaign links, e.g.
 
 ### Universal profile banners
 
-All artist and producer profile banners use a responsive 3:1 frame. New and
-replaced files must be exactly 1920 × 640 pixels. The Profile upload field shows
+All artist and producer profile banners use a responsive 5:1 frame with a maximum display height of 280px. New and
+replaced files must be exactly 1920 × 384 pixels. The Profile upload field shows
 this requirement and opens an accessible crop dialog with zoom and horizontal/
 vertical positioning. Users confirm a preview before the browser exports the
-1920 × 640 JPEG for Save Profile. Cancel keeps the saved banner. Existing banners
+1920 × 384 JPEG for Save Profile. Cancel keeps the saved banner. Existing banners
 can be adjusted through the same dialog.
 
 The server decodes new or changed banner files with Sharp, checks their oriented
@@ -235,7 +235,7 @@ pixel dimensions, and rejects incompatible sizes with a 400 response. This
 validation applies to artist and Store Manager saves, including previously
 uploaded local image references. No external image fetch is required. Existing
 unchanged files remain intact so unrelated profile/catalog saves keep working;
-the global 3:1 frame fits them without stretching, letterboxing, or blur.
+the global 5:1 frame fits them without stretching, letterboxing, or blur.
 
 No artist-specific banner override remains. Profile photos and information retain
 the existing layout below the shared banner. Render installs Sharp through the

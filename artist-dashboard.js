@@ -1240,7 +1240,7 @@ function updateArtistPreview(photoSrc = "") {
   else artistPreviewBanner.removeAttribute("src");
   artistPreviewBanner.hidden = !banner;
   artistBannerStatus.textContent = bannerCropper.status() || (artist.banner
-    ? "Banner attached. Displayed in a 3:1 frame. Adjust it or upload a replacement designed at 1920 × 640 pixels." : "");
+    ? "Banner attached. Displayed in a 5:1 frame. Adjust it or upload a replacement designed at 1920 × 384 pixels." : "");
   document.getElementById("adjustArtistBanner").hidden = !artist.banner;
   renderSocialPreview(artistPreviewSocials, formLinks(artistForm, SOCIAL_LINKS));
 }

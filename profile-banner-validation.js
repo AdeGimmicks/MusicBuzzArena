@@ -1,6 +1,6 @@
 const sharp = require("sharp");
 const WIDTH = 1920;
-const HEIGHT = 640;
+const HEIGHT = 384;
 const MAX_BYTES = 20 * 1024 * 1024;
 
 function invalid(message) {
@@ -9,27 +9,27 @@ function invalid(message) {
 
 async function validateBanner(buffer) {
   if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > MAX_BYTES) {
-    throw invalid("Choose a banner image up to 20 MB, then crop it to 1920 × 640 pixels (3:1).");
+    throw invalid("Choose a banner image up to 20 MB, then crop it to 1920 × 384 pixels (5:1).");
   }
   try {
     const image = sharp(buffer, { limitInputPixels: 40000000, failOn: "error" });
     const metadata = await image.metadata();
     if (!["jpeg", "png", "webp"].includes(metadata.format) || metadata.pages > 1) {
-      throw invalid("Use a JPG, PNG, or WebP banner and confirm its 1920 × 640 crop before saving.");
+      throw invalid("Use a JPG, PNG, or WebP banner and confirm its 1920 × 384 crop before saving.");
     }
     const rotated = metadata.orientation >= 5 && metadata.orientation <= 8;
     const width = rotated ? metadata.height : metadata.width;
     const height = rotated ? metadata.width : metadata.height;
     if (width !== WIDTH || height !== HEIGHT) {
-      throw invalid(`Banner must be 1920 × 640 pixels (3:1). Your image is ${width} × ${height}. Crop or replace it before saving.`);
+      throw invalid(`Banner must be 1920 × 384 pixels (5:1). Your image is ${width} × ${height}. Crop or replace it before saving.`);
     }
     const { data, info } = await image.rotate().flatten({ background: "#101116" }).jpeg({ quality: 94 })
       .toBuffer({ resolveWithObject: true });
-    if (info.width !== WIDTH || info.height !== HEIGHT) throw invalid("Confirm a 1920 × 640 banner crop before saving.");
+    if (info.width !== WIDTH || info.height !== HEIGHT) throw invalid("Confirm a 1920 × 384 banner crop before saving.");
     return data;
   } catch (error) {
     if (error.name === "BannerValidationError") throw error;
-    throw invalid("The banner image could not be read. Upload a JPG, PNG, or WebP and confirm the 1920 × 640 crop.");
+    throw invalid("The banner image could not be read. Upload a JPG, PNG, or WebP and confirm the 1920 × 384 crop.");
   }
 }
 
@@ -45,7 +45,7 @@ async function saveProfileBanner(value, previous, { loadLocal, save }) {
     buffer = Buffer.from(match[1], "base64");
   } else {
     try { buffer = await loadLocal(value); }
-    catch { throw invalid("Upload the banner file and confirm its 1920 × 640 crop before saving."); }
+    catch { throw invalid("Upload the banner file and confirm its 1920 × 384 crop before saving."); }
   }
   const jpeg = await validateBanner(buffer);
   return save(`data:image/jpeg;base64,${jpeg.toString("base64")}`);

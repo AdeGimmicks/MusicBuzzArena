@@ -1,12 +1,12 @@
 (function (root) {
   const WIDTH = 1920;
-  const HEIGHT = 640;
+  const HEIGHT = 384;
   function cropRect(width, height, zoom = 1, horizontal = 50, vertical = 50) {
     if (![width, height, zoom, horizontal, vertical].every(Number.isFinite) || width <= 0 || height <= 0 || zoom < 1 || zoom > 3) {
       throw new Error("Invalid banner crop.");
     }
-    const cropWidth = Math.min(width, height * 3) / zoom;
-    const cropHeight = cropWidth / 3;
+    const cropWidth = Math.min(width, height * (WIDTH / HEIGHT)) / zoom;
+    const cropHeight = cropWidth / (WIDTH / HEIGHT);
     return {
       x: (width - cropWidth) * Math.max(0, Math.min(100, horizontal)) / 100,
       y: (height - cropHeight) * Math.max(0, Math.min(100, vertical)) / 100,
@@ -89,9 +89,9 @@
         const exact = image.naturalWidth === WIDTH && image.naturalHeight === HEIGHT;
         note.textContent = `Your image: ${image.naturalWidth} × ${image.naturalHeight} pixels. ` +
           (exact ? "It matches the required size. Confirm the preview below." :
-            "Adjust this 3:1 crop or cancel and upload a banner designed at 1920 × 640 pixels.");
+            "Adjust this 5:1 crop or cancel and upload a banner designed at 1920 × 384 pixels.");
         if (image.naturalWidth < WIDTH || image.naturalHeight < HEIGHT) {
-          note.textContent += " This image is smaller than the required size and may look soft. A design made at 1920 × 640 gives the best result.";
+          note.textContent += " This image is smaller than the required size and may look soft. A design made at 1920 × 384 gives the best result.";
         }
         draw();
         apply.disabled = false;
@@ -114,7 +114,7 @@
       try {
         prepared = canvas.toDataURL("image/jpeg", 0.94);
         pending = false;
-        status = "1920 × 640 banner ready. Save Profile to publish it.";
+        status = "1920 × 384 banner ready. Save Profile to publish it.";
         dialog.close();
         release();
         onReady(prepared);
@@ -125,7 +125,7 @@
     return {
       open, reset, status: () => status,
       data: () => {
-        if (pending) throw new Error("Confirm the 1920 × 640 banner crop or cancel it before saving.");
+        if (pending) throw new Error("Confirm the 1920 × 384 banner crop or cancel it before saving.");
         return prepared;
       },
     };
