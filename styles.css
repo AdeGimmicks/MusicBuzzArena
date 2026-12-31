@@ -459,12 +459,34 @@ h3 {
   min-height: 0;
 }
 
-.artist-home-profile .artist-profile-banner {
-  background: #050507;
+.artist-home-banner-frame {
   border-bottom: 1px solid rgba(244, 196, 48, 0.45);
+  grid-column: 1 / -1;
   height: clamp(120px, 20vw, 240px);
+  isolation: isolate;
+  overflow: hidden;
+  position: relative;
+}
+
+.artist-home-banner-frame[hidden] {
+  display: none;
+}
+
+.artist-home-banner-backdrop {
+  filter: blur(18px) brightness(0.8);
+  height: 100%;
+  inset: 0;
   object-fit: cover;
-  object-position: center;
+  position: absolute;
+  transform: scale(1.08);
+  width: 100%;
+  z-index: -1;
+}
+
+.artist-home-profile .artist-profile-banner {
+  height: 100%;
+  object-fit: contain;
+  position: relative;
 }
 
 .artist-home-profile .feature-visual {

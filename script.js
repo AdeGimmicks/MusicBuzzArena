@@ -116,6 +116,8 @@ function renderHomeArtist(artist) {
   const photo = artist?.photo || "Mba Logos/MusicBusiness Logo.png";
   const bio = String(artist?.bio || "").trim();
   const bannerNode = document.querySelector("#homeArtistBanner");
+  const bannerFrame = document.querySelector("#homeArtistBannerFrame");
+  const bannerBackdrop = document.querySelector("#homeArtistBannerBackdrop");
   const photoNode = document.querySelector("#homeArtistPhoto");
   const nameNode = document.querySelector("#homeArtistName");
   const bioNode = document.querySelector("#homeArtistBio");
@@ -127,11 +129,17 @@ function renderHomeArtist(artist) {
   const banner = artist?.banner;
   if (bannerNode && bannerNode.getAttribute("src") !== (banner || null)) {
     bannerNode.hidden = !banner;
+    if (bannerFrame) bannerFrame.hidden = !banner;
     if (banner) {
-      bannerNode.onerror = () => { bannerNode.hidden = true; };
+      bannerNode.onerror = () => {
+        bannerNode.hidden = true;
+        if (bannerFrame) bannerFrame.hidden = true;
+      };
       bannerNode.src = banner;
+      if (bannerBackdrop) bannerBackdrop.src = banner;
     } else {
       bannerNode.removeAttribute("src");
+      bannerBackdrop?.removeAttribute("src");
     }
   }
   if (photoNode) {
